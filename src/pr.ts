@@ -165,7 +165,7 @@ export function prComment(
   const footer = [
     options.runUrl && `[Run](${options.runUrl})`,
     !options.mediaUrl && 'videos are in the run’s artifact',
-    'recorded by [evertake](https://github.com/evertake/evertake)',
+    'recorded by [evertake](https://github.com/atom63/evertake)',
   ].filter(Boolean)
   lines.push('', `<sub>${footer.join(' · ')}</sub>`, '')
   return lines.join('\n')

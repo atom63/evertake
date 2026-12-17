@@ -48,4 +48,4 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
   motion token passed as `motion` in `demo.config.ts`. Change the token, not a call site.
 - Don't zoom the page with CSS for a push-in; use `focus()` (rendered by ffmpeg, so hit-testing stays right).
 - Don't pad with `waitForTimeout` inside `run`: use `hold()`, the only pause kept in the video.
-- Don't edit the recorder inside a project. Open an issue on evertake (github.com/evertake/evertake) and bump the dependency when it ships.
+- Don't edit the recorder inside a project. Open an issue on evertake (github.com/atom63/evertake) and bump the dependency when it ships.

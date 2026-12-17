@@ -1,5 +1,5 @@
 # Re-records the demos on every pull request and comments with what changed, before and after.
-# Docs: https://github.com/evertake/evertake#github-action
+# Docs: https://github.com/atom63/evertake#github-action
 name: demos
 on:
   pull_request:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: evertake/evertake@v0
+      - uses: atom63/evertake@v0
         # with:
         #   build: npm run build     # if demo.config.ts serves a built app
         #   scenes: onboarding menu  # default: every scene

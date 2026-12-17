@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: evertake/evertake@v0
+      - uses: atom63/evertake@v0
 ```
 
 | Input | Default | |

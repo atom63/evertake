@@ -254,7 +254,7 @@ interpolation, if it has a camera track) to check the app and the videos move al
 
 ### Re-record on every pull request
 
-The `evertake/evertake` GitHub Action (README, "GitHub Action") records the scenes on the pull request's branch
+The `atom63/evertake` GitHub Action (README, "GitHub Action") records the scenes on the pull request's branch
 and on its base, and comments with each changed scene before and after. It runs these steps, which also work by
 hand:
 

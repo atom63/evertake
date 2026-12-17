@@ -16,10 +16,10 @@
   "author": "You Zhang (ATOM63)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/evertake/evertake.git"
+    "url": "git+https://github.com/atom63/evertake.git"
   },
-  "homepage": "https://github.com/evertake/evertake#readme",
-  "bugs": "https://github.com/evertake/evertake/issues",
+  "homepage": "https://github.com/atom63/evertake#readme",
+  "bugs": "https://github.com/atom63/evertake/issues",
   "publishConfig": {
     "access": "public",
     "provenance": true
