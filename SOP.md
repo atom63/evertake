@@ -37,7 +37,14 @@ npx evertake                           # every scene, one MP4 each
 npx evertake --publish <dir>           # and copy the MP4s and covers there
 npx evertake --style spec <scene>      # the optional spec style (section 4)
 npx evertake --reel <cmp…>             # comparison scenes (section 5), joined as chapters
+npx evertake --style vertical <scene>  # 9:16 cut for Shorts, Reels and TikTok (below)
+npx evertake --gif <scene>             # also write <scene>.gif next to each MP4 (README, issues)
 ```
+
+`--style vertical` records every scene again in a 405×720 phone viewport (touch, mobile user agent) and
+encodes 1080×1920 with captions drawn over the picture. It reuses the scene's `run`, so the page must lay
+out at phone width; a scene with its own `styles.vertical` uses that instead. `--gif` makes a 720 px,
+12 fps GIF with a palette per clip; keep GIF scenes short, since a GIF is many times the size of the MP4.
 
 A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
 `setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.

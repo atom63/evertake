@@ -6,6 +6,8 @@
  *   evertake <scene…>                    # final videos, one MP4 + JPEG cover per scene
  *   evertake                             # every scene
  *   evertake --style spec <scene>        # another style (square, captioned beats, spec marks)
+ *   evertake --style vertical            # 9:16 for Shorts and Reels (each scene's run on a phone-width page)
+ *   evertake --gif                       # also write a GIF next to each video (720 px, 12 fps)
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
@@ -27,7 +29,7 @@ import { createJiti } from 'jiti'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
-import { type ManifestScene, runPr } from './pr.ts'
+import { makeGif, type ManifestScene, runPr } from './pr.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -43,6 +45,7 @@ const { values: flags, positionals } = parseArgs({
     publish: { type: 'string' },
     force: { type: 'boolean', default: false },
     manifest: { type: 'string' },
+    gif: { type: 'boolean', default: false },
     head: { type: 'string' },
     base: { type: 'string' },
     'media-url': { type: 'string' },
@@ -168,7 +171,11 @@ const style = styles[styleName]
 if (!style)
   throw new Error(`unknown style ${styleName}; pick from ${Object.keys(styles).join(', ')}`)
 const scriptOf = (scene: DemoConfig['scenes'][number]) =>
-  isComparison(scene) ? undefined : styleName === 'default' ? scene.run : scene.styles?.[styleName]
+  isComparison(scene)
+    ? undefined
+    : styleName === 'default'
+      ? scene.run
+      : (scene.styles?.[styleName] ?? (style.reusesRun ? scene.run : undefined))
 
 if (flags.list) {
   for (const scene of scenes) {
@@ -197,7 +204,15 @@ const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
 const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
 mkdirSync(outDir, { recursive: true })
 const quality = flags.preview
-  ? { deviceScaleFactor: 1, encode: { width: 960, preset: 'veryfast', crf: 26 } }
+  ? {
+      deviceScaleFactor: 1,
+      // 960 px wide, or 540 for a portrait style, so a preview is never taller than 960 px.
+      encode: {
+        width: style.viewport.width >= style.viewport.height ? 960 : 540,
+        preset: 'veryfast',
+        crf: 26,
+      },
+    }
   : { deviceScaleFactor: 2, encode: { width: style.width, preset: 'slow', crf: 18 } }
 const captionPlace = config.captions?.place ?? style.captions ?? 'band'
 const captionTheme =
@@ -270,6 +285,7 @@ try {
       colorScheme: 'dark',
       locale: 'en-US',
       ...config.context,
+      ...style.context,
       viewport: style.viewport,
       deviceScaleFactor: quality.deviceScaleFactor,
     })
@@ -334,6 +350,13 @@ try {
   await server.close?.()
 }
 
+if (flags.gif)
+  for (const file of recorded) {
+    const gif = file.replace(/\.mp4$/, '.gif')
+    makeGif(file, gif)
+    console.log(`✓ ${gif}`)
+  }
+
 const reel = join(outDir, 'reel.mp4')
 if (flags.reel && recorded.length > 1) {
   // The reel joins this run's videos in scene order; they share encoder settings, so no re-encode.
@@ -368,6 +391,7 @@ if (flags.publish) {
   const files = [
     ...recorded,
     ...recorded.map(f => f.replace(/\.mp4$/, '.jpg')),
+    ...recorded.map(f => f.replace(/\.mp4$/, '.gif')),
     ...(flags.reel ? [reel] : []),
   ]
   for (const file of files) if (existsSync(file)) copyFileSync(file, join(target, basename(file)))

@@ -25,6 +25,7 @@ npx playwright install chromium
 npx evertake init                       # demo.config.ts, demo/scenes.ts, an agent skill, a PR workflow
 npx evertake --preview first-feature    # demos/preview/first-feature.mp4
 npx evertake                            # every scene, final quality: demos/<scene>.mp4
+npx evertake --style vertical --gif     # 9:16 phone cut (1080×1920) and a GIF of each
 ```
 
 Needs Node 20+ and ffmpeg on PATH. Or ask your coding agent: `init` puts a skill in `.claude/skills/` that

@@ -20,6 +20,13 @@ export interface StyleConfig {
   file?: (sceneId: string) => string
   /** Where this style's caption cards go, unless the config's `captions.place` says. Default `band`. */
   captions?: CaptionPlace
+  /**
+   * `true`: a scene with no script for this style records its default `run` in this style's page. For styles that
+   * only change the page and the frame (`vertical`), not the beats. Default false.
+   */
+  reusesRun?: boolean
+  /** Browser context for this style (a phone's `isMobile`, `hasTouch`, user agent), over the config's. */
+  context?: BrowserContextOptions
 }
 
 export interface DemoConfig {
@@ -70,6 +77,14 @@ export const BUILT_IN_STYLES: Record<string, StyleConfig> = {
   default: { viewport: { width: 1440, height: 900 }, width: 1920 },
   // Square, one tweak per beat, captions and spec marks. A 1200 px square page still fits most desktop layouts.
   spec: { viewport: { width: 1200, height: 1200 }, width: 2160, captions: 'overlay' },
+  // 9:16 for Shorts, Reels and TikTok: a phone-width page running each scene's own run, captions over the video.
+  vertical: {
+    viewport: { width: 405, height: 720 },
+    width: 1080,
+    captions: 'overlay',
+    reusesRun: true,
+    context: { isMobile: true, hasTouch: true },
+  },
 }
 
 /** Type helper for `demo.config.ts`. */

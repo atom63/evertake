@@ -14,6 +14,7 @@ const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: exampl
 const manifest = join(example, 'demos/manifest.json')
 run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 run(['--preview', '--style', 'spec', 'rings'])
+run(['--preview', '--style', 'vertical', '--gif', 'rings'])
 
 // Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
 // and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
@@ -72,6 +73,7 @@ function spawn(command, args) {
 const expected = [
   { file: 'rings.mp4', width: 960, min: 8, max: 30, srt: true },
   { file: 'rings.spec.mp4', width: 960, min: 8, max: 30, srt: true },
+  { file: 'rings.vertical.mp4', width: 540, height: 960, min: 8, max: 30, srt: true, gif: true },
   { file: 'divider.mp4', width: 960, min: 4, max: 30, srt: false },
   { file: 'details.mp4', width: 960, min: 6, max: 40, srt: true },
 ]
@@ -87,6 +89,9 @@ for (const want of expected) {
   if (got.codec !== 'h264') failures.push(`${want.file}: codec ${got.codec}, want h264`)
   if (got.width !== want.width) failures.push(`${want.file}: ${got.width} px wide, want ${want.width}`)
   if (got.height % 2) failures.push(`${want.file}: odd height ${got.height}`)
+  if (want.height && got.height !== want.height)
+    failures.push(`${want.file}: ${got.height} px tall, want ${want.height}`)
+  if (want.gif && !existsSync(file.replace(/\.mp4$/, '.gif'))) failures.push(`${want.file}: no .gif`)
   if (Math.abs(got.fps - 60) > 0.01) failures.push(`${want.file}: ${got.fps} fps, want 60`)
   if (got.seconds < want.min || got.seconds > want.max)
     failures.push(`${want.file}: ${got.seconds.toFixed(1)} s, want ${want.min}–${want.max} s`)
