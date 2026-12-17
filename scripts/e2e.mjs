@@ -1,7 +1,7 @@
 // End-to-end check: records the example for real (Chromium + ffmpeg) and checks every video it writes.
 // Run after `pnpm build`. CI runs it on every push; locally it needs Playwright's Chromium (or CHROMIUM_PATH).
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -11,8 +11,25 @@ const bin = join(root, 'bin/evertake.mjs')
 const out = join(example, 'demos/preview')
 
 const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: example, stdio: 'inherit' })
-run(['--preview', 'rings', 'divider', 'details'])
+const manifest = join(example, 'demos/manifest.json')
+run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 run(['--preview', '--style', 'spec', 'rings'])
+
+// Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
+// and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
+const base = JSON.parse(readFileSync(manifest, 'utf8'))
+const head = structuredClone(base)
+const rings = head.scenes.find(scene => scene.id === 'rings')
+Object.assign(head.scenes.find(scene => scene.id === 'details'), { file: rings.file, seconds: rings.seconds })
+Object.assign(head.scenes.find(scene => scene.id === 'divider'), {
+  status: 'failed',
+  error: 'locator.click: Timeout 5000ms exceeded',
+  file: undefined,
+})
+const headManifest = join(example, 'demos/manifest.head.json')
+writeFileSync(headManifest, JSON.stringify(head))
+const prOut = join(example, 'demos/pr')
+run(['pr', '--head', headManifest, '--base', manifest, '--out', prOut, '--media-url', 'https://example.test/pr'])
 
 /** The first video stream's width, height, frame rate and the file's length. */
 function probe(file) {
@@ -83,8 +100,22 @@ for (const want of expected) {
   )
 }
 
+const summary = JSON.parse(readFileSync(join(prOut, 'summary.json'), 'utf8'))
+const statusOf = id => summary.rows.find(row => row.id === id)?.status
+for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['divider', 'broken']])
+  if (statusOf(id) !== want) failures.push(`pr: ${id} is ${statusOf(id)}, want ${want}`)
+const compare = join(prOut, 'details.compare.mp4')
+if (!existsSync(compare)) failures.push('pr: no details.compare.mp4')
+else {
+  const got = probe(compare)
+  if (got.width !== 1280 || got.codec !== 'h264') failures.push(`pr: details.compare.mp4 ${got.width} px ${got.codec}`)
+  console.log(`pr details.compare.mp4: ${got.width}×${got.height}, ${got.seconds.toFixed(1)} s`)
+}
+for (const file of ['details.compare.gif', 'details.compare.jpg', 'comment.md'])
+  if (!existsSync(join(prOut, file))) failures.push(`pr: no ${file}`)
+
 if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log('✓ e2e: every example video renders and moves')
+console.log('✓ e2e: every example video renders and moves; pr mode compares, reports and passes')

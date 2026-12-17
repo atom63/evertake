@@ -22,7 +22,7 @@ the same script records it again: on your machine, or on every pull request.
 ```bash
 npm i -D --save-exact evertake playwright
 npx playwright install chromium
-npx evertake init                       # demo.config.ts, demo/scenes.ts, an agent skill
+npx evertake init                       # demo.config.ts, demo/scenes.ts, an agent skill, a PR workflow
 npx evertake --preview first-feature    # demos/preview/first-feature.mp4
 npx evertake                            # every scene, final quality: demos/<scene>.mp4
 ```
@@ -73,6 +73,50 @@ export default defineConfig({
 ```
 
 Pin an exact version, so re-records are reproducible.
+
+## GitHub Action
+
+On every pull request, the action records your scenes on the branch and on its base, and posts one comment
+(updated on each push):
+
+- **Changed** scenes play side by side, before and after, as a GIF that links to the MP4.
+- **New** scenes show as they record; **removed** ones are listed.
+- **Broken** scenes (a selector moved, a flow changed) show the error and the page when it failed, and fail the
+  check, so a demo can't silently go stale.
+- Scenes that look the same frame for frame are folded away.
+
+`evertake init` writes this workflow to `.github/workflows/demos.yml`:
+
+```yaml
+on: pull_request
+permissions:
+  contents: write # the evertake-media branch holds the comment's GIFs
+  pull-requests: write # the comment
+jobs:
+  demos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: evertake/evertake@v0
+```
+
+| Input | Default | |
+| --- | --- | --- |
+| `working-directory` | `.` | Where `demo.config.ts` and the `evertake` dependency are. |
+| `scenes` | every scene | Scene ids, separated by spaces. |
+| `preview` | `true` | The fast 960 px pass. `false` records finals. |
+| `install` | `auto` | Picks pnpm, yarn, bun or npm from the lockfile; `none` if you install first. |
+| `build` | | Run after installing, on both branches (build the app the config serves). |
+| `compare` | `true` | Also record the base branch. |
+| `comment` | `true` | Post the comment. |
+| `media-branch` | `evertake-media` | Where the GIFs go, one folder per pull request. Empty: the run's artifact only. |
+| `fail-on-broken` | `true` | Fail the check when a scene no longer runs. |
+
+Outputs: `changed`, `broken` and `comment` (the comment's Markdown file). Pull requests from forks get the job
+summary and the artifact, not a comment: their token can't write. Every run also uploads the videos as an
+artifact. The media branch keeps only each pull request's latest run; delete it whenever you like.
 
 ## How it compares
 

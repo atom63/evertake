@@ -10,9 +10,12 @@
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
  *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet, to review a preview
- *   evertake init                        # add demo.config.ts, a scene and the agent skill to a project
+ *   evertake init                        # add demo.config.ts, a scene, the agent skill and a PR workflow
+ *   evertake pr --head <manifest> [--base <manifest>] --out <dir>
+ *                                        # a pull request's changed scenes side by side, GIFs and comment.md
  *
- * Flags: --config <file> (default demo.config.ts), --out <dir>.
+ * Flags: --config <file> (default demo.config.ts), --out <dir>, --manifest <file> (a JSON record of the run,
+ * which `evertake pr` reads). `pr` also takes --media-url, --run-url and --sha for the comment.
  * Env: CHROMIUM_PATH for a Chromium other than Playwright's own. Needs ffmpeg on PATH.
  */
 import { execFileSync } from 'node:child_process'
@@ -24,6 +27,7 @@ import { createJiti } from 'jiti'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
+import { type ManifestScene, runPr } from './pr.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -38,6 +42,12 @@ const { values: flags, positionals } = parseArgs({
     out: { type: 'string' },
     publish: { type: 'string' },
     force: { type: 'boolean', default: false },
+    manifest: { type: 'string' },
+    head: { type: 'string' },
+    base: { type: 'string' },
+    'media-url': { type: 'string' },
+    'run-url': { type: 'string' },
+    sha: { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false },
   },
 })
@@ -72,6 +82,7 @@ if (positionals[0] === 'init') {
       join(PACKAGE_ROOT, 'skills/record-ui-demo/SKILL.md'),
       resolve('.claude/skills/record-ui-demo/SKILL.md'),
     ],
+    [join(PACKAGE_ROOT, 'templates/evertake.yml'), resolve('.github/workflows/demos.yml')],
   ]
   for (const [from, to] of copies) {
     if (existsSync(to) && !flags.force) {
@@ -115,6 +126,30 @@ if (positionals[0] === 'sheet') {
     { stdio: 'inherit' }
   )
   console.log(`✓ ${out}`)
+  process.exit(0)
+}
+
+// ---------- pr: compare a pull request's run with its base's ----------
+
+if (positionals[0] === 'pr') {
+  if (!flags.head || !flags.out)
+    throw new Error('usage: evertake pr --head <manifest> [--base <manifest>] --out <dir>')
+  if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    const rows = await runPr(browser, {
+      head: resolve(flags.head),
+      base: flags.base ? resolve(flags.base) : undefined,
+      out: flags.out,
+      mediaUrl: flags['media-url'],
+      runUrl: flags['run-url'],
+      sha: flags.sha,
+    })
+    console.log(`✓ ${join(resolve(flags.out), 'comment.md')} (${rows.length} scenes)`)
+  } finally {
+    await browser.close()
+  }
   process.exit(0)
 }
 
@@ -176,11 +211,14 @@ const server: RunningServer =
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 const failed: string[] = []
 const recorded: string[] = []
+const manifest: ManifestScene[] = []
+const note = (entry: ManifestScene) => manifest.push(entry)
 try {
   for (const scene of chosen) {
     if (isComparison(scene)) {
       // A comparison has one look of its own (a stage with two panels): it records in the default style only.
       if (styleName !== 'default') {
+        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
         console.log(`- ${scene.id}: skipped (a comparison has no ${styleName} style)`)
         continue
       }
@@ -205,21 +243,26 @@ try {
           captionPlace,
         })
         recorded.push(file)
+        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'ok', file, seconds: length })
         console.log(
           `✓ ${scene.id}: ${length.toFixed(1)} s comparison (${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
         )
       } catch (error) {
         if (error instanceof SkipScene) {
+          note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
           console.log(`- ${scene.id}: skipped (${error.message})`)
           continue
         }
         failed.push(scene.id)
-        console.error(`✗ ${scene.id}: ${error instanceof Error ? error.message : error}`)
+        const message = error instanceof Error ? error.message : String(error)
+        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'failed', error: message })
+        console.error(`✗ ${scene.id}: ${message}`)
       }
       continue
     }
     const script = scriptOf(scene)
     if (!script) {
+      note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })
       console.log(`- ${scene.id}: skipped (no ${styleName} script)`)
       continue
     }
@@ -243,7 +286,7 @@ try {
         fps: config.fps,
         slowmo: config.slowmo,
         cursorLabel: config.cursorLabel,
-            cursorColor: config.cursorColor,
+        cursorColor: config.cursorColor,
         maxStall: config.maxStall,
         cursor: scene.cursor,
         captions: { place: captionPlace, theme: captionTheme },
@@ -255,21 +298,33 @@ try {
       const file = join(outDir, fileOf(scene.id))
       const length = await director.encode(file, end, quality.encode)
       recorded.push(file)
+      note({ id: scene.id, title: scene.title, kind: 'scene', status: 'ok', file, seconds: length })
       console.log(
         `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
       )
       if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
     } catch (error) {
       if (error instanceof SkipScene) {
+        note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })
         console.log(`- ${scene.id}: skipped (${error.message})`)
         continue
       }
       failed.push(scene.id)
       const shot = join(outDir, `${scene.id}.failed.png`)
-      await page.screenshot({ path: shot }).catch(() => undefined)
-      console.error(
-        `✗ ${scene.id}: ${error instanceof Error ? error.message : error}\n  screenshot: ${shot}`
+      const saved = await page.screenshot({ path: shot }).then(
+        () => true,
+        () => false
       )
+      const message = error instanceof Error ? error.message : String(error)
+      note({
+        id: scene.id,
+        title: scene.title,
+        kind: 'scene',
+        status: 'failed',
+        error: message,
+        screenshot: saved ? shot : undefined,
+      })
+      console.error(`✗ ${scene.id}: ${message}\n  screenshot: ${shot}`)
     } finally {
       await context.close()
     }
@@ -317,6 +372,16 @@ if (flags.publish) {
   ]
   for (const file of files) if (existsSync(file)) copyFileSync(file, join(target, basename(file)))
   console.log(`✓ published to ${target}`)
+}
+
+if (flags.manifest) {
+  const file = resolve(flags.manifest)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(
+    file,
+    `${JSON.stringify({ version: 1, style: styleName, preview: flags.preview, scenes: manifest }, null, 2)}\n`
+  )
+  console.log(`✓ manifest: ${file}`)
 }
 
 if (failed.length) {

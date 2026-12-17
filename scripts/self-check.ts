@@ -7,6 +7,7 @@ import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/capti
 import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
 import { captureScale } from '../src/director.ts'
+import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 
 const failures = verifyMotion({
   motion: DEFAULT_MOTION,
@@ -145,10 +146,53 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   if (annotationScale(1200, 2) !== 1200 / 3840)
     failures.push('annotation sizes are not counter-scaled by the zoom')
 }
+// pr: how a scene fares between base and head, and the comment that says so.
+{
+  const ok = (id: string): ManifestScene => ({ id, title: id, kind: 'scene', status: 'ok', file: `${id}.mp4` })
+  const failed: ManifestScene = { id: 'x', title: 'x', kind: 'scene', status: 'failed', error: 'no button' }
+  const skipped: ManifestScene = { id: 'x', title: 'x', kind: 'scene', status: 'skipped' }
+  const cases: [string, ReturnType<typeof classify>][] = [
+    [classify(ok('a'), ok('a'), true), 'unchanged'],
+    [classify(ok('a'), ok('a'), false), 'changed'],
+    [classify(undefined, ok('a')), 'new'],
+    [classify(failed, ok('a')), 'new'],
+    [classify(ok('a'), undefined), 'removed'],
+    [classify(ok('a'), skipped), 'removed'],
+    [classify(ok('a'), failed, true), 'broken'],
+    [classify(undefined, failed), 'broken'],
+    [classify(skipped, skipped), 'skipped'],
+  ]
+  cases.forEach(([got, want], i) => {
+    if (got !== want) failures.push(`classify case ${i}: ${got}, expected ${want}`)
+  })
+  const rows = [
+    { id: 'same', title: 'Same', status: 'unchanged' as const },
+    { id: 'menu', title: 'Menu', status: 'changed' as const, video: 'menu.compare.mp4', gif: 'menu.compare.gif', seconds: 6.2, baseSeconds: 5.1 },
+    { id: 'gone', title: 'Gone', status: 'broken' as const, error: 'locator not found', image: 'gone.failed.png' },
+  ]
+  const comment = prComment(rows, { mediaUrl: 'https://example.test/pr-1/', sha: 'abcdef123' })
+  const want = [
+    COMMENT_MARKER,
+    '1 demo broke at `abcdef1`',
+    '[![menu, before and after](https://example.test/pr-1/menu.compare.gif)](https://example.test/pr-1/menu.compare.mp4)',
+    '5.1 s → 6.2 s',
+    'locator not found',
+    'https://example.test/pr-1/gone.failed.png',
+    '1 scene unchanged',
+  ]
+  for (const part of want) if (!comment.includes(part)) failures.push(`prComment lacks ${JSON.stringify(part)}`)
+  if (comment.indexOf('Gone') > comment.indexOf('Menu'))
+    failures.push('prComment does not list broken scenes first')
+  if (mediaLink('https://h.test/o/r/blob/m/pr-1/{file}?raw=true', 'a b.gif') !== 'https://h.test/o/r/blob/m/pr-1/a%20b.gif?raw=true')
+    failures.push('mediaLink does not fill {file}')
+  const quiet = prComment([rows[0]])
+  if (!quiet.includes('every demo looks the same') || !quiet.includes('artifact'))
+    failures.push('prComment without changes or media URL')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment`
 )

@@ -1,0 +1,233 @@
+name: evertake
+description: Re-record your product demos on every pull request, and comment with what changed, side by side.
+author: evertake
+branding:
+  icon: film
+  color: gray-dark
+
+inputs:
+  working-directory:
+    description: The folder that holds demo.config.ts and the package.json that depends on evertake.
+    default: .
+  config:
+    description: The config file, relative to working-directory.
+    default: demo.config.ts
+  scenes:
+    description: Scene ids to record, separated by spaces. Empty records every scene.
+    default: ''
+  preview:
+    description: "`true` records the fast 960 px pass (the default, for review); `false` records finals."
+    default: 'true'
+  install:
+    description: >
+      The command that installs dependencies, run in working-directory on the head and on the base checkout.
+      `auto` picks pnpm, yarn, bun or npm from the lockfile; `none` skips it (install yourself before this step).
+    default: auto
+  build:
+    description: A command to run after installing and before recording, on both checkouts (build the app, say).
+    default: ''
+  compare:
+    description: "`true` also records the pull request's base and lays every changed scene before and after."
+    default: 'true'
+  comment:
+    description: "`true` posts (and later updates) one comment on the pull request."
+    default: 'true'
+  media-branch:
+    description: >
+      The branch the comment's GIFs and videos are pushed to, one folder per pull request. Empty keeps them in the
+      run's artifact only.
+    default: evertake-media
+  fail-on-broken:
+    description: "`true` fails the job when a scene no longer runs on the head branch."
+    default: 'true'
+  github-token:
+    description: Needs contents and pull-requests write for the media branch and the comment.
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: How many scenes changed, appeared or went away.
+    value: ${{ steps.pr.outputs.changed }}
+  broken:
+    description: How many scenes failed on the head branch.
+    value: ${{ steps.pr.outputs.broken }}
+  comment:
+    description: The path of the comment's Markdown.
+    value: ${{ steps.pr.outputs.comment }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up
+      shell: bash
+      env:
+        WD: ${{ inputs.working-directory }}
+        EVENT: ${{ github.event_name }}
+        PR: ${{ github.event.pull_request.number }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/evertake"
+        rm -rf "$root" && mkdir -p "$root"
+        head_wd="$(cd "$WD" && pwd)"
+        {
+          echo "EVERTAKE_ROOT=$root"
+          echo "EVERTAKE_HEAD_WD=$head_wd"
+          echo "EVERTAKE_BIN=$head_wd/node_modules/evertake/bin/evertake.mjs"
+        } >> "$GITHUB_ENV"
+        # A pull request from a fork gets a read-only token: no media branch and no comment, only the summary.
+        if [[ "$EVENT" == pull_request* && -n "$PR" ]]; then
+          echo "EVERTAKE_PR=$PR" >> "$GITHUB_ENV"
+          echo "EVERTAKE_BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
+          [[ "$HEAD_REPO" == "$REPO" ]] && echo "EVERTAKE_CAN_WRITE=true" >> "$GITHUB_ENV" || echo "EVERTAKE_CAN_WRITE=false" >> "$GITHUB_ENV"
+        fi
+        if ! command -v ffmpeg >/dev/null; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        fi
+
+    - name: Install (head)
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INSTALL: ${{ inputs.install }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        set -euo pipefail
+        bash "${{ github.action_path }}/action/install.sh" "$INSTALL" "$BUILD"
+        if [[ ! -f "$EVERTAKE_BIN" ]]; then
+          echo "::error::evertake is not installed in ${PWD}. Add it to devDependencies: npm i -D evertake playwright"
+          exit 1
+        fi
+
+    - name: Playwright version
+      id: pw
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Chromium
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: evertake-playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+    - name: Install Chromium
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npx --no-install playwright install --with-deps chromium
+
+    - name: Record (head)
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+        SCENES: ${{ inputs.scenes }}
+        PREVIEW: ${{ inputs.preview }}
+      run: |
+        set -uo pipefail
+        args=(--config "$CONFIG" --out "$EVERTAKE_ROOT/head" --manifest "$EVERTAKE_ROOT/head.json")
+        [[ "$PREVIEW" == "true" ]] && args+=(--preview)
+        # A failed scene exits 1; the manifest records it and `evertake pr` reports it.
+        node "$EVERTAKE_BIN" "${args[@]}" $SCENES || echo "::warning::some scenes failed on the head branch"
+        test -f "$EVERTAKE_ROOT/head.json"
+
+    - name: Record (base)
+      if: inputs.compare == 'true' && env.EVERTAKE_BASE_SHA != ''
+      shell: bash
+      env:
+        WD: ${{ inputs.working-directory }}
+        CONFIG: ${{ inputs.config }}
+        SCENES: ${{ inputs.scenes }}
+        PREVIEW: ${{ inputs.preview }}
+        INSTALL: ${{ inputs.install }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        set -uo pipefail
+        src="$EVERTAKE_ROOT/base-src"
+        git fetch -q --depth=1 origin "$EVERTAKE_BASE_SHA"
+        git worktree add -q --detach "$src" "$EVERTAKE_BASE_SHA"
+        cd "$src/$WD" || { echo "no $WD on the base branch: nothing to compare"; exit 0; }
+        if [[ ! -f "$CONFIG" ]]; then echo "no $CONFIG on the base branch: every scene is new"; exit 0; fi
+        bash "${{ github.action_path }}/action/install.sh" "$INSTALL" "$BUILD" || { echo "::warning::could not install the base branch; comparing skipped"; exit 0; }
+        args=(--config "$CONFIG" --out "$EVERTAKE_ROOT/base" --manifest "$EVERTAKE_ROOT/base.json")
+        [[ "$PREVIEW" == "true" ]] && args+=(--preview)
+        # The head's evertake records the base's scenes, so both sides come out of the same recorder.
+        node "$EVERTAKE_BIN" "${args[@]}" $SCENES || true
+
+    - name: Compare and write the comment
+      id: pr
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        MEDIA_BRANCH: ${{ inputs.media-branch }}
+        REPO: ${{ github.repository }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        SERVER: ${{ github.server_url }}
+        RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        set -euo pipefail
+        args=(pr --head "$EVERTAKE_ROOT/head.json" --out "$EVERTAKE_ROOT/pr" --run-url "$RUN_URL" --sha "$SHA")
+        [[ -f "$EVERTAKE_ROOT/base.json" ]] && args+=(--base "$EVERTAKE_ROOT/base.json")
+        folder="pr-${EVERTAKE_PR:-0}/$RUN"
+        if [[ -n "$MEDIA_BRANCH" && "${EVERTAKE_CAN_WRITE:-false}" == "true" ]]; then
+          args+=(--media-url "$SERVER/$REPO/blob/$MEDIA_BRANCH/$folder/{file}?raw=true")
+          echo "EVERTAKE_MEDIA_FOLDER=$folder" >> "$GITHUB_ENV"
+        fi
+        node "$EVERTAKE_BIN" "${args[@]}"
+        summary="$EVERTAKE_ROOT/pr/summary.json"
+        changed=$(node -p "require('$summary').rows.filter(r => ['changed','new','removed'].includes(r.status)).length")
+        broken=$(node -p "require('$summary').rows.filter(r => r.status === 'broken').length")
+        {
+          echo "changed=$changed"
+          echo "broken=$broken"
+          echo "comment=$EVERTAKE_ROOT/pr/comment.md"
+        } >> "$GITHUB_OUTPUT"
+        cat "$EVERTAKE_ROOT/pr/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Push media
+      if: env.EVERTAKE_MEDIA_FOLDER != ''
+      shell: bash
+      env:
+        MEDIA_BRANCH: ${{ inputs.media-branch }}
+        TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        SERVER: ${{ github.server_url }}
+      run: bash "${{ github.action_path }}/action/push-media.sh"
+
+    - name: Comment
+      if: inputs.comment == 'true' && env.EVERTAKE_CAN_WRITE == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        body="$EVERTAKE_ROOT/pr/comment.md"
+        id=$(gh api "repos/$REPO/issues/$EVERTAKE_PR/comments?per_page=100" --paginate \
+          --jq '[.[] | select(.body | startswith("<!-- evertake -->"))][0].id // empty' | head -n1)
+        if [[ -n "$id" ]]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
+        else
+          gh api -X POST "repos/$REPO/issues/$EVERTAKE_PR/comments" -F "body=@$body" > /dev/null
+        fi
+
+    - name: Upload videos
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: evertake-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/evertake/pr
+          ${{ runner.temp }}/evertake/head
+          !${{ runner.temp }}/evertake/pr/.work
+        if-no-files-found: ignore
+
+    - name: Fail on broken scenes
+      if: inputs.fail-on-broken == 'true' && steps.pr.outputs.broken != '0'
+      shell: bash
+      run: |
+        echo "::error::${{ steps.pr.outputs.broken }} demo scene(s) no longer run on this branch. See the comment or the job summary."
+        exit 1

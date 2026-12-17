@@ -279,34 +279,53 @@ function layOut(input: {
   })
 }
 
-/** Records a comparison scene to `outFile` (and a JPEG cover). Returns the video length in seconds. */
-export async function recordComparison(
+/** What a comparison shows around its two clips: headline, labels, code cards, captions and timing. */
+export type ComparisonLayout = Pick<
+  ComparisonScene,
+  'id' | 'headline' | 'headlineStyle' | 'mode' | 'stage' | 'captions'
+> & {
+  before: Omit<ComparisonSide, 'setup'>
+  after: Omit<ComparisonSide, 'setup'>
+}
+
+/** Options to lay two finished clips on a comparison stage. */
+export type ComposeComparisonOptions = Omit<RecordComparisonOptions, 'baseUrl' | 'context' | 'deviceScaleFactor'>
+
+interface Staged {
+  boxes: { x: number; y: number; width: number; height: number }[]
+  stagePng: string
+  maskPng: string
+  out: { width: number; height: number }
+  scale: number
+  stage: { width: number; height: number }
+  theme: (typeof THEMES)['light']
+}
+
+const even = (n: number) => Math.round(n / 2) * 2
+
+/** Step 1: the stage, drawn by the browser (fonts, CJK), and a mask of the two panels' rounded boxes. */
+async function drawStage(
   browser: Browser,
-  scene: ComparisonScene,
-  outFile: string,
-  options: RecordComparisonOptions
-) {
-  const panel = scene.panel ?? { width: 640, height: 480 }
+  scene: ComparisonLayout,
+  ratio: number,
+  options: ComposeComparisonOptions
+): Promise<Staged> {
   const stage = { width: scene.stage?.width ?? 1280, height: scene.stage?.height ?? 720 }
   const theme = THEMES[scene.stage?.theme ?? 'light']
-  const even = (n: number) => Math.round(n / 2) * 2
   const scale = options.encode.width / stage.width
   const out = { width: even(options.encode.width), height: even(stage.height * scale) }
-  const place = options.captionPlace ?? 'band'
   rmSync(options.workDir, { recursive: true, force: true })
   mkdirSync(options.workDir, { recursive: true })
-
-  // 1. The stage, drawn by the browser (fonts, CJK), and a mask of the two panels' rounded boxes.
   const stageContext = await browser.newContext({
     viewport: stage,
     deviceScaleFactor: scale,
   })
-  let boxes: { x: number; y: number; width: number; height: number }[]
+  let boxes: Staged['boxes']
   const stagePng = join(options.workDir, 'stage.png')
   const maskPng = join(options.workDir, 'mask.png')
   try {
     const page = await stageContext.newPage()
-    await page.setContent(stageHtml(theme, panel.width / panel.height))
+    await page.setContent(stageHtml(theme, ratio))
     await page.evaluate(() => document.fonts.ready)
     const sides = [
       { side: scene.before, label: 'Before', pill: 'neutral' },
@@ -320,7 +339,7 @@ export async function recordComparison(
     const css = await page.evaluate(layOut, {
       headline: scene.headline ?? '',
       headlineStyle: scene.headlineStyle ?? 'title',
-      ratio: panel.width / panel.height,
+      ratio,
       sides,
     })
     boxes = css.map(box => ({
@@ -335,6 +354,19 @@ export async function recordComparison(
   } finally {
     await stageContext.close()
   }
+  return { boxes, stagePng, maskPng, out, scale, stage, theme }
+}
+
+/** Records a comparison scene to `outFile` (and a JPEG cover). Returns the video length in seconds. */
+export async function recordComparison(
+  browser: Browser,
+  scene: ComparisonScene,
+  outFile: string,
+  options: RecordComparisonOptions
+) {
+  const panel = scene.panel ?? { width: 640, height: 480 }
+  const staged = await drawStage(browser, scene, panel.width / panel.height, options)
+  const { boxes } = staged
 
   // 2. The same script on each side, one after the other so neither competes with the other for the CPU.
   const clips: { file: string; length: number }[] = []
@@ -377,6 +409,37 @@ export async function recordComparison(
     }
   }
 
+  return composite(browser, scene, clips, outFile, options, staged)
+}
+
+/**
+ * Lays two finished clips (before, after) on a comparison stage, the way a comparison scene does: for clips
+ * recorded elsewhere, such as the same scene on a pull request's base and head. `ratio` is the clips' width over
+ * height. Writes `outFile` and a JPEG cover; returns the video length in seconds.
+ */
+export async function composeComparison(
+  browser: Browser,
+  scene: ComparisonLayout,
+  clips: [{ file: string; length: number }, { file: string; length: number }],
+  ratio: number,
+  outFile: string,
+  options: ComposeComparisonOptions
+) {
+  const staged = await drawStage(browser, scene, ratio, options)
+  return composite(browser, scene, clips, outFile, options, staged)
+}
+
+/** Steps 3 to 5: timing, the composite and the caption cards. */
+async function composite(
+  browser: Browser,
+  scene: ComparisonLayout,
+  clips: { file: string; length: number }[],
+  outFile: string,
+  options: ComposeComparisonOptions,
+  staged: Staged
+) {
+  const { boxes, stagePng, maskPng, out, scale, stage, theme } = staged
+  const place = options.captionPlace ?? 'band'
   // 3. Timing: both panels start together, or after waits for before to finish. Then both outcomes side by
   // side, and a fade back to the stage, so chapters joined with `--reel` dip through it instead of cutting.
   const motion = options.director?.motion ?? DEFAULT_MOTION

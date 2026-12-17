@@ -1,0 +1,30 @@
+# Runs this repository's own action on its example, so every pull request here shows the action's comment.
+name: action
+on:
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: action-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  demos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: ./
+        with:
+          working-directory: examples/basic
+          # The example records with this checkout's own build, linked in as its `evertake` dependency.
+          install: pnpm -C ../.. install --frozen-lockfile
+          build: pnpm -C ../.. build && mkdir -p node_modules && ln -sfn ../../.. node_modules/evertake

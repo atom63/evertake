@@ -231,6 +231,21 @@ differ in length or overlap, on zoom and pan running out of step, on a token who
 disagree, and on an encoder camera that differs from `cameraAt`. Pass `appBetween` (the app's own camera
 interpolation, if it has a camera track) to check the app and the videos move alike.
 
+### Re-record on every pull request
+
+The `evertake/evertake` GitHub Action (README, "GitHub Action") records the scenes on the pull request's branch
+and on its base, and comments with each changed scene before and after. It runs these steps, which also work by
+hand:
+
+```bash
+npx evertake --preview --manifest head.json --out demos/head       # on the branch
+npx evertake --preview --manifest base.json --out demos/base       # on the base checkout
+npx evertake pr --head head.json --base base.json --out demos/pr   # comparisons, GIFs, comment.md, summary.json
+```
+
+A scene is unchanged when its two videos match frame for frame (SSIM 0.995 at 4 fps) and their lengths are
+within 0.3 s. A scene that fails on the branch is reported with its error and screenshot, and fails the check.
+
 ## 7. Director API
 
 | Call | What it does |
