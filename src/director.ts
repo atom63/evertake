@@ -23,6 +23,15 @@ import {
   writeSrt,
 } from './captions.ts'
 import { installedFilterFileOption } from './ffmpeg.ts'
+import {
+  type FrameOptions,
+  type FrameStyle,
+  barAddress,
+  frameFilter,
+  frameLayout,
+  renderFrame,
+  resolveFrame,
+} from './frame.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { revealDelta, wheelMoved } from './reveal.ts'
 
@@ -147,6 +156,11 @@ export interface EncodeOptions {
   preset?: string
   /** Also write a JPEG cover (the last frame) next to the video. Default true. */
   cover?: boolean
+  /**
+   * Draw the page as a window on a background (`studio`, `browser`, `bare`). The video keeps its size; the page
+   * is scaled into the window. Default none here; the CLI's default is `studio`.
+   */
+  frame?: FrameStyle | FrameOptions | false
 }
 
 /** The cursor's default colour: a neutral near-black that reads on light and dark UIs with its white outline. */
@@ -938,12 +952,22 @@ export class Director {
   async encode(outFile: string, endTime: number, options: EncodeOptions = {}) {
     const FPS = this.fps
     const even = (n: number) => Math.round(n / 2) * 2
-    const size = {
-      width: even(options.width ?? 1920),
-      height: even(((options.width ?? 1920) * this.viewport.height) / this.viewport.width),
-    }
-    const scale = size.width / this.viewport.width
     if (this.frames.length === 0) throw new Error('no frames captured')
+    const hasBand = this.captionPlace === 'band' && this.captions.some(caption => caption.file)
+    // The page's height and its caption band's at a width, each rounded to even pixels.
+    const heightsAt = (width: number) => ({
+      video: even((width * this.viewport.height) / this.viewport.width),
+      band: hasBand ? even((bandHeight(this.viewport.height) * width) / this.viewport.width) : 0,
+    })
+    const outWidth = even(options.width ?? 1920)
+    const frame = resolveFrame(options.frame)
+    const stage = { width: outWidth, height: heightsAt(outWidth).video + heightsAt(outWidth).band }
+    // With a frame the output keeps that size and the page (and its band) shrinks into the window.
+    const layout = frame
+      ? frameLayout(frame.style, stage, width => heightsAt(width).video + heightsAt(width).band)
+      : undefined
+    const contentWidth = layout ? layout.content.width : outWidth
+    const size = { width: contentWidth, height: heightsAt(contentWidth).video }
     const frames = [...this.frames].sort((a, b) => a.time - b.time)
     const warp = this.timewarp(frames)
     const times = frames.map(frame => warp(frame.time))
@@ -983,10 +1007,7 @@ export class Director {
         detail: caption.detail,
         file: caption.file!,
       }))
-    const band =
-      cues.length && this.captionPlace === 'band'
-        ? even(bandHeight(this.viewport.height) * scale)
-        : 0
+    const band = cues.length ? heightsAt(contentWidth).band : 0
     const overlay = captionFilter({
       source: '[base]',
       size,
@@ -996,9 +1017,30 @@ export class Director {
       bg: CAPTION_THEMES[this.captionTheme].bg,
       end,
       fps: FPS,
+      output: layout ? '[content]' : '[v]',
+      format: layout ? 'rgba' : 'yuv420p',
     })
     const chains = [`[0:v]${base}[base]`, ...overlay.chains]
     const inputs = overlay.inputs
+    if (frame && layout) {
+      const files = await renderFrame(
+        this.page.context(),
+        { ...frame, url: frame.url ?? barAddress(this.page.url()) },
+        layout,
+        this.frameDir
+      )
+      const framed = frameFilter({
+        source: '[content]',
+        layout,
+        files,
+        firstInput: 1 + cues.length,
+        end,
+        fps: FPS,
+        output: '[v]',
+      })
+      chains.push(...framed.chains)
+      inputs.push(...framed.inputs)
+    }
     const noteCues = this.notes.map(note => ({
       start: warp(note.start),
       end: Math.min(note.end === undefined ? end : warp(note.end), end),
@@ -1046,8 +1088,8 @@ export class Director {
     )
     writeSrt(outFile, spoken)
     const cover = outFile.replace(/\.mp4$/, '.jpg')
-    if ((options.cover ?? true) && spoken.length)
-      // The cover shows the last card too, so take it from the video.
+    if ((options.cover ?? true) && (spoken.length || layout))
+      // The cover shows the last card and the frame too, so take it from the video.
       execFileSync(
         'ffmpeg',
         [

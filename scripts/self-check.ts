@@ -9,6 +9,7 @@ import { annotationAnchor, annotationLayout, annotationScale } from '../src/anno
 import { captureScale } from '../src/director.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, guessApp } from '../src/setup.ts'
+import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
   motion: DEFAULT_MOTION,
@@ -211,10 +212,50 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
 }
+// Frames: the window fits the stage inside the padding, centred, the content keeps its aspect and even size.
+{
+  const even = (n: number) => Math.round(n / 2) * 2
+  const pages = [
+    [1440, 900, 1920, 108],
+    [405, 720, 1080, 0],
+    [1200, 1200, 2160, 0],
+    [1440, 900, 960, 108],
+  ] as const
+  for (const style of ['studio', 'browser', 'bare'] as const)
+    for (const [vw, vh, width, band] of pages) {
+      const heightOf = (w: number) => even((w * vh) / vw) + (band ? even((band * w) / vw) : 0)
+      const stage = { width, height: heightOf(width) }
+      const { window: win, content, bar, border } = frameLayout(style, stage, heightOf)
+      const name = `frame ${style} ${vw}x${vh}@${width}`
+      if (content.width % 2 || content.height % 2) failures.push(`${name}: odd content size`)
+      if (content.height !== heightOf(content.width)) failures.push(`${name}: content height off its width`)
+      if (win.x < 16 || win.y < 16 || win.x + win.width > stage.width - 16 || win.y + win.height > stage.height - 16)
+        failures.push(`${name}: window touches the edge`)
+      if (Math.abs(win.x - (stage.width - win.x - win.width)) > 1 || Math.abs(win.y - (stage.height - win.y - win.height)) > 1)
+        failures.push(`${name}: window not centred`)
+      if (content.y !== win.y + border + bar || win.height !== content.height + 2 * border + bar)
+        failures.push(`${name}: chrome and content don't add up`)
+      if (content.width < stage.width * 0.7) failures.push(`${name}: content only ${content.width} of ${stage.width}`)
+    }
+  if (resolveFrame(undefined) || resolveFrame(false) || resolveFrame('none')) failures.push('resolveFrame: none')
+  if (resolveFrame('bare')?.theme !== 'dark' || resolveFrame({})?.style !== 'studio' || resolveFrame('studio')?.theme !== 'light')
+    failures.push('resolveFrame defaults')
+  try {
+    resolveFrame('glass' as 'studio')
+    failures.push('resolveFrame accepts an unknown name')
+  } catch {}
+  const addresses: [string, string][] = [
+    ['http://localhost:5173/', 'localhost:5173'],
+    ['https://app.example.com/settings?tab=2#x', 'app.example.com/settings'],
+    ['about:blank', ''],
+  ]
+  for (const [url, want] of addresses)
+    if (barAddress(url) !== want) failures.push(`barAddress(${url}) = ${barAddress(url)}`)
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment; init app guess`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment; init app guess; frame layout`
 )

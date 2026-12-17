@@ -8,6 +8,7 @@
  *   evertake --style spec <scene>        # another style (square, captioned beats, spec marks)
  *   evertake --style vertical            # 9:16 for Shorts and Reels (each scene's run on a phone-width page)
  *   evertake --gif                       # also write a GIF next to each video (720 px, 12 fps)
+ *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
@@ -33,6 +34,7 @@ import { createJiti } from 'jiti'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
+import { type FrameStyle, resolveFrame } from './frame.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -66,6 +68,7 @@ const { values: flags, positionals } = parseArgs({
     'skip-install': { type: 'boolean', default: false },
     manifest: { type: 'string' },
     gif: { type: 'boolean', default: false },
+    frame: { type: 'string' },
     head: { type: 'string' },
     base: { type: 'string' },
     'media-url': { type: 'string' },
@@ -222,7 +225,7 @@ if (positionals[0] === 'pr') {
 
 const configPath = resolve(flags.config!)
 if (!existsSync(configPath))
-  throw new Error(`no ${basename(configPath)} here; run \`demo-recorder init\` or pass --config`)
+  throw new Error(`no ${basename(configPath)} here; run \`evertake init\` or pass --config`)
 // The project's config and scenes are TypeScript; jiti loads them without a build step or a loader flag.
 const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false })
 const config = await jiti.import<DemoConfig>(configPath, { default: true })
@@ -282,6 +285,15 @@ const quality = flags.preview
 const captionPlace = config.captions?.place ?? style.captions ?? 'band'
 const captionTheme =
   config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark')
+// The frame: --frame names the style over the config's and the style's (keeping their theme and background).
+const configured = style.frame ?? config.frame ?? 'studio'
+const frame =
+  flags.frame === undefined
+    ? configured
+    : typeof configured === 'object' && configured
+      ? { ...configured, style: flags.frame as FrameStyle }
+      : (flags.frame as FrameStyle)
+resolveFrame(frame) // fails early on an unknown name
 const fileOf =
   style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
@@ -377,7 +389,7 @@ try {
       await script(director)
       const end = await director.stop()
       const file = join(outDir, fileOf(scene.id))
-      const length = await director.encode(file, end, quality.encode)
+      const length = await director.encode(file, end, { ...quality.encode, frame })
       recorded.push(file)
       note({ id: scene.id, title: scene.title, kind: 'scene', status: 'ok', file, seconds: length })
       console.log(

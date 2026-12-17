@@ -15,7 +15,8 @@ the same script records it again: on your machine, or on every pull request.
 - **Before and after.** Record the same input on two versions of the UI and get them side by side, with a
   headline, labels and an optional code card.
 - **Made to be watched.** Push-ins are re-rendered at their zoom, not upscaled; every camera move shares one
-  curve; page stalls are cut; captions read with the sound off.
+  curve; page stalls are cut; captions read with the sound off; the page sits in a rounded window on a soft
+  gradient, ready to post.
 
 ## Quick start
 
@@ -56,6 +57,7 @@ missing piece of the machine with the command that fixes it.
 | `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
 | `evertake --style vertical` | 9:16, 1080×1920, for Shorts, Reels and TikTok |
 | `evertake --gif` | a GIF next to each video, for READMEs and issues |
+| `evertake --frame <style>` | the window around the page: `studio` (default), `browser`, `bare` or `none` |
 | `evertake sheet <video>` | a contact sheet of a video, to review it |
 | `evertake pr --head … --base …` | a pull request's changed demos side by side, and its comment |
 
@@ -97,6 +99,7 @@ export default defineConfig({
   server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
   motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
   cursorColor: '#2C7FFF',                      // optional: your brand colour (default near-black)
+  frame: 'studio',                             // optional: 'browser', 'bare', 'none', or { style, theme, background, url }
   sceneFiles: ['demo/scenes.ts'],
 })
 ```
@@ -136,6 +139,7 @@ jobs:
 | `working-directory` | `.` | Where `demo.config.ts` and the `evertake` dependency are. |
 | `scenes` | every scene | Scene ids, separated by spaces. |
 | `preview` | `true` | The fast 960 px pass. `false` records finals. |
+| `frame` | `none` | The frame on review videos; empty uses the config's. |
 | `install` | `auto` | Picks pnpm, yarn, bun or npm from the lockfile; `none` if you install first. |
 | `build` | | Run after installing, on both branches (build the app the config serves). |
 | `compare` | `true` | Also record the base branch. |

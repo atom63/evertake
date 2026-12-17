@@ -31,6 +31,8 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    for a fix, `'together'` for a tip.
    A 9:16 cut for social posts: `--style vertical` (the same `run` on a phone-width page; check the page
    lays out at 405 px). A GIF for a README or an issue: add `--gif`.
+   Videos are framed as a rounded window on a soft gradient by default; `--frame browser` adds an address bar,
+   `--frame none` drops the frame. Keep the user's `frame` setting unless they ask for another.
 4. **Deliver.** `--publish <dir>` copies MP4s, GIFs and covers out. Send each video on its own. Videos are
    gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green. If the
    project has `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the

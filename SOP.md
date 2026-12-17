@@ -45,12 +45,20 @@ npx evertake --style spec <scene>      # the optional spec style (section 4)
 npx evertake --reel <cmp…>             # comparison scenes (section 5), joined as chapters
 npx evertake --style vertical <scene>  # 9:16 cut for Shorts, Reels and TikTok (below)
 npx evertake --gif <scene>             # also write <scene>.gif next to each MP4 (README, issues)
+npx evertake --frame browser <scene>   # another frame around the page (below)
 ```
 
 `--style vertical` records every scene again in a 405×720 viewport (the page lays out at 405 CSS px) and
 encodes 1080×1920 with captions drawn over the picture. It reuses the scene's `run`, so the page must lay
 out at phone width; a scene with its own `styles.vertical` uses that instead. `--gif` makes a 720 px,
 12 fps GIF with a palette per clip; keep GIF scenes short, since a GIF is many times the size of the MP4.
+
+Every recording is framed: the page is scaled into a rounded window on a background, and the video keeps its
+size. `studio` (default) is a soft shadow on a gentle light gradient; `browser` adds an address bar (the page's
+URL, or `frame: { style: 'browser', url: 'app.example.com' }`) on a flat ground; `bare` is a hairline on a dark
+ground; `none` is the page edge to edge. Set `frame` in the config or a style, or `--frame` for one run;
+`{ theme: 'dark' }` and `{ background: '<any CSS background>' }` change the colours. Caption bands sit inside
+the window, under the page. Comparison videos keep their own stage and are not framed.
 
 A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
 `setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.
@@ -320,6 +328,11 @@ ui: {
   space), so the target travels in step with the zoom. ffmpeg's `perspective` filter cuts each frame through
   that shot with sub-pixel corners (`zoompan` rounds position and size to whole pixels separately, which makes
   zoom and pan shimmer), then Lanczos scales it down. The page never zooms, so hit-testing is exact.
+- **Frame:** after the camera and the captions, the content is scaled into the window; the browser draws the
+  background and chrome (`frame-stage.png`, the window's inside left transparent) and the window's rounded inside
+  (`frame-mask.png`), and ffmpeg uses the mask as the content's alpha and lays it over the stage. The window is
+  fitted inside the style's padding (sized for a 960 × 540 stage and scaled by area), so the output size and
+  the page's aspect ratio both stay.
 - **Debug:** `DEMO_DEBUG=1` prints each retimed stretch and where it lands in the video.
 
 ## 9. Troubleshooting

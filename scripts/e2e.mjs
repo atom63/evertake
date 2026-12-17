@@ -15,6 +15,8 @@ const manifest = join(example, 'demos/manifest.json')
 run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
+const browserOut = join(example, 'demos/browser')
+run(['--preview', '--frame', 'browser', '--out', browserOut, 'rings'])
 
 // Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
 // and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
@@ -63,6 +65,17 @@ function same(file, a, b) {
   return Number(match[1])
 }
 
+/** The RGB of one pixel of a video at `seconds`. */
+function pixel(file, seconds, x, y) {
+  const bytes = execFileSync('ffmpeg', [
+    '-v', 'error', '-ss', String(seconds), '-i', file, '-frames:v', '1',
+    '-vf', `format=rgb24,crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+  ])
+  return [...bytes.subarray(0, 3)]
+}
+const near = (got, want, tolerance = 10) => got.every((value, i) => Math.abs(value - want[i]) <= tolerance)
+const hex = rgb => `#${rgb.map(v => v.toString(16).padStart(2, '0')).join('')}`
+
 /** Runs a command and returns its stderr, where ffmpeg writes filter summaries. */
 function spawn(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8' })
@@ -105,6 +118,20 @@ for (const want of expected) {
   )
 }
 
+// Frames: the default (studio) puts the page on a light gradient, --frame browser on a flat #eceef1 ground.
+{
+  const studio = pixel(join(out, 'rings.mp4'), 1, 3, 3)
+  if (!near(studio, [0xe6, 0xeb, 0xf5], 14)) failures.push(`frame studio: corner ${hex(studio)}, want ~#e6ebf5`)
+  const browserFile = join(browserOut, 'rings.mp4')
+  if (!existsSync(browserFile)) failures.push('frame browser: rings.mp4 not written')
+  else {
+    const ground = pixel(browserFile, 1, 3, 3)
+    if (!near(ground, [0xec, 0xee, 0xf1])) failures.push(`frame browser: corner ${hex(ground)}, want ~#eceef1`)
+    if (probe(browserFile).width !== 960) failures.push('frame browser: not 960 px wide')
+    console.log(`frames: studio corner ${hex(studio)}, browser corner ${hex(ground)}`)
+  }
+}
+
 const summary = JSON.parse(readFileSync(join(prOut, 'summary.json'), 'utf8'))
 const statusOf = id => summary.rows.find(row => row.id === id)?.status
 for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['divider', 'broken']])
@@ -123,4 +150,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log('✓ e2e: every example video renders and moves; pr mode compares, reports and passes')
+console.log('✓ e2e: every example video renders and moves; frames draw; pr mode compares, reports and passes')

@@ -164,7 +164,7 @@ export async function renderCaptionCards(
  * ffmpeg filter chains that put the cards on a video: the input `[source]`, `size` its pixel size, out to
  * `[v]` (yuv420p). With a band (`band` output pixels, even) the video is padded at the bottom in `bg` and each
  * card fades in over the band; without one each card is laid over the bottom. Card PNGs are looped still
- * inputs starting at input index `firstInput`.
+ * inputs starting at input index `firstInput`. `output` and `format` change the output label and pixel format.
  */
 export function captionFilter(options: {
   source: string
@@ -175,6 +175,9 @@ export function captionFilter(options: {
   bg: string
   end: number
   fps: number
+  /** Output label, default `[v]`, and pixel format, default `yuv420p`. */
+  output?: string
+  format?: string
 }) {
   const { cues, size } = options
   const FADE = 0.25
@@ -208,6 +211,6 @@ export function captionFilter(options: {
     )
     current = `[o${i}]`
   })
-  chains.push(`${current}format=yuv420p[v]`)
+  chains.push(`${current}format=${options.format ?? 'yuv420p'}${options.output ?? '[v]'}`)
   return { chains, inputs }
 }

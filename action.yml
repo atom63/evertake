@@ -18,6 +18,11 @@ inputs:
   preview:
     description: "`true` records the fast 960 px pass (the default, for review); `false` records finals."
     default: 'true'
+  frame:
+    description: >
+      The frame around the review videos. Default `none`, so before and after sit side by side without two
+      windows; empty uses the config's frame.
+    default: none
   install:
     description: >
       The command that installs dependencies, run in working-directory on the head and on the base checkout.
@@ -131,10 +136,12 @@ runs:
         CONFIG: ${{ inputs.config }}
         SCENES: ${{ inputs.scenes }}
         PREVIEW: ${{ inputs.preview }}
+        FRAME: ${{ inputs.frame }}
       run: |
         set -uo pipefail
         args=(--config "$CONFIG" --out "$EVERTAKE_ROOT/head" --manifest "$EVERTAKE_ROOT/head.json")
         [[ "$PREVIEW" == "true" ]] && args+=(--preview)
+        [[ -n "$FRAME" ]] && args+=(--frame "$FRAME")
         # A failed scene exits 1; the manifest records it and `evertake pr` reports it.
         node "$EVERTAKE_BIN" "${args[@]}" $SCENES || echo "::warning::some scenes failed on the head branch"
         test -f "$EVERTAKE_ROOT/head.json"
@@ -147,6 +154,7 @@ runs:
         CONFIG: ${{ inputs.config }}
         SCENES: ${{ inputs.scenes }}
         PREVIEW: ${{ inputs.preview }}
+        FRAME: ${{ inputs.frame }}
         INSTALL: ${{ inputs.install }}
         BUILD: ${{ inputs.build }}
       run: |
@@ -168,6 +176,7 @@ runs:
         fi
         args=(--config "$CONFIG" --out "$EVERTAKE_ROOT/base" --manifest "$EVERTAKE_ROOT/base.json")
         [[ "$PREVIEW" == "true" ]] && args+=(--preview)
+        [[ -n "$FRAME" ]] && args+=(--frame "$FRAME")
         # The head's evertake records the base's scenes, so both sides come out of the same recorder.
         # With --manifest, a scene the base does not have yet is skipped, not an error.
         node "$EVERTAKE_BIN" "${args[@]}" $SCENES || true

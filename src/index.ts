@@ -16,6 +16,8 @@ export type {
   CaptionText,
   RecordComparisonOptions,
 } from './compare.ts'
+export { barAddress, frameLayout, resolveFrame } from './frame.ts'
+export type { Frame, FrameLayout, FrameOptions, FrameStyle } from './frame.ts'
 export { bandHeight, captionWarnings, readingSeconds, toSrt } from './captions.ts'
 export type { CaptionCue, CaptionOptions, CaptionPlace, CaptionTheme } from './captions.ts'
 export {

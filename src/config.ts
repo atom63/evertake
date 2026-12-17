@@ -2,6 +2,7 @@ import type { BrowserContextOptions } from 'playwright'
 import type { CaptionOptions, CaptionPlace } from './captions.ts'
 import type { ComparisonScene } from './compare.ts'
 import type { Scene, UiAdapter } from './director.ts'
+import type { FrameOptions, FrameStyle } from './frame.ts'
 import type { CameraMotion } from './motion.ts'
 
 /** A running app to record: its URL, and how to stop it when the run is done. */
@@ -27,6 +28,8 @@ export interface StyleConfig {
   reusesRun?: boolean
   /** Browser context for this style (a phone's `isMobile`, `hasTouch`, user agent), over the config's. */
   context?: BrowserContextOptions
+  /** This style's frame, over the config's `frame`. */
+  frame?: FrameStyle | FrameOptions | false
 }
 
 export interface DemoConfig {
@@ -52,6 +55,12 @@ export interface DemoConfig {
    * stage's colours.
    */
   captions?: CaptionOptions
+  /**
+   * The frame around each recording: `studio` (default) a rounded window with a soft shadow on a gradient,
+   * `browser` a window with an address bar, `bare` a hairline on a dark ground, `none` (or `false`) the page edge
+   * to edge. Pass options for the theme, the background or the bar's address. Comparisons keep their own stage.
+   */
+  frame?: FrameStyle | FrameOptions | false
   /** Styles, added to or replacing the built-in `default` and `spec`. */
   styles?: Record<string, StyleConfig>
   /** Output folder. Default `demos` (previews go to `demos/preview`). */
