@@ -1,5 +1,10 @@
 name: CI
 
+# Until launch, CI runs on a self-hosted runner on YZ's Mac mini (label `evertake`), because GitHub-hosted runners
+# are blocked for private repos on this account. BEFORE the repo goes public (launch 2027-01-12), switch both jobs
+# back to `runs-on: ubuntu-latest` (the Linux steps are in git history at 0888c5f): on a public repo a fork's pull
+# request could run its own code on the Mac mini. The runner needs ffmpeg on its PATH (`brew install ffmpeg`).
+
 on:
   push:
     branches: [main]
@@ -10,14 +15,13 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, evertake]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build
@@ -25,24 +29,24 @@ jobs:
 
   # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, evertake]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Cache Playwright's Chromium
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps chromium
+      # The runner is the Mac mini: ffmpeg is installed once by hand, never by CI.
+      - name: Check ffmpeg
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v ffmpeg >/dev/null || { echo "::error::ffmpeg is missing on the runner. Run: brew install ffmpeg"; exit 1; }
+          dirname "$(command -v ffmpeg)" >> "$GITHUB_PATH"
+          ffmpeg -hide_banner -version | head -1
+      # Chromium stays in ~/Library/Caches/ms-playwright between runs, so this is quick after the first time.
+      - run: pnpm exec playwright install chromium
       - run: node scripts/e2e.mjs
       - if: always()
         uses: actions/upload-artifact@v4
@@ -50,3 +54,5 @@ jobs:
           name: e2e-videos
           path: examples/basic/demos/
           if-no-files-found: ignore
+          retention-days: 14
+        continue-on-error: true
