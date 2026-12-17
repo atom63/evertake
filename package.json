@@ -1,0 +1,77 @@
+{
+  "name": "evertake",
+  "version": "0.0.0",
+  "description": "Product demo videos that never go stale. Script a demo once against your real web app; evertake re-records it on every change, with a fake cursor, one smooth camera move and a sharp 60 fps MP4.",
+  "keywords": [
+    "demo",
+    "screen-recording",
+    "video",
+    "playwright",
+    "product-demo",
+    "ci",
+    "github-action",
+    "ffmpeg"
+  ],
+  "license": "MIT",
+  "author": "You Zhang (ATOM63)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/evertake/evertake.git"
+  },
+  "homepage": "https://github.com/evertake/evertake#readme",
+  "bugs": "https://github.com/evertake/evertake/issues",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "bin": {
+    "evertake": "./bin/evertake.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./verify": {
+      "types": "./dist/verify.d.ts",
+      "default": "./dist/verify.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "skills",
+    "templates",
+    "SOP.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.29.2",
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings scripts/self-check.ts",
+    "example": "pnpm build && cd examples/basic && node ../../bin/evertake.mjs --preview",
+    "changeset": "changeset",
+    "release": "pnpm build && changeset publish",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "jiti": "^2.7.0"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.45.0"
+  },
+  "devDependencies": {
+    "@changesets/changelog-git": "^1.0.1",
+    "@changesets/cli": "^3.2.0",
+    "@types/node": "^22.0.0",
+    "playwright": "1.66.0",
+    "typescript": "~6.0.3"
+  }
+}

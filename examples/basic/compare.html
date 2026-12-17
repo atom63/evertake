@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>demo-recorder comparison example</title>
+  <!--
+    Two small UIs, each in a before and an after version (?v=before | ?v=after):
+    #split   a notes split view; before, dragging the divider past its minimum selects the page text.
+    #expand  a details card; before, it jumps open; after, it eases open.
+  -->
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;
+      --side: #f7f7f6;
+      --text: #1c1c1e;
+      --muted: #7a7a80;
+      --line: #e6e6e4;
+      --accent: #2f6be4;
+    }
+    body {
+      margin: 0;
+      height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font:
+        14px/1.5 system-ui,
+        sans-serif;
+    }
+    section {
+      display: none;
+      height: 100%;
+    }
+    section:target {
+      display: grid;
+    }
+    /* split */
+    #split {
+      grid-template-columns: var(--side-width, 180px) 6px minmax(0, 1fr);
+    }
+    #split nav {
+      background: var(--side);
+      padding: 16px 12px;
+      overflow: hidden;
+    }
+    #split nav p {
+      margin: 0 0 14px;
+    }
+    #split nav b {
+      display: block;
+      font-size: 13px;
+    }
+    #split nav span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #split article {
+      padding: 20px 24px;
+    }
+    #split h1 {
+      font-size: 17px;
+      margin: 0 0 10px;
+    }
+    #split article p {
+      margin: 0 0 12px;
+    }
+    .handle {
+      cursor: col-resize;
+      background: var(--line);
+    }
+    .handle:hover,
+    .handle[data-dragging] {
+      background: var(--accent);
+    }
+    .after .handle {
+      user-select: none;
+      touch-action: none;
+    }
+    /* expand */
+    #expand {
+      place-items: center;
+      background: var(--side);
+    }
+    .card {
+      width: 320px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card button {
+      font: inherit;
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 12px;
+      background: var(--text);
+      color: var(--bg);
+    }
+    .more {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+    .more > div {
+      overflow: hidden;
+    }
+    .open .more {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .after .more {
+      transition:
+        grid-template-rows 0.35s cubic-bezier(0.2, 0, 0, 1),
+        opacity 0.35s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .more p {
+      margin: 12px 0 0;
+      color: var(--muted);
+    }
+  </style>
+  <section id="split">
+    <nav>
+      <p><b>Lisbon in March</b><span>Flights are cheapest on Tuesday…</span></p>
+      <p><b>Reading list</b><span>A Pattern Language, How Buildings Learn</span></p>
+      <p><b>Flat hunting</b><span>Two rooms, a balcony, not the ground floor</span></p>
+      <p><b>Gift ideas</b><span>A film camera for Mara</span></p>
+    </nav>
+    <div
+      class="handle"
+      role="separator"
+      aria-label="Resize sidebar"
+      aria-orientation="vertical"
+    ></div>
+    <article>
+      <h1>Lisbon in March</h1>
+      <p>14 to 19 March. Flights are cheapest on Tuesday morning, so book before Friday.</p>
+      <p>
+        The flat in Alfama has two rooms and a small balcony over the river. Mara knows the owner
+        and says the stairs are steep.
+      </p>
+      <p>Pack light. Bring the film camera and three rolls of Portra.</p>
+    </article>
+  </section>
+  <section id="expand">
+    <div class="card">
+      <header><b>Order #2041</b><button type="button">Details</button></header>
+      <div class="more">
+        <div>
+          <p>Two items · shipped from Porto · arrives Thursday.</p>
+          <p>Tracking: PT 4471 0092 18</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script>
+    document.body.className = new URLSearchParams(location.search).get('v') ?? 'after'
+    // split: the divider resizes the sidebar between 120 and 260 px.
+    const split = document.getElementById('split')
+    const handle = split.querySelector('.handle')
+    handle.addEventListener('pointerdown', down => {
+      const start = split.querySelector('nav').offsetWidth
+      handle.dataset.dragging = ''
+      const move = e => {
+        const width = Math.min(260, Math.max(120, start + e.clientX - down.clientX))
+        split.style.setProperty('--side-width', `${width}px`)
+      }
+      const up = () => {
+        delete handle.dataset.dragging
+        removeEventListener('pointermove', move)
+        removeEventListener('pointerup', up)
+      }
+      addEventListener('pointermove', move)
+      addEventListener('pointerup', up)
+    })
+    // expand
+    const card = document.querySelector('.card')
+    card.querySelector('button').addEventListener('click', () => card.classList.toggle('open'))
+  </script>
+</html>

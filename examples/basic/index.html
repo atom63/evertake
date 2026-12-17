@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>demo-recorder example</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111214;
+      --panel: #1b1c1f;
+      --text: #ececee;
+      --muted: #9a9ba1;
+      --line: #2a2b30;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font:
+        14px/1.4 system-ui,
+        sans-serif;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      height: 100vh;
+    }
+    main {
+      display: grid;
+      place-items: center;
+    }
+    canvas {
+      width: min(70vh, 90%);
+      aspect-ratio: 1;
+      border-radius: 12px;
+      background: #000;
+    }
+    aside {
+      border-inline-start: 1px solid var(--line);
+      background: var(--panel);
+      padding: 24px;
+      display: grid;
+      align-content: start;
+      gap: 20px;
+    }
+    label {
+      display: grid;
+      gap: 8px;
+      color: var(--muted);
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    input[type='range'] {
+      padding: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+  </style>
+  <main><canvas id="art" width="800" height="800"></canvas></main>
+  <aside>
+    <label>Word <input id="word" value="demo" /></label>
+    <label
+      >Rings <input id="rings" type="range" min="1" max="24" value="6" aria-label="Rings"
+    /></label>
+    <label
+      >Twist <input id="twist" type="range" min="0" max="100" value="10" aria-label="Twist"
+    /></label>
+    <label
+      >Palette
+      <select id="palette">
+        <option value="mono">Mono</option>
+        <option value="warm">Warm</option>
+        <option value="cool">Cool</option>
+      </select></label
+    >
+    <button id="play">Play</button>
+  </aside>
+  <script>
+    const art = document.getElementById('art').getContext('2d')
+    const el = id => document.getElementById(id)
+    const palettes = {
+      mono: ['#f2f2f2', '#777'],
+      warm: ['#ffb36b', '#e0445a'],
+      cool: ['#6bd0ff', '#5a4ae0'],
+    }
+    let phase = 0
+    let playing = false
+    function draw() {
+      const rings = Number(el('rings').value)
+      const twist = Number(el('twist').value) / 100
+      const [a, b] = palettes[el('palette').value]
+      art.fillStyle = '#000'
+      art.fillRect(0, 0, 800, 800)
+      art.font = '600 40px system-ui'
+      art.textAlign = 'center'
+      for (let i = rings; i >= 1; i -= 1) {
+        const r = (i / rings) * 360
+        art.save()
+        art.translate(400, 400)
+        art.rotate(i * twist * 0.6 + phase)
+        art.strokeStyle = i % 2 ? a : b
+        art.lineWidth = 6
+        art.beginPath()
+        art.arc(0, 0, r, 0, Math.PI * 2)
+        art.stroke()
+        art.fillStyle = i % 2 ? a : b
+        art.fillText(el('word').value, 0, -r + 14)
+        art.restore()
+      }
+    }
+    for (const id of ['word', 'rings', 'twist', 'palette']) el(id).addEventListener('input', draw)
+    el('play').addEventListener('click', () => {
+      playing = !playing
+      el('play').textContent = playing ? 'Pause' : 'Play'
+    })
+    const tick = () => {
+      if (playing) {
+        phase += 0.03
+        draw()
+      }
+      requestAnimationFrame(tick)
+    }
+    draw()
+    tick()
+  </script>
+</html>

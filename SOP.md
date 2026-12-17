@@ -1,0 +1,315 @@
+# UI demo videos: SOP
+
+Scripted screen recordings of a real web UI: Playwright drives the app, a fake cursor shows every move, a
+virtual camera pushes in on what changes, and ffmpeg writes an H.264 MP4. Every video is regenerated from
+code, so a UI change means re-running one command, not re-recording by hand.
+
+This SOP is project-agnostic. A project keeps only its scenes and a `demo.config.ts`; the recorder, the
+rules and the checks live here.
+
+## 0. Set up a project (once)
+
+```bash
+npm i -D --save-exact evertake playwright   # or pnpm add -D -E
+npx evertake init          # demo.config.ts, demo/scenes.ts, .claude/skills/record-ui-demo/SKILL.md
+```
+
+Then:
+
+1. In `demo.config.ts`, point `server` at the app: a URL that is already running, or a function that starts
+   it (the template starts Vite) and returns `{ url, close }`.
+2. Pass the project's motion token as `motion` (`{ ease, seconds }`, see section 3, rule 3) if the app has one.
+3. If the app's sliders or selects are custom components, set `ui` (see "UI adapter" below).
+4. Add `"demo:record": "evertake"` to `package.json` scripts and `demos/` to `.gitignore`.
+5. Add the motion check to CI (section 6).
+
+Needs ffmpeg on PATH. In a cloud container with a preinstalled browser, set `CHROMIUM_PATH` (Claude Code
+cloud: `/opt/pw-browsers/chromium`).
+
+## 1. Record
+
+```bash
+npx evertake --list                    # scene ids, and the extra styles each has
+npx evertake --preview <scene>         # fast 960 px pass, to demos/preview/, about a minute
+npx evertake sheet demos/preview/<scene>.mp4   # timestamped contact sheet to review it
+npx evertake <scene>                   # final: 1920 px wide, 60 fps, MP4 + JPEG cover
+npx evertake                           # every scene, one MP4 each
+npx evertake --publish <dir>           # and copy the MP4s and covers there
+npx evertake --style spec <scene>      # the optional spec style (section 4)
+npx evertake --reel <cmp…>             # comparison scenes (section 5), joined as chapters
+```
+
+A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
+`setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.
+
+## 2. The loop: write, preview, check, record, deliver
+
+1. **Write the scene** (one per feature) in `demo/scenes.ts`, following the rules in section 3.
+2. **Preview** it: `--preview <scene>`.
+3. **Check the preview** before any final. Make the contact sheet and look at it, and pull one full frame
+   mid-drag (`ffmpeg -ss <t> -i <mp4> -frames:v 1 frame.png`). Check:
+   - the control being changed and the cursor are in shot;
+   - the picture visibly changes after each action;
+   - nothing waits on a frozen frame;
+   - every camera move goes straight from one framing to the next and settles;
+   - the video ends on motion, and the first and middle frames of that motion look like two different pictures
+     at phone size;
+   - the length is 12 to 20 s.
+4. **Record the final**: `<scene>`, or no argument for all. Heavy apps take 1 to 3 minutes per scene; run the
+   full set in the background.
+5. **Deliver** one MP4 per feature, each on its own. Videos are build output: keep them out of git, commit
+   only scene and config changes.
+
+## 3. Rules that make a demo read well
+
+1. **Cause, then effect.** Push in (1.6 to 1.8x) only while typing or picking; pull back (`frame()` on the
+   control and the result, about 1.3x) before the result re-renders, so the control and what it changed are in
+   one shot. While the camera is pushed in, `click`, `type` and `drag` re-aim it if the target is out of shot.
+2. **Short first, one video per feature.** 12 to 20 s: a starting state, one input change, one structural
+   change, the result in motion. Cut a beat before adding one. No compilations unless asked (`--reel` exists
+   for when one is).
+3. **One camera move: point to point, one curve, one duration, from one token.** Every zoom and pan goes
+   straight from where the camera is to the target, on the motion token's curve and length (default
+   ease-in-out, 0.8 s), one move at a time, zoom and pan as one motion. `focus(target, zoom)`, `wide()` and
+   `frame(parts)` take no duration or curve. The cursor moves on the same curve. Anything that moves at the
+   same time shares one curve and one length; change the feel only in the token, which the app should read too.
+4. **Hold briefly after every change** (`hold(600–900)`) so the result reads on a phone. Only `hold()` and
+   `animate()` time is kept: any other stretch where the page is busy (the cursor frozen) is cut to 0.12 s,
+   and drags and typing are paced as planned however slowly the app renders.
+5. **Pick values with a visible change.** Drag the setting that changes the structure of the result, end to
+   end, not a 2 % tweak. Check at phone size.
+6. **End on motion you can see at a glance.** The last beat plays the result moving (an animation, a loop,
+   a transition). The last frame becomes the cover JPEG.
+7. **Real product, real content.** Record the actual app in its own theme with its own sample content; no
+   mock screens, no CSS zoom on the page.
+8. **A caption card per beat, so it reads with the sound off.** One short line that says what the beat shows
+   (see "Caption cards" below). The words go out under the project owner's name: they write them or approve
+   them; the recorder only places and times them.
+
+### Annotations
+
+`d.annotate(target, text, { edge?, at? })` points at a piece of UI: a dot on the target, a straight line out
+from it, and the words in a dark bubble at the end. Use it instead of caption cards when the words are about one
+thing on screen: a note next to the toast reads as part of the demo, a band under the video reads as subtitles.
+
+- **Where the dot goes.** The middle of the target's `edge` (`top` by default), or `at`, page pixels from the
+  box's top left. The bubble goes on that side, or the other side when it doesn't fit; it is slid inside the
+  current shot and kept clear of the target, and the line always stays on the dot. When nothing fits, it is an
+  error: pick another edge or a wider shot. It only keeps clear of its own target, so leave room in the stage
+  for a bubble that points away from other UI.
+- **Alignment.** Drawn in the page, so the camera zooms the note with the pixels it points at. The dot and line
+  are SVG, so they are not snapped to whole CSS pixels and stay on the anchor at any zoom.
+- **Size.** Counter-scaled by the shot's zoom: the same size in every shot. So `annotate()` waits for the
+  camera to land first (that wait is kept in the video).
+- **Timing.** A new `annotate()` replaces the last one; `annotate()` with no target clears it (do that before
+  moving the camera away). The reading-time warning and the `.srt` cover annotations too. Measured once: call
+  it when the target has stopped moving.
+- **Not in comparisons** (`scene.sides`): both sides play the same script, so it is an error there.
+
+### Caption cards
+
+`d.caption(title, detail?)` starts a card; it stays until the next `caption()`, `caption()` with no title, or
+the end. A comparison's cards are the scene's `captions` (section 5).
+
+- **Where.** By default in a **band** under the video, in the stage colour (12 % of the page height, 88 CSS px
+  at least), so no UI is covered; the video grows by the band. Its type is sized for a 900 px page and grows
+  with a taller one, never smaller. `captions: { place: 'overlay' }` in
+  `demo.config.ts` draws them as a lower third over the bottom instead (the `spec` style's default). The band
+  takes the context's colour scheme (dark unless set); `captions.theme` overrides it.
+- **Length.** Two lines at most: a longer card is an error, so cut the words. The encode warns, with the
+  seconds to add to the hold, when a card is shown for less time than it takes to read (about 15 characters
+  a second in English, 6 in Chinese, 1.5 s at least). It only warns: the script sets the pace.
+- **SRT.** Every captioned video also gets `<scene>.srt`, the same cards as subtitles. Upload it only with a
+  video that has no cards drawn in (X takes an .srt on the web composer), or viewers with captions on read
+  each line twice. It is also the script for a voiceover later.
+
+## 4. Spec style (optional)
+
+An alternative cut for a feature whose story is "this setting does that": a square frame, one tweak per beat,
+each beat named by a lower-third caption, pink spec marks (dashed box, hairline guides, a mono label) on the
+control that changes. A scene opts in with `styles.spec`; `--style spec` records only scenes that have one.
+
+```ts
+styles: {
+  async spec(d) {
+    d.caption('Rings', 'one word · drawn round and round')   // beat 0: what it is
+    await d.hold(900)
+    d.caption('More rings', 'rings  6 → 20')                  // title + `param  from → to`
+    const rings = d.slider('Rings')
+    await d.focus(rings, 2.2)                                 // push in on the control
+    await d.mark(rings, 'rings  6 → 20')                      // dashed box, guides, label
+    await d.drag(rings, [0.85])
+    await d.unmark()
+    await d.frame(['canvas', { at: 'aside', axis: 'x' }])     // pull back: control + result
+    await d.hold(700)
+    d.caption('Play', 'phase  0 → 2π')
+    await d.click(d.page.getByRole('button', { name: 'Play' }))
+    await d.hold(2200)                                        // still end on motion
+  },
+},
+```
+
+Rules on top of section 3: 3 to 4 beats, 12 to 18 s; the caption title says what it does and the detail is
+`param  from → to`, the same text as the mark; keep the changed control above the lower fifth (the spec
+style's captions are a lower third over it); the last beat is motion. Add more styles in `demo.config.ts` (`styles: { vertical: { viewport,
+width } }`), each with its own scripts.
+
+## 5. Comparison videos (before / after)
+
+A second kind of scene for a fix or a design tip: two panels side by side on a plain stage, the same input
+played on a before and an after version of the UI, a headline above and a label under each panel. Put it in
+`scenes` like any other scene; `--list` marks it `[compare, …]`.
+
+```ts
+{
+  id: 'details',
+  title: 'Details card',
+  headline: '/ease-ui the details card jumps open',
+  headlineStyle: 'prompt',                       // a mono command line; default 'title', a sans headline
+  mode: 'sequential',                            // or 'together' (default)
+  panel: { width: 480, height: 360 },            // each side's page, CSS px
+  before: { setup: open('/order?motion=off') },  // label 'Before', a neutral pill
+  after: { setup: open('/order') },              // label 'After', an accent pill
+  async run(d) {                                 // recorded once on each side
+    const details = d.page.getByRole('button', { name: 'Details' })
+    await d.click(details)
+    await d.hold(900)
+    await d.click(details)
+    await d.hold(900)
+  },
+}
+```
+
+- **Two versions of the real UI.** Each side's `setup` opens its version: a query flag, a route, or a
+  preview URL of the old and new build. Same content on both, so the only difference is the fix.
+- **Modes.** `together`: both sides play the input at the same moment, so one drag shows two outcomes (a
+  tip). `sequential`: before plays while after waits on its first frame, then after plays while before
+  holds its last (a fix, "watch it break, then watch it not"); the side that is not playing sits faded
+  toward the stage, like a spotlight that moves across. Both end with a second of the two outcomes side by
+  side (the cover), then fade back to the stage.
+- **Eased throughout.** The frame fades in from the stage colour while the panels rise into place, the
+  spotlight moves and the video fades out, all as one move of the `motion` token (its curve and length), so a
+  comparison moves like the camera and the app. Chapters joined with `--reel` dip through the stage colour
+  instead of cutting.
+- **Labels.** `label` overrides `Before` / `After`. `verdict: 'bad' | 'good'` turns a label into a verdict
+  with a ✕ or ✓ ("The drag selects the page" / "The drag only drags"). `code` adds a code card under it;
+  lines starting with `+ ` are drawn in the accent colour.
+- **Stage.** `stage: { width, height, theme }` in CSS px, default 1280 × 720, `light`; the video is the style's
+  width (1920 final, 960 preview) at the stage's aspect ratio. Use 1200 × 900 for a 4:3 cut.
+- **Captions.** `captions: { intro, before, after, end }`, each a title or `{ title, detail }`, in a band
+  under the stage in its colours. A card starts with its phase and lasts until the next card given: `intro`
+  at the start, `before` when before starts playing, `after` when it has finished, `end` on the two
+  outcomes. `before` and `after` follow the spotlight, so they need `mode: 'sequential'`; `run` can't call
+  `caption()`, since it plays once on each side.
+
+  ```ts
+  captions: {
+    before: 'Before: the card jumps open',
+    after: 'After: it eases open',
+    end: { title: 'Same click', detail: 'height  eased' },
+  },
+  ```
+- **Several fixes in one video.** One comparison per scene, then join them as chapters:
+  `evertake --reel share-sheet sort carousel` writes `reel.mp4` in that order.
+
+Rules on top of section 3: the panel is the component, not the app (size `panel` to the component plus a
+margin, so it reads at phone size); one input per comparison, 5 to 10 s per side; no camera moves (the two
+panels must show the same framing); the input must make the difference visible in both modes.
+
+## 6. Keep the motion rule in CI
+
+```ts
+// scripts/verify-demo-motion.ts
+import { verifyMotion } from 'evertake/verify'
+import { MOTION } from '../src/motion/tokens'
+const failures = verifyMotion({ motion: MOTION.camera, sceneFiles: ['demo/scenes.ts'] })
+if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
+```
+
+It fails on a per-call camera duration or a home-made easing curve in the scene files, on camera legs that
+differ in length or overlap, on zoom and pan running out of step, on a token whose ffmpeg form and function
+disagree, and on an encoder camera that differs from `cameraAt`. Pass `appBetween` (the app's own camera
+interpolation, if it has a camera track) to check the app and the videos move alike.
+
+## 7. Director API
+
+| Call | What it does |
+| --- | --- |
+| `click(locator, { ax, ay, dwell })` | Moves the cursor in an arc, wheel-scrolls the target into view if needed, clicks. |
+| `type(locator, text, delay)` | Clicks the field, selects all, types one character at a time (CJK works). |
+| `drag(slider, stops, { msPerStop, pause })` | Drags a slider thumb through positions 0..1 along its track. |
+| `select(triggerId, value)` | Opens a custom select by its trigger id and clicks the option. Native `<select>`: use `click` + `page.selectOption`. |
+| `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
+| `hover(locator)` / `press()` / `moveTo(x, y, ms)` | The parts of a click, and a bare cursor move. |
+| `reveal(locator)` | Wheel-scrolls until the target is in view. `click`, `type` and `drag` do this. |
+| `hold(ms)` | An intentional pause, kept at full length in the video. |
+| `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
+| `focus(locator or {x, y}, zoom)` | Camera move to a target. Zoom 1 is the full frame. One standard move. |
+| `frame(parts, { pad, max })` | Camera move that fits the union of some regions, measured live. A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
+| `wide()` | Camera back to the full frame. |
+| `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
+| `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. In a band under the video, or a lower third (`captions.place`). Rendered by the browser, so any script works. Two lines at most. |
+| `mark(locator, label, { guides })` / `unmark()` | Spec marks on a control, and fading them out. |
+
+### UI adapter
+
+`drag` and `select` need to find a slider's thumb and track and a select's options. The defaults cover
+native controls and headless libraries that tag parts with `data-slot` (Base UI, shadcn). For
+anything else, set `ui` in `demo.config.ts`:
+
+```ts
+ui: {
+  sliderThumb: (slider) => slider,                                   // role=slider is the thumb
+  sliderTrack: (slider) => slider.locator('xpath=ancestor::*[contains(@class,"track")][1]'),
+  option: (page, value) => page.getByRole('option', { name: value }),
+  selectTrigger: (page, id) => page.locator(`#${id}`),
+}
+```
+
+## 8. How it works
+
+- **Cursor:** an init script draws a cursor and click ring in the page and moves them on real `mousemove`
+  and `mousedown`. Playwright's mouse drives the UI, so what the cursor does is what happened, drags included.
+  The cursor is a solid near-black arrow with a white outline (`cursorColor` for your brand colour) and,
+  if you set `cursorLabel`, a name tag at its lower right like a multiplayer cursor (default: none).
+- **Slow motion:** while filming, the page plays `slowmo` times slower than real time (default 4): CDP's
+  Animation domain slows CSS transitions and Web Animations, and an init script slows `Date.now()`,
+  `performance.now()`, timers and animation-frame timestamps. The director's clock, cursor moves and pauses slow
+  with it, so the video plays at true speed while each screenshot (about 60 ms at 2x) catches every frame of a
+  transition: about 60 frames a second of page motion instead of 15. Recording takes about `slowmo` times as
+  long. Pause a scene with `hold()`, not `page.waitForTimeout()`, which does not slow down.
+- **Frames:** CDP screenshots, back to back, each rendered at the scale its shot needs: the output width over the
+  viewport, times the camera's zoom (3x at most), so a push-in is re-rendered, not upscaled. A frame slower than
+  about 90 ms lowers the next one's scale, so motion keeps its frame rate; a frame identical to the last is
+  dropped, so a page that does not change leaves a gap as before. The encode brings every frame to the sharpest
+  size captured before the camera cuts it. The CDP screencast and Playwright `recordVideo` are avoided: both
+  give CSS-pixel frames however high the device scale factor (and `recordVideo` is a soft ~1 Mbps VP8).
+- **Time:** frames keep their real timing, except stalls outside `hold()` and `animate()`, which are squeezed
+  to `maxStall`. ffmpeg's concat demuxer turns the variable timing into a constant frame rate.
+- **Camera:** `focus`, `frame` and `wide` queue point-to-point moves; `cameraLegs` lays them out in video time,
+  each `motion.seconds` long and starting no earlier than the last one landed. Within a leg, `shotBetween`
+  scales the shot about the one point the start and end shots share on screen, with one eased value (zoom in log
+  space), so the target travels in step with the zoom. ffmpeg's `perspective` filter cuts each frame through
+  that shot with sub-pixel corners (`zoompan` rounds position and size to whole pixels separately, which makes
+  zoom and pan shimmer), then Lanczos scales it down. The page never zooms, so hit-testing is exact.
+- **Debug:** `DEMO_DEBUG=1` prints each retimed stretch and where it lands in the video.
+
+## 9. Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `Executable doesn't exist` | Set `CHROMIUM_PATH`, or `npx playwright install chromium`. |
+| A scene fails with a timeout | Open `demos/<scene>.failed.png`; usually a renamed label or id. |
+| `slider has no box` | The adapter can't find the thumb or track: set `ui.sliderThumb` / `ui.sliderTrack`. |
+| The control being changed is out of shot | Lower the zoom, or `focus` on it before the action. |
+| Video too long | Drop a beat (rule 2), then shorten `hold()`s; stalls are already cut. |
+| Animation hard to see | Change a structural setting end to end (rule 5). |
+| Spec marks in the wrong place | The element moved without scrolling (a popover opened): `unmark()` before, or mark after. |
+| `--reel` fails to join | Its videos must share settings: don't mix `--preview` and final runs. |
+
+## Existing tools considered (2026-12)
+
+- **playwright-recast**: Playwright trace to video, with TTS, subtitles and auto-zoom. Its cursor only
+  travels between click points, so slider drags don't show. Worth pairing for voiceover.
+- **Clipwise**: YAML scenarios to MP4 with zoom and device frames. No drag action.
+- **Screen Studio-style apps** (OpenScreen, Recordly): manual recording, not scriptable.

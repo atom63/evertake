@@ -1,0 +1,154 @@
+// The package's own CI check: the default motion token and the example's scenes pass the motion rule.
+import { verifyMotion } from '../src/verify.ts'
+import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
+import { filterFileOption } from '../src/ffmpeg.ts'
+import { revealDelta, revealMargin, wheelMoved } from '../src/reveal.ts'
+import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
+import { comparisonCues } from '../src/compare.ts'
+import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
+import { captureScale } from '../src/director.ts'
+
+const failures = verifyMotion({
+  motion: DEFAULT_MOTION,
+  sceneFiles: ['examples/basic/demo.config.ts', 'templates/scenes.ts'],
+})
+// A curve that is not in-out must be caught.
+if (!verifyMotion({ motion: { ease: EASE_OUT, seconds: 0.8 } }).some(f => f.includes('symmetric')))
+  failures.push('verifyMotion missed an ease-out camera curve')
+// The filtergraph file option follows the ffmpeg build: the old option where it exists, `-/filter_complex` where not.
+if (filterFileOption('-filter_complex_script <filename>  deprecated') !== '-filter_complex_script')
+  failures.push('filterFileOption dropped -filter_complex_script on an ffmpeg that has it')
+if (
+  filterFileOption('-filter_complex <graph>  create a complex filtergraph') !== '-/filter_complex'
+)
+  failures.push('filterFileOption kept -filter_complex_script on an ffmpeg without it')
+// reveal: the edge margin follows the viewport, so a control near the bottom of a short panel needs no scroll.
+if (revealMargin(900) !== 150)
+  failures.push('revealMargin changed the 150px margin of a full-size page')
+if (revealDelta({ y: 360, height: 36 }, 480) !== 0)
+  failures.push('reveal scrolls a button 84px above the bottom of a 480px panel')
+if (revealDelta({ y: 760, height: 36 }, 900) <= 0)
+  failures.push('reveal no longer scrolls a target inside the bottom margin of a full-size page')
+if (revealDelta({ y: -300, height: 36 }, 900) !== -240)
+  failures.push('reveal no longer scrolls up, 240px at most, to a target above the viewport')
+// reveal stops when a wheel moved nothing (a page or panel that cannot scroll).
+if (wheelMoved({ y: 430 }, { y: 430.4 }))
+  failures.push('wheelMoved read sub-pixel noise as a scroll')
+if (!wheelMoved({ y: 430 }, { y: 390 })) failures.push('wheelMoved missed a 40px scroll')
+// Captions: reading time, the too-short warning, the SRT sidecar, the band and a comparison's phases.
+if (readingSeconds('Undo') !== 1.5) failures.push('readingSeconds dropped the 1.5 s floor')
+if (Math.abs(readingSeconds('a'.repeat(45)) - 3) > 0.01)
+  failures.push('readingSeconds no longer reads 15 characters a second')
+if (Math.abs(readingSeconds('文字和按钮居中对齐了') - 10 / 6) > 0.01)
+  failures.push('readingSeconds no longer reads 6 Chinese characters a second')
+if (captionWarnings([{ start: 0, end: 1, title: 'One-line toasts sit 2px high' }]).length !== 1)
+  failures.push('captionWarnings missed a card shown for 1 s')
+if (captionWarnings([{ start: 0, end: 2, title: 'Short' }]).length)
+  failures.push('captionWarnings flagged a card with time to spare')
+if (
+  toSrt([
+    { start: 0, end: 2.5, title: 'Before' },
+    { start: 2.5, end: 61.25, title: 'After', detail: 'flex-wrap: wrap' },
+  ]) !==
+  '1\n00:00:00,000 --> 00:00:02,500\nBefore\n\n2\n00:00:02,500 --> 00:01:01,250\nAfter\nflex-wrap: wrap\n'
+)
+  failures.push('toSrt wrote a malformed SRT')
+if (bandHeight(900) !== 108 || bandHeight(600) !== 88)
+  failures.push('bandHeight is no longer 12 % of the page, 88 px at least')
+const timing = { sequential: true, beforeStart: 1.2, beforeEnd: 6, settled: 11, total: 12.8 }
+const cues = comparisonCues(
+  { intro: 'Intro', after: { title: 'After', detail: 'd' }, end: 'End' },
+  timing
+)
+if (
+  JSON.stringify(cues.map(cue => [cue.title, cue.start, cue.end])) !==
+  JSON.stringify([
+    ['Intro', 0, 6],
+    ['After', 6, 11],
+    ['End', 11, 12.8],
+  ])
+)
+  failures.push('comparisonCues placed the phases wrong (each card lasts until the next one given)')
+try {
+  comparisonCues({ before: 'Before' }, { ...timing, sequential: false })
+  failures.push('comparisonCues allowed a before card without the spotlight')
+} catch {
+  // expected: before / after cards need mode: 'sequential'
+}
+// Capture scale: the output width over the viewport, times the zoom; between 1 and the cap; never above the budget.
+if (captureScale({ width: 1920, viewport: 1440, zoom: 1, maxScale: 3 }) !== 1920 / 1440)
+  failures.push('captureScale no longer fills the output width on a wide shot')
+if (captureScale({ width: 2400, viewport: 1200, zoom: 2.6, maxScale: 3 }) !== 3)
+  failures.push('captureScale went past maxScale on a deep push-in')
+if (captureScale({ width: 960, viewport: 1440, zoom: 1, maxScale: 3 }) !== 1)
+  failures.push('captureScale rendered a preview below 1x')
+if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 1.5 }) !== 1.5)
+  failures.push('captureScale ignored the slow-frame budget')
+// Annotations: the dot is the anchor, the line is straight, the bubble stays in the shot and off the target.
+{
+  const shot = { x: 0, y: 0, width: 1200, height: 900 }
+  const toast = { x: 400, y: 500, width: 320, height: 48 }
+  const base = { shot, line: 30, gap: 8, inset: 10, corner: 15, bubble: { width: 300, height: 40 } }
+  const top = annotationLayout({
+    ...base,
+    anchor: annotationAnchor(toast, 'top'),
+    target: toast,
+    edge: 'top',
+  })
+  if (top.dot.x !== 560 || top.dot.y !== 500)
+    failures.push('annotation dot is not on the middle of the top edge')
+  if (top.line.x1 !== top.line.x2 || top.line.x1 !== 560)
+    failures.push('annotation line is not vertical through the anchor')
+  if (top.line.y2 !== top.bubble.y + top.bubble.height)
+    failures.push('annotation line does not end at the bubble')
+  if (top.bubble.x + top.bubble.width / 2 !== 560)
+    failures.push('annotation bubble is not centred on the line')
+  const high = { ...toast, y: 30 }
+  const flipped = annotationLayout({
+    ...base,
+    anchor: annotationAnchor(high, 'top'),
+    target: high,
+    edge: 'top',
+  })
+  if (flipped.side !== 'bottom' || flipped.bubble.y < high.y + high.height + 8)
+    failures.push('annotation did not flip below a target at the top of the shot')
+  const edge = { x: 1080, y: 500, width: 100, height: 48 }
+  const slid = annotationLayout({
+    ...base,
+    anchor: annotationAnchor(edge, 'top'),
+    target: edge,
+    edge: 'top',
+  })
+  if (slid.bubble.x + slid.bubble.width > 1190 || slid.line.x1 !== 1130)
+    failures.push('annotation bubble left the shot, or its line left the anchor, near the edge')
+  const inner = annotationLayout({
+    ...base,
+    anchor: annotationAnchor(toast, 'top', { x: 20, y: 24 }),
+    target: toast,
+    edge: 'top',
+  })
+  if (inner.bubble.y + inner.bubble.height > toast.y - 8)
+    failures.push('annotation bubble covers its target')
+  const corner = { x: 1170, y: 500, width: 20, height: 48 }
+  let threw = false
+  try {
+    annotationLayout({
+      ...base,
+      anchor: annotationAnchor(corner, 'top'),
+      target: corner,
+      edge: 'top',
+    })
+  } catch {
+    threw = true
+  }
+  if (!threw) failures.push('annotation line met the bubble inside its rounded corner')
+  if (annotationScale(1200, 2) !== 1200 / 3840)
+    failures.push('annotation sizes are not counter-scaled by the zoom')
+}
+if (failures.length) {
+  console.error(failures.map(f => `✗ ${f}`).join('\n'))
+  process.exit(1)
+}
+console.log(
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout`
+)

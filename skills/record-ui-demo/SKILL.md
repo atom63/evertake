@@ -1,0 +1,44 @@
+---
+name: record-ui-demo
+description: Record or update a scripted UI demo video (fake cursor, camera push-ins, MP4) of this project's web UI with evertake, including before/after comparison videos. Use when asked for a demo, 录屏, screen recording, showcase or before/after (对比) video, or after a recorded feature's UI changes.
+---
+
+# Record a UI demo video
+
+The recorder is the `evertake` package. Read its SOP first:
+`node_modules/evertake/SOP.md` (rules, Director API, troubleshooting). This project's scenes are
+in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
+
+## Steps
+
+1. **Pick the scene.** `npx evertake --list`. If the feature has no scene, add one: cause then effect,
+   one idea per beat, 12–20 s, one video per feature, no compilation. Every camera move is the one standard
+   move: `focus(target, zoom)`, `frame(parts)` or `wide()`, never with a duration or curve. End on motion
+   you can see at phone size (drag the structural setting end to end, then play).
+2. **Preview.** `npx evertake --preview <scene>` (set `CHROMIUM_PATH=/opt/pw-browsers/chromium` in the
+   Claude Code cloud container). Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
+   plus one full frame mid-drag. Check: control and cursor in shot, the picture visibly changes, no frozen wait,
+   each camera move goes straight and settles, the end moves, 12–20 s.
+3. **Final.** `npx evertake <scene>` (no args for all; run a full set in the background).
+   Caption each beat with `d.caption()` (a comparison: the scene's `captions`), one short line; the user
+   writes or approves the words. When a line is about one thing on screen, point at it with
+   `d.annotate(target, text)` instead (SOP "Annotations"). Fix any "needs … s to read" warning by holding longer or cutting words.
+   Spec style only when asked for an annotated / captioned / "what each setting does" cut: add
+   `styles.spec` to the scene (SOP section 4) and record with `--style spec`.
+   Comparison (before / after, side by side) when asked to show a fix or a tip against the old behaviour:
+   a comparison scene with `before` and `after` setups and one `run` (SOP section 5); `mode: 'sequential'`
+   for a fix, `'together'` for a tip.
+4. **Deliver.** `--publish <dir>` copies MP4s and covers out. Send each video on its own. Videos are
+   gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green.
+
+## Don'ts
+
+- Don't use Playwright `recordVideo` or the CDP screencast: both give CSS-pixel frames, so a push-in goes
+  soft. The recorder renders each frame at the scale its shot needs.
+- Don't enlarge the viewport and zoom the page back with CSS to make push-ins sharp: the recorder already
+  renders push-ins at their zoom.
+- Don't give a camera move, the cursor or any concurrent motion its own duration or curve: they read the
+  motion token passed as `motion` in `demo.config.ts`. Change the token, not a call site.
+- Don't zoom the page with CSS for a push-in; use `focus()` (rendered by ffmpeg, so hit-testing stays right).
+- Don't pad with `waitForTimeout` inside `run`: use `hold()`, the only pause kept in the video.
+- Don't edit the recorder inside a project. Open an issue on evertake (github.com/evertake/evertake) and bump the dependency when it ships.

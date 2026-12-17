@@ -1,0 +1,25 @@
+export { Director, SkipScene, DEFAULT_UI, DEFAULT_CURSOR_COLOR, captureScale } from './director.ts'
+export type { Scene, DirectorOptions, EncodeOptions, UiAdapter, FramePart } from './director.ts'
+export { defineConfig, BUILT_IN_STYLES } from './config.ts'
+export type { DemoConfig, StyleConfig, RunningServer } from './config.ts'
+export { DEFAULT_MOTION, EASE_IN_OUT, EASE_OUT } from './motion.ts'
+export type { CameraMotion, CurveToken } from './motion.ts'
+export { cameraAt, cameraFilter, cameraLegs, settle, shotBetween, WIDE } from './camera.ts'
+export type { CameraLeg, CameraMove, Shot } from './camera.ts'
+export { recordComparison, isComparison, comparisonCues } from './compare.ts'
+export type {
+  ComparisonScene,
+  ComparisonSide,
+  ComparisonCaptions,
+  CaptionText,
+  RecordComparisonOptions,
+} from './compare.ts'
+export { bandHeight, captionWarnings, readingSeconds, toSrt } from './captions.ts'
+export type { CaptionCue, CaptionOptions, CaptionPlace, CaptionTheme } from './captions.ts'
+export {
+  annotationAnchor,
+  annotationLayout,
+  annotationScale,
+  ANNOTATION_SIZES,
+} from './annotate.ts'
+export type { AnnotationEdge, AnnotationLayout } from './annotate.ts'
