@@ -27,6 +27,11 @@ export async function serve(
   options: ServeOptions = {}
 ): Promise<RunningServer> {
   const timeout = (options.timeout ?? 90) * 1000
+  // Something already there (a dev server left running) would be recorded instead of this command's.
+  if (await answers(url))
+    throw new Error(
+      `${url} already answers before \`${command}\` started. Stop that server, or set server: '${url}' to record it.`
+    )
   const child = spawn(command, {
     shell: true,
     cwd: options.cwd,
@@ -46,7 +51,7 @@ export async function serve(
     exited = code ?? 1
   })
 
-  const close = async () => {
+  const stop = () => {
     if (exited !== null || child.pid === undefined) return
     try {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'])
@@ -55,18 +60,37 @@ export async function serve(
       // already gone
     }
   }
+  // Its own process group does not get the terminal's Ctrl-C, so pass it on, and stop it on any exit.
+  const onSignal = (signal: NodeJS.Signals) => {
+    stop()
+    process.exit(signal === 'SIGINT' ? 130 : 143)
+  }
+  process.on('exit', stop)
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+  const close = async () => {
+    stop()
+    process.off('exit', stop)
+    process.off('SIGINT', onSignal)
+    process.off('SIGTERM', onSignal)
+  }
 
   const started = Date.now()
   while (Date.now() - started < timeout) {
     if (exited !== null)
       throw new Error(`\`${command}\` exited with ${exited} before ${url} answered:\n${output}`)
-    try {
-      await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2000) })
-      return { url, close }
-    } catch {
-      await new Promise((done) => setTimeout(done, 500))
-    }
+    if (await answers(url)) return { url, close }
+    await new Promise((done) => setTimeout(done, 500))
   }
   await close()
   throw new Error(`${url} did not answer within ${timeout / 1000} s of \`${command}\`:\n${output}`)
+}
+
+async function answers(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2000) })
+    return true
+  } catch {
+    return false
+  }
 }

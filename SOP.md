@@ -47,7 +47,7 @@ npx evertake --style vertical <scene>  # 9:16 cut for Shorts, Reels and TikTok (
 npx evertake --gif <scene>             # also write <scene>.gif next to each MP4 (README, issues)
 ```
 
-`--style vertical` records every scene again in a 405×720 phone viewport (touch, mobile user agent) and
+`--style vertical` records every scene again in a 405×720 viewport (the page lays out at 405 CSS px) and
 encodes 1080×1920 with captions drawn over the picture. It reuses the scene's `run`, so the page must lay
 out at phone width; a scene with its own `styles.vertical` uses that instead. `--gif` makes a 720 px,
 12 fps GIF with a palette per clip; keep GIF scenes short, since a GIF is many times the size of the MP4.

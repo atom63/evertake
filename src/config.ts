@@ -83,7 +83,8 @@ export const BUILT_IN_STYLES: Record<string, StyleConfig> = {
     width: 1080,
     captions: 'overlay',
     reusesRun: true,
-    context: { isMobile: true, hasTouch: true },
+    // No isMobile: with it Chromium honours <meta viewport>, and a page without one lays out at 980 px and is
+    // scaled down, which the cursor and camera maths (in viewport px) do not expect.
   },
 }
 

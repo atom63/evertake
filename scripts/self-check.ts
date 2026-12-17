@@ -186,6 +186,12 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
     failures.push('prComment does not list broken scenes first')
   if (mediaLink('https://h.test/o/r/blob/m/pr-1/{file}?raw=true', 'a b.gif') !== 'https://h.test/o/r/blob/m/pr-1/a%20b.gif?raw=true')
     failures.push('mediaLink does not fill {file}')
+  const noted = prComment(
+    [{ id: 'menu', title: 'Menu', status: 'new' as const, note: 'Could not make this scene\'s video: boom' }],
+    { baseNote: 'could not install the base branch' }
+  )
+  if (!noted.includes('could not install the base branch, so there is nothing to compare against') || !noted.includes('> Could not make'))
+    failures.push('prComment does not show the base note or a row note')
   const quiet = prComment([rows[0]])
   if (!quiet.includes('every demo looks the same') || !quiet.includes('artifact'))
     failures.push('prComment without changes or media URL')

@@ -18,7 +18,9 @@ if [[ "$install" == "auto" ]]; then
                     (cd "$(dirname "$lock")" && pnpm install --frozen-lockfile) ;;
     yarn.lock)      corepack enable >/dev/null 2>&1 || true
                     (cd "$(dirname "$lock")" && yarn install --immutable 2>/dev/null || yarn install --frozen-lockfile) ;;
-    bun.lock|bun.lockb) (cd "$(dirname "$lock")" && bun install --frozen-lockfile) ;;
+    bun.lock|bun.lockb)
+      command -v bun >/dev/null || { echo "::error::bun is not installed; add oven-sh/setup-bun before this step"; exit 1; }
+      (cd "$(dirname "$lock")" && bun install --frozen-lockfile) ;;
     package-lock.json)  (cd "$(dirname "$lock")" && npm ci) ;;
     *) npm install ;;
   esac

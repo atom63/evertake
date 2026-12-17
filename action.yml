@@ -67,6 +67,7 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         REPO: ${{ github.repository }}
+        ACTOR: ${{ github.actor }}
       run: |
         set -euo pipefail
         root="$RUNNER_TEMP/evertake"
@@ -77,11 +78,16 @@ runs:
           echo "EVERTAKE_HEAD_WD=$head_wd"
           echo "EVERTAKE_BIN=$head_wd/node_modules/evertake/bin/evertake.mjs"
         } >> "$GITHUB_ENV"
-        # A pull request from a fork gets a read-only token: no media branch and no comment, only the summary.
+        # A pull request from a fork, or from Dependabot, gets a read-only token: no media branch and no comment,
+        # only the summary.
         if [[ "$EVENT" == pull_request* && -n "$PR" ]]; then
           echo "EVERTAKE_PR=$PR" >> "$GITHUB_ENV"
           echo "EVERTAKE_BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          [[ "$HEAD_REPO" == "$REPO" ]] && echo "EVERTAKE_CAN_WRITE=true" >> "$GITHUB_ENV" || echo "EVERTAKE_CAN_WRITE=false" >> "$GITHUB_ENV"
+          if [[ "$HEAD_REPO" == "$REPO" && "$ACTOR" != "dependabot[bot]" ]]; then
+            echo "EVERTAKE_CAN_WRITE=true" >> "$GITHUB_ENV"
+          else
+            echo "EVERTAKE_CAN_WRITE=false" >> "$GITHUB_ENV"
+          fi
         fi
         if ! command -v ffmpeg >/dev/null; then
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
@@ -146,15 +152,29 @@ runs:
       run: |
         set -uo pipefail
         src="$EVERTAKE_ROOT/base-src"
-        git fetch -q --depth=1 origin "$EVERTAKE_BASE_SHA"
-        git worktree add -q --detach "$src" "$EVERTAKE_BASE_SHA"
-        cd "$src/$WD" || { echo "no $WD on the base branch: nothing to compare"; exit 0; }
+        note="$EVERTAKE_ROOT/base-note.txt"
+        # A worktree left by an earlier run on a reused runner would block `worktree add`.
+        git worktree prune
+        if ! git fetch -q --depth=1 origin "$EVERTAKE_BASE_SHA"; then
+          echo "could not fetch the base commit" > "$note"; echo "::warning::$(cat "$note")"; exit 0
+        fi
+        if ! git worktree add -q -f --detach "$src" "$EVERTAKE_BASE_SHA"; then
+          echo "could not check out the base commit" > "$note"; echo "::warning::$(cat "$note")"; exit 0
+        fi
+        cd "$src/$WD" 2>/dev/null || { echo "no $WD on the base branch: every scene is new"; exit 0; }
         if [[ ! -f "$CONFIG" ]]; then echo "no $CONFIG on the base branch: every scene is new"; exit 0; fi
-        bash "${{ github.action_path }}/action/install.sh" "$INSTALL" "$BUILD" || { echo "::warning::could not install the base branch; comparing skipped"; exit 0; }
+        if ! bash "${{ github.action_path }}/action/install.sh" "$INSTALL" "$BUILD"; then
+          echo "could not install the base branch" > "$note"; echo "::warning::$(cat "$note")"; exit 0
+        fi
         args=(--config "$CONFIG" --out "$EVERTAKE_ROOT/base" --manifest "$EVERTAKE_ROOT/base.json")
         [[ "$PREVIEW" == "true" ]] && args+=(--preview)
         # The head's evertake records the base's scenes, so both sides come out of the same recorder.
+        # With --manifest, a scene the base does not have yet is skipped, not an error.
         node "$EVERTAKE_BIN" "${args[@]}" $SCENES || true
+        if [[ ! -f "$EVERTAKE_ROOT/base.json" ]]; then
+          echo "the base branch could not be recorded (its server or config failed)" > "$note"
+          echo "::warning::$(cat "$note")"
+        fi
 
     - name: Compare and write the comment
       id: pr
@@ -171,6 +191,7 @@ runs:
         set -euo pipefail
         args=(pr --head "$EVERTAKE_ROOT/head.json" --out "$EVERTAKE_ROOT/pr" --run-url "$RUN_URL" --sha "$SHA")
         [[ -f "$EVERTAKE_ROOT/base.json" ]] && args+=(--base "$EVERTAKE_ROOT/base.json")
+        [[ -f "$EVERTAKE_ROOT/base-note.txt" ]] && args+=(--base-note "$(cat "$EVERTAKE_ROOT/base-note.txt")")
         folder="pr-${EVERTAKE_PR:-0}/$RUN"
         if [[ -n "$MEDIA_BRANCH" && "${EVERTAKE_CAN_WRITE:-false}" == "true" ]]; then
           args+=(--media-url "$SERVER/$REPO/blob/$MEDIA_BRANCH/$folder/{file}?raw=true")
@@ -195,7 +216,8 @@ runs:
         TOKEN: ${{ inputs.github-token }}
         REPO: ${{ github.repository }}
         SERVER: ${{ github.server_url }}
-      run: bash "${{ github.action_path }}/action/push-media.sh"
+      # Media is a nicety: a token that cannot push leaves a comment without pictures, not a red check.
+      run: bash "${{ github.action_path }}/action/push-media.sh" || echo "::warning::could not push media to $MEDIA_BRANCH; the comment's images will not load"
 
     - name: Comment
       if: inputs.comment == 'true' && env.EVERTAKE_CAN_WRITE == 'true'
@@ -206,12 +228,18 @@ runs:
       run: |
         set -euo pipefail
         body="$EVERTAKE_ROOT/pr/comment.md"
-        id=$(gh api "repos/$REPO/issues/$EVERTAKE_PR/comments?per_page=100" --paginate \
-          --jq '[.[] | select(.body | startswith("<!-- evertake -->"))][0].id // empty' | head -n1)
+        # Only a comment this token wrote: github-actions[bot] for the default token, else the token's user.
+        me=$(gh api user --jq .login 2>/dev/null || echo "github-actions[bot]")
+        ids=$(gh api "repos/$REPO/issues/$EVERTAKE_PR/comments?per_page=100" --paginate --jq \
+          ".[] | select((.body | startswith(\"<!-- evertake -->\")) and (.user.login == \"$me\" or .user.login == \"github-actions[bot]\")) | .id" \
+          || echo "")
+        id="${ids%%$'\n'*}"
         if [[ -n "$id" ]]; then
-          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null \
+            || echo "::warning::could not update the comment (the token may be read-only)"
         else
-          gh api -X POST "repos/$REPO/issues/$EVERTAKE_PR/comments" -F "body=@$body" > /dev/null
+          gh api -X POST "repos/$REPO/issues/$EVERTAKE_PR/comments" -F "body=@$body" > /dev/null \
+            || echo "::warning::could not comment (the token may be read-only); the job summary has the report"
         fi
 
     - name: Upload videos

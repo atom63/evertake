@@ -195,9 +195,8 @@ export async function chromiumStatus(dir: string): Promise<{ ok: boolean; detail
   }
 }
 
-/** Download Playwright's Chromium with the project's Playwright. Returns whether it worked. */
-export function installChromium(dir: string): boolean {
-  const cli = playwrightCli(dir)
+/** Download Playwright's Chromium with the project's Playwright (or the given CLI). Returns whether it worked. */
+export function installChromium(dir: string, cli = playwrightCli(dir)): boolean {
   if (!cli) return false
   console.log('… downloading Chromium for Playwright (once per machine)')
   return spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' }).status === 0
@@ -213,8 +212,15 @@ export async function launchChromium(): Promise<Browser> {
   try {
     return await launch()
   } catch (error) {
-    const missing = /Executable doesn't exist|playwright install/i.test(String(error))
-    if (!missing || process.env.CHROMIUM_PATH || !installChromium(process.cwd())) throw error
+    const missing = /Executable doesn't exist|playwright install(?!-deps)/i.test(String(error))
+    // The Playwright this file imported, so the browser downloaded is the revision it launches.
+    let cli: string | undefined
+    try {
+      cli = join(dirname(createRequire(import.meta.url).resolve('playwright/package.json')), 'cli.js')
+    } catch {
+      cli = undefined
+    }
+    if (!missing || process.env.CHROMIUM_PATH || !installChromium(process.cwd(), cli)) throw error
     try {
       return await launch()
     } catch (again) {

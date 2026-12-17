@@ -19,7 +19,8 @@
  *                                        # a pull request's changed scenes side by side, GIFs and comment.md
  *
  * Flags: --config <file> (default demo.config.ts), --out <dir>, --skip-install (init: no installs), --manifest <file> (a JSON record of the run,
- * which `evertake pr` reads). `pr` also takes --media-url, --run-url and --sha for the comment.
+ * which `evertake pr` reads). `pr` also takes --media-url, --run-url, --sha and --base-note (why the base
+ * could not be recorded) for the comment.
  * Env: CHROMIUM_PATH for a Chromium other than Playwright's own. Needs ffmpeg on PATH; Playwright's Chromium
  * is downloaded on the first run.
  */
@@ -70,6 +71,7 @@ const { values: flags, positionals } = parseArgs({
     'media-url': { type: 'string' },
     'run-url': { type: 'string' },
     sha: { type: 'string' },
+    'base-note': { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false },
   },
 })
@@ -207,6 +209,7 @@ if (positionals[0] === 'pr') {
       mediaUrl: flags['media-url'],
       runUrl: flags['run-url'],
       sha: flags.sha,
+      baseNote: flags['base-note'],
     })
     console.log(`✓ ${join(resolve(flags.out), 'comment.md')} (${rows.length} scenes)`)
   } finally {
@@ -250,7 +253,10 @@ if (flags.list) {
 
 const ids = positionals
 const unknown = ids.filter(id => !scenes.some(scene => scene.id === id))
-if (unknown.length)
+// With --manifest (a pull request's base run), a scene this branch does not have yet is not an error.
+if (unknown.length && flags.manifest)
+  console.log(`- ${unknown.join(', ')}: not in this config, skipped`)
+else if (unknown.length)
   throw new Error(
     `unknown scene ${unknown.join(', ')}; pick from ${scenes.map(scene => scene.id).join(', ')}`
   )
@@ -450,7 +456,7 @@ if (flags.publish) {
   const files = [
     ...recorded,
     ...recorded.map(f => f.replace(/\.mp4$/, '.jpg')),
-    ...recorded.map(f => f.replace(/\.mp4$/, '.gif')),
+    ...(flags.gif ? recorded.map(f => f.replace(/\.mp4$/, '.gif')) : []),
     ...(flags.reel ? [reel] : []),
   ]
   for (const file of files) if (existsSync(file)) copyFileSync(file, join(target, basename(file)))

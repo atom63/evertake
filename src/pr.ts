@@ -44,6 +44,8 @@ export interface PrRow {
   /** A still: the comparison's cover, or the failed page. */
   image?: string
   error?: string
+  /** Why the comparison video is missing, when making it failed. */
+  note?: string
   seconds?: number
   baseSeconds?: number
 }
@@ -98,7 +100,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
  */
 export function prComment(
   rows: PrRow[],
-  options: { mediaUrl?: string; runUrl?: string; sha?: string } = {}
+  options: { mediaUrl?: string; runUrl?: string; sha?: string; baseNote?: string } = {}
 ): string {
   const url = (file: string) => (options.mediaUrl ? mediaLink(options.mediaUrl, file) : undefined)
   const count = (status: PrStatus) => rows.filter(row => row.status === status).length
@@ -114,6 +116,8 @@ export function prComment(
     )
   else if (moved) lines.push(`### 🎬 evertake: ${plural(moved, 'demo')} changed${at}`)
   else lines.push(`### ✓ evertake: every demo looks the same${at}`)
+  if (options.baseNote)
+    lines.push('', `> **Note:** ${options.baseNote}, so there is nothing to compare against.`)
 
   for (const status of ORDER) {
     if (status === 'unchanged' || status === 'skipped') continue
@@ -144,6 +148,7 @@ export function prComment(
       const links = [video && `[MP4](${video})`, seconds].filter(Boolean)
       if (!gif && row.video) links.unshift(`\`${row.video}\``)
       if (links.length) lines.push('', links.join(' · '))
+      if (row.note) lines.push('', `> ${row.note}`)
     }
   }
 
@@ -207,7 +212,7 @@ export function videoSsim(a: string, b: string): number {
       b,
       '-lavfi',
       '[0:v]fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p[a];' +
-        '[1:v]fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p[b];[a][b]ssim',
+        '[1:v]fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p[b];[a][b]ssim=shortest=1',
       '-f',
       'null',
       '-',
@@ -253,6 +258,8 @@ export interface PrOptions {
   mediaUrl?: string
   runUrl?: string
   sha?: string
+  /** Why the base run is missing (it failed), for the comment. */
+  baseNote?: string
   /** Width of the side-by-side videos. Default 1280. */
   width?: number
   gifWidth?: number
@@ -274,55 +281,70 @@ export async function runPr(browser: Browser, options: PrOptions): Promise<PrRow
     let same: boolean | undefined
     if (h?.status === 'ok' && b?.status === 'ok' && h.file && b.file) {
       const lengths = Math.abs((h.seconds ?? 0) - (b.seconds ?? 0))
-      same = lengths <= SAME_SECONDS && videoSsim(b.file, h.file) >= SAME_SSIM
+      try {
+        same = lengths <= SAME_SECONDS && videoSsim(b.file, h.file) >= SAME_SSIM
+      } catch {
+        same = false // a pair ffmpeg cannot compare is shown as changed, side by side
+      }
     }
     const status = classify(b, h, same)
     const row: PrRow = { id, title, status, seconds: h?.seconds, baseSeconds: b?.seconds }
-    if (status === 'broken') {
-      row.error = h?.error
-      if (h?.screenshot && existsSync(h.screenshot)) {
-        row.image = `${id}.failed.png`
-        copyFileSync(h.screenshot, join(out, row.image))
-      }
-    } else if (status === 'new' && h?.file) {
-      row.video = `${id}.mp4`
-      copyFileSync(h.file, join(out, row.video))
-      row.gif = `${id}.gif`
-      makeGif(h.file, join(out, row.gif), options.gifWidth)
-    } else if (status === 'changed' && h?.file && b?.file) {
-      const size = probe(h.file)
-      row.video = `${id}.compare.mp4`
-      const file = join(out, row.video)
-      await composeComparison(
-        browser,
-        {
-          id,
-          headline: title,
-          mode: 'together',
-          before: { label: 'Before (base)' },
-          after: { label: 'After (this PR)' },
-        },
-        [
-          { file: b.file, length: probe(b.file).seconds },
-          { file: h.file, length: size.seconds },
-        ],
-        size.width / size.height,
-        file,
-        {
-          workDir: join(out, '.work', id),
-          encode: { width: options.width ?? 1280, preset: 'veryfast', crf: 23 },
+    // One scene's media failing must not cost the whole comment.
+    try {
+      if (status === 'broken') {
+        row.error = h?.error
+        if (h?.screenshot && existsSync(h.screenshot)) {
+          row.image = `${id}.failed.png`
+          copyFileSync(h.screenshot, join(out, row.image))
         }
-      )
-      row.image = `${id}.compare.jpg`
-      row.gif = `${id}.compare.gif`
-      makeGif(file, join(out, row.gif), options.gifWidth)
+      } else if (status === 'new' && h?.file) {
+        row.video = `${id}.mp4`
+        copyFileSync(h.file, join(out, row.video))
+        row.gif = `${id}.gif`
+        makeGif(h.file, join(out, row.gif), options.gifWidth)
+      } else if (status === 'changed' && h?.file && b?.file) {
+        const size = probe(h.file)
+        row.video = `${id}.compare.mp4`
+        const file = join(out, row.video)
+        await composeComparison(
+          browser,
+          {
+            id,
+            headline: title,
+            mode: 'together',
+            before: { label: 'Before (base)' },
+            after: { label: 'After (this PR)' },
+          },
+          [
+            { file: b.file, length: probe(b.file).seconds },
+            { file: h.file, length: size.seconds },
+          ],
+          size.width / size.height,
+          file,
+          {
+            workDir: join(out, '.work', id),
+            encode: { width: options.width ?? 1280, preset: 'veryfast', crf: 23 },
+          }
+        )
+        row.image = `${id}.compare.jpg`
+        row.gif = `${id}.compare.gif`
+        makeGif(file, join(out, row.gif), options.gifWidth)
+      }
+    } catch (error) {
+      row.video = row.gif = row.image = undefined
+      row.note = `Could not make this scene's video: ${String(error).split('\n')[0]}`
     }
     rows.push(row)
     console.log(`${ICON[status]} ${id}: ${status}${row.video ? ` -> ${row.video}` : ''}`)
   }
   writeFileSync(
     join(out, 'comment.md'),
-    prComment(rows, { mediaUrl: options.mediaUrl, runUrl: options.runUrl, sha: options.sha })
+    prComment(rows, {
+      mediaUrl: options.mediaUrl,
+      runUrl: options.runUrl,
+      sha: options.sha,
+      baseNote: options.baseNote,
+    })
   )
   writeFileSync(join(out, 'summary.json'), `${JSON.stringify({ rows }, null, 2)}\n`)
   return rows

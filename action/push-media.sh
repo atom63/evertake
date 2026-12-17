@@ -14,6 +14,9 @@ for attempt in 1 2 3 4; do
   if git fetch -q --depth=1 origin "$MEDIA_BRANCH" 2>/dev/null; then
     git checkout -q -B "$MEDIA_BRANCH" FETCH_HEAD
   else
+    # A retry after a failed push may already have made the branch here: start it again.
+    git checkout -q --detach 2>/dev/null || true
+    git branch -D "$MEDIA_BRANCH" >/dev/null 2>&1 || true
     git checkout -q --orphan "$MEDIA_BRANCH"
     git rm -rq --cached . 2>/dev/null || true
     printf '# evertake media\n\nGIFs and videos for pull request comments, written by the evertake action. Safe to delete.\n' > README.md
@@ -29,8 +32,9 @@ for attempt in 1 2 3 4; do
     echo "✓ media: $MEDIA_BRANCH/$EVERTAKE_MEDIA_FOLDER"
     exit 0
   fi
-  echo "push rejected (another run pushed first); retrying"
+  echo "push rejected; retrying"
   sleep $((attempt * 2))
   git reset -q --hard
 done
-echo "::warning::could not push media to $MEDIA_BRANCH; the comment's images will not load"
+echo "could not push media to $MEDIA_BRANCH" >&2
+exit 1
