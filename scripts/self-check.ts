@@ -202,7 +202,7 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   cases.forEach(([got, name, server], i) => {
     if (got.name !== name || got.server !== server) failures.push(`guessApp case ${i}: ${JSON.stringify(got)}`)
   })
-  if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d evertake')
+  if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
 }
 if (failures.length) {

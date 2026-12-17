@@ -11,12 +11,13 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
 
 ## Steps
 
+0. **Check the machine** once: `npx evertake doctor`. It names anything missing and the command that fixes it.
+   Where a browser is already installed (a cloud container), point `CHROMIUM_PATH` at it instead of downloading.
 1. **Pick the scene.** `npx evertake --list`. If the feature has no scene, add one: cause then effect,
    one idea per beat, 12–20 s, one video per feature, no compilation. Every camera move is the one standard
    move: `focus(target, zoom)`, `frame(parts)` or `wide()`, never with a duration or curve. End on motion
    you can see at phone size (drag the structural setting end to end, then play).
-2. **Preview.** `npx evertake --preview <scene>` (set `CHROMIUM_PATH=/opt/pw-browsers/chromium` in the
-   Claude Code cloud container). Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
+2. **Preview.** `npx evertake --preview <scene>`. Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
    plus one full frame mid-drag. Check: control and cursor in shot, the picture visibly changes, no frozen wait,
    each camera move goes straight and settles, the end moves, 12–20 s.
 3. **Final.** `npx evertake <scene>` (no args for all; run a full set in the background).
@@ -28,8 +29,12 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    Comparison (before / after, side by side) when asked to show a fix or a tip against the old behaviour:
    a comparison scene with `before` and `after` setups and one `run` (SOP section 5); `mode: 'sequential'`
    for a fix, `'together'` for a tip.
-4. **Deliver.** `--publish <dir>` copies MP4s and covers out. Send each video on its own. Videos are
-   gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green.
+   A 9:16 cut for social posts: `--style vertical` (the same `run` on a phone-width page; check the page
+   lays out at 405 px). A GIF for a README or an issue: add `--gif`.
+4. **Deliver.** `--publish <dir>` copies MP4s, GIFs and covers out. Send each video on its own. Videos are
+   gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green. If the
+   project has `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the
+   changed ones side by side, so a scene change shows up in review without anyone attaching a video.
 
 ## Don'ts
 

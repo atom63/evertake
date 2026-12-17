@@ -30,7 +30,10 @@ export function packageManagerOf(dir: string): PackageManager {
   return 'npm'
 }
 
-/** The command that adds dev dependencies with that manager (pnpm adds -w at a workspace root). */
+/**
+ * The command that adds dev dependencies with that manager, at exact versions so re-records are reproducible
+ * (pnpm adds -w at a workspace root).
+ */
 export function addDevCommand(manager: PackageManager, packages: string[], dir: string): string[] {
   switch (manager) {
     case 'pnpm':
@@ -38,15 +41,16 @@ export function addDevCommand(manager: PackageManager, packages: string[], dir: 
         'pnpm',
         'add',
         '-D',
+        '-E',
         ...(existsSync(join(dir, 'pnpm-workspace.yaml')) ? ['-w'] : []),
         ...packages,
       ]
     case 'yarn':
-      return ['yarn', 'add', '-D', ...packages]
+      return ['yarn', 'add', '-D', '-E', ...packages]
     case 'bun':
-      return ['bun', 'add', '-d', ...packages]
+      return ['bun', 'add', '-d', '--exact', ...packages]
     default:
-      return ['npm', 'install', '-D', ...packages]
+      return ['npm', 'install', '-D', '-E', ...packages]
   }
 }
 

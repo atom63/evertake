@@ -31,6 +31,34 @@ Needs Node 20+ and ffmpeg on PATH (`init` names the install command if it is mis
 checks everything again). Or ask your coding agent: `init` puts a skill in `.claude/skills/` that
 tells it how to write and check a scene.
 
+## With a coding agent
+
+`init` installs a skill (`.claude/skills/record-ui-demo/SKILL.md`) that teaches the agent the whole loop: pick
+or write a scene, record a fast preview, read a contact sheet of it, fix what looks wrong, record the final.
+Ask in your own words:
+
+> Record a demo of the new export dialog.
+> The filter bar changed; update its demo.
+> Make a before and after of the dark mode fix.
+
+The agent checks its own work: `evertake sheet` turns a video into a timestamped grid of frames it can read,
+a scene that stops working fails with a screenshot of where it stopped, and `evertake doctor` names any
+missing piece of the machine with the command that fixes it.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `evertake init` | sets a project up (dependencies, config, first scene, skill, PR workflow, Chromium) |
+| `evertake doctor` | checks Node, ffmpeg, Playwright, Chromium and the config |
+| `evertake --list` | lists the scenes |
+| `evertake --preview <scene>` | fast 960 px pass, for writing a scene |
+| `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
+| `evertake --style vertical` | 9:16, 1080×1920, for Shorts, Reels and TikTok |
+| `evertake --gif` | a GIF next to each video, for READMEs and issues |
+| `evertake sheet <video>` | a contact sheet of a video, to review it |
+| `evertake pr --head … --base …` | a pull request's changed demos side by side, and its comment |
+
 ## A scene
 
 ```ts
@@ -66,14 +94,14 @@ import { scenes } from './demo/scenes'
 
 export default defineConfig({
   scenes,
-  server: 'http://localhost:5173',             // or async () => ({ url, close })
+  server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
   motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
   cursorColor: '#2C7FFF',                      // optional: your brand colour (default near-black)
   sceneFiles: ['demo/scenes.ts'],
 })
 ```
 
-Pin an exact version, so re-records are reproducible.
+`init` pins exact versions of evertake and Playwright, so a re-record changes only when your UI does.
 
 ## GitHub Action
 
