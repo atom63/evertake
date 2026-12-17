@@ -1,6 +1,8 @@
 export { Director, SkipScene, DEFAULT_UI, DEFAULT_CURSOR_COLOR, captureScale } from './director.ts'
 export type { Scene, DirectorOptions, EncodeOptions, UiAdapter, FramePart } from './director.ts'
 export { defineConfig, BUILT_IN_STYLES } from './config.ts'
+export { serve } from './serve.ts'
+export type { ServeOptions } from './serve.ts'
 export type { DemoConfig, StyleConfig, RunningServer } from './config.ts'
 export { DEFAULT_MOTION, EASE_IN_OUT, EASE_OUT } from './motion.ts'
 export type { CameraMotion, CurveToken } from './motion.ts'

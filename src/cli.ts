@@ -12,15 +12,18 @@
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
  *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet, to review a preview
- *   evertake init                        # add demo.config.ts, a scene, the agent skill and a PR workflow
+ *   evertake init                        # set a project up: dev dependencies, demo.config.ts that starts
+ *                                        # your app, a first scene, the agent skill, a PR workflow, Chromium
+ *   evertake doctor                      # what this machine and project still need, with the fix for each
  *   evertake pr --head <manifest> [--base <manifest>] --out <dir>
  *                                        # a pull request's changed scenes side by side, GIFs and comment.md
  *
- * Flags: --config <file> (default demo.config.ts), --out <dir>, --manifest <file> (a JSON record of the run,
+ * Flags: --config <file> (default demo.config.ts), --out <dir>, --skip-install (init: no installs), --manifest <file> (a JSON record of the run,
  * which `evertake pr` reads). `pr` also takes --media-url, --run-url and --sha for the comment.
- * Env: CHROMIUM_PATH for a Chromium other than Playwright's own. Needs ffmpeg on PATH.
+ * Env: CHROMIUM_PATH for a Chromium other than Playwright's own. Needs ffmpeg on PATH; Playwright's Chromium
+ * is downloaded on the first run.
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +33,21 @@ import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.t
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
+import {
+  addDevCommand,
+  addScript,
+  chromiumStatus,
+  configWithServer,
+  doctor,
+  ffmpegInstallHint,
+  ffmpegStatus,
+  guessApp,
+  ignore,
+  installChromium,
+  launchChromium,
+  packageManagerOf,
+  readPackageJson,
+} from './setup.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -44,6 +62,7 @@ const { values: flags, positionals } = parseArgs({
     out: { type: 'string' },
     publish: { type: 'string' },
     force: { type: 'boolean', default: false },
+    'skip-install': { type: 'boolean', default: false },
     manifest: { type: 'string' },
     gif: { type: 'boolean', default: false },
     head: { type: 'string' },
@@ -75,34 +94,75 @@ function hasFfmpeg() {
   }
 }
 
-// ---------- init: scaffold a project ----------
+// ---------- init: set a project up ----------
 
 if (positionals[0] === 'init') {
-  const copies: [string, string][] = [
-    [join(PACKAGE_ROOT, 'templates/demo.config.ts'), resolve('demo.config.ts')],
-    [join(PACKAGE_ROOT, 'templates/scenes.ts'), resolve('demo/scenes.ts')],
-    [
-      join(PACKAGE_ROOT, 'skills/record-ui-demo/SKILL.md'),
-      resolve('.claude/skills/record-ui-demo/SKILL.md'),
-    ],
-    [join(PACKAGE_ROOT, 'templates/evertake.yml'), resolve('.github/workflows/demos.yml')],
+  const dir = process.cwd()
+  const pkg = readPackageJson(dir)
+  if (!pkg) throw new Error("no package.json here; run `evertake init` in your app's folder")
+  const manager = packageManagerOf(dir)
+  const app = guessApp(pkg, manager)
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+
+  // 1. evertake and playwright as dev dependencies, with the project's own package manager.
+  const own = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version: string }
+  const missing = [
+    ...(deps.evertake ? [] : [own.version === '0.0.0' ? 'evertake' : `evertake@${own.version}`]),
+    ...(deps.playwright ? [] : ['playwright']),
   ]
-  for (const [from, to] of copies) {
+  if (missing.length && !flags['skip-install']) {
+    const [command, ...args] = addDevCommand(manager, missing, dir)
+    console.log(`… ${[command, ...args].join(' ')}`)
+    if (spawnSync(command ?? 'npm', args, { stdio: 'inherit', shell: process.platform === 'win32' }).status !== 0)
+      throw new Error(`could not add ${missing.join(' and ')}; run the command above yourself`)
+  }
+
+  // 2. The files: a config that starts this app, a first scene, the agent skill and the PR workflow.
+  const files: [string, string | (() => string)][] = [
+    [
+      resolve('demo.config.ts'),
+      app.server
+        ? () => configWithServer(app.server ?? '')
+        : join(PACKAGE_ROOT, 'templates/demo.config.ts'),
+    ],
+    [resolve('demo/scenes.ts'), join(PACKAGE_ROOT, 'templates/scenes.ts')],
+    [
+      resolve('.claude/skills/record-ui-demo/SKILL.md'),
+      join(PACKAGE_ROOT, 'skills/record-ui-demo/SKILL.md'),
+    ],
+    [resolve('.github/workflows/demos.yml'), join(PACKAGE_ROOT, 'templates/evertake.yml')],
+  ]
+  for (const [to, from] of files) {
     if (existsSync(to) && !flags.force) {
       console.log(`- ${to} exists, kept (--force to overwrite)`)
       continue
     }
     mkdirSync(dirname(to), { recursive: true })
-    copyFileSync(from, to)
+    if (typeof from === 'string') copyFileSync(from, to)
+    else writeFileSync(to, from())
     console.log(`✓ ${to}`)
   }
-  console.log(
-    '\nNext: add "demo:record": "evertake" to package.json scripts, add demos/ to .gitignore,'
-  )
-  console.log(
-    'point `server` in demo.config.ts at your app and write your first scene. SOP: node_modules/evertake/SOP.md'
-  )
+  console.log(`✓ demo.config.ts starts the app with ${app.server ? app.name : 'Vite'}`)
+  if (addScript(dir, 'demo', 'evertake')) console.log('✓ package.json: "demo": "evertake"')
+  if (ignore(dir, 'demos/')) console.log('✓ .gitignore: demos/')
+
+  // 3. The machine: Chromium (downloaded here) and ffmpeg (only named; evertake installs no system packages).
+  if (!flags['skip-install'] && !(await chromiumStatus(dir)).ok) installChromium(dir)
+  const ffmpeg = ffmpegStatus()
+  console.log(ffmpeg.ok ? `✓ ${ffmpeg.detail}` : `✗ ffmpeg ${ffmpeg.detail}: ${ffmpegInstallHint()}`)
+
+  console.log(`\nNext: write your first scene in demo/scenes.ts (or ask your coding agent: the skill is in
+.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --preview\`. SOP: node_modules/evertake/SOP.md`)
   process.exit(0)
+}
+
+// ---------- doctor: what this machine and project still need ----------
+
+if (positionals[0] === 'doctor') {
+  const checks = await doctor(process.cwd(), flags.config)
+  for (const check of checks)
+    console.log(`${check.ok ? '✓' : '✗'} ${check.name}: ${check.detail}${check.ok ? '' : `\n    fix: ${check.fix}`}`)
+  process.exit(checks.every((check) => check.ok) ? 0 : 1)
 }
 
 // ---------- sheet: contact sheet of a video ----------
@@ -138,8 +198,7 @@ if (positionals[0] === 'pr') {
   if (!flags.head || !flags.out)
     throw new Error('usage: evertake pr --head <manifest> [--base <manifest>] --out <dir>')
   if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  const browser = await launchChromium()
   try {
     const rows = await runPr(browser, {
       head: resolve(flags.head),
@@ -220,10 +279,10 @@ const captionTheme =
 const fileOf =
   style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
-const { chromium } = await import('playwright')
+// The browser first: on a new machine it is downloaded before the app's server starts.
+const browser = await launchChromium()
 const server: RunningServer =
   typeof config.server === 'string' ? { url: config.server } : await config.server()
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 const failed: string[] = []
 const recorded: string[] = []
 const manifest: ManifestScene[] = []

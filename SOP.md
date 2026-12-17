@@ -10,20 +10,26 @@ rules and the checks live here.
 ## 0. Set up a project (once)
 
 ```bash
-npm i -D --save-exact evertake playwright   # or pnpm add -D -E
-npx evertake init          # demo.config.ts, demo/scenes.ts, .claude/skills/record-ui-demo/SKILL.md
+npx evertake init      # in the app's folder
+npx evertake doctor    # what is still missing, with the fix for each
 ```
+
+`init` adds `evertake` and `playwright` as dev dependencies with the project's package manager (`--skip-install`
+to do that yourself), writes `demo.config.ts`, `demo/scenes.ts`, `.claude/skills/record-ui-demo/SKILL.md` and
+`.github/workflows/demos.yml`, adds a `demo` script and `demos/` to `.gitignore`, and downloads Playwright's
+Chromium. It keeps files that exist (`--force` to overwrite).
 
 Then:
 
-1. In `demo.config.ts`, point `server` at the app: a URL that is already running, or a function that starts
-   it (the template starts Vite) and returns `{ url, close }`.
+1. Check `server` in `demo.config.ts`. `init` guesses it from the dependencies: Vite is started in process;
+   Next.js, Nuxt, Astro, Angular and other apps with a `dev` or `start` script go through
+   `serve(command, url)`, which runs the command and waits for the URL. Or give a URL that is already running.
 2. Pass the project's motion token as `motion` (`{ ease, seconds }`, see section 3, rule 3) if the app has one.
 3. If the app's sliders or selects are custom components, set `ui` (see "UI adapter" below).
-4. Add `"demo:record": "evertake"` to `package.json` scripts and `demos/` to `.gitignore`.
-5. Add the motion check to CI (section 6).
+4. Add the motion check to CI (section 6).
 
-Needs ffmpeg on PATH. In a cloud container with a preinstalled browser, set `CHROMIUM_PATH` (Claude Code
+Needs ffmpeg on PATH; evertake never installs system packages, so `init` and `doctor` print the command for
+this OS. If Chromium was not downloaded, the first recording downloads it. In a cloud container with a preinstalled browser, set `CHROMIUM_PATH` (Claude Code
 cloud: `/opt/pw-browsers/chromium`).
 
 ## 1. Record

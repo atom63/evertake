@@ -8,6 +8,7 @@ import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
 import { captureScale } from '../src/director.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
+import { addDevCommand, guessApp } from '../src/setup.ts'
 
 const failures = verifyMotion({
   motion: DEFAULT_MOTION,
@@ -189,10 +190,25 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   if (!quiet.includes('every demo looks the same') || !quiet.includes('artifact'))
     failures.push('prComment without changes or media URL')
 }
+// init: how a project's app gets started, and how its dev dependencies get added.
+{
+  const dev = { dev: 'x' }
+  const cases: [ReturnType<typeof guessApp>, string, string | undefined][] = [
+    [guessApp({ scripts: dev, dependencies: { next: '15' } }, 'pnpm'), 'Next.js', "server: () => serve('pnpm dev', 'http://localhost:3000'),"],
+    [guessApp({ scripts: { start: 'x' }, devDependencies: { astro: '5' } }, 'npm'), 'Astro', "server: () => serve('npm run start', 'http://localhost:4321'),"],
+    [guessApp({ scripts: dev, devDependencies: { vite: '7' } }, 'npm'), 'Vite', undefined],
+    [guessApp({ devDependencies: { next: '15' } }, 'npm'), 'no dev server', "server: 'http://localhost:3000', // your app's URL"],
+  ]
+  cases.forEach(([got, name, server], i) => {
+    if (got.name !== name || got.server !== server) failures.push(`guessApp case ${i}: ${JSON.stringify(got)}`)
+  })
+  if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d evertake')
+    failures.push('addDevCommand for bun')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment; init app guess`
 )

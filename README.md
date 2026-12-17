@@ -20,15 +20,15 @@ the same script records it again: on your machine, or on every pull request.
 ## Quick start
 
 ```bash
-npm i -D --save-exact evertake playwright
-npx playwright install chromium
-npx evertake init                       # demo.config.ts, demo/scenes.ts, an agent skill, a PR workflow
+npx evertake init                       # adds evertake + playwright, a config that starts your app,
+                                        # a first scene, an agent skill, a PR workflow and Chromium
 npx evertake --preview first-feature    # demos/preview/first-feature.mp4
 npx evertake                            # every scene, final quality: demos/<scene>.mp4
 npx evertake --style vertical --gif     # 9:16 phone cut (1080×1920) and a GIF of each
 ```
 
-Needs Node 20+ and ffmpeg on PATH. Or ask your coding agent: `init` puts a skill in `.claude/skills/` that
+Needs Node 20+ and ffmpeg on PATH (`init` names the install command if it is missing; `npx evertake doctor`
+checks everything again). Or ask your coding agent: `init` puts a skill in `.claude/skills/` that
 tells it how to write and check a scene.
 
 ## A scene
