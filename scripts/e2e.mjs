@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { bandHeight, frameLayout } from '../dist/index.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const example = join(root, 'examples/basic')
@@ -58,7 +59,8 @@ function probe(file) {
 function same(file, a, b) {
   const result = spawn('ffmpeg', [
     '-v', 'info', '-ss', String(a), '-i', file, '-ss', String(b), '-i', file,
-    '-frames:v', '1', '-lavfi', 'ssim', '-f', 'null', '-',
+    // The middle 60 %: always inside the frame's window, so a still background can't lift the score.
+    '-frames:v', '1', '-lavfi', '[0:v]crop=iw*0.6:ih*0.6[a];[1:v]crop=iw*0.6:ih*0.6[b];[a][b]ssim', '-f', 'null', '-',
   ])
   const match = /All:([\d.]+)/.exec(result)
   if (!match) throw new Error(`no SSIM for ${file}`)
@@ -127,6 +129,12 @@ for (const want of expected) {
   else {
     const ground = pixel(browserFile, 1, 3, 3)
     if (!near(ground, [0xec, 0xee, 0xf1])) failures.push(`frame browser: corner ${hex(ground)}, want ~#eceef1`)
+    // The bar sits right above the page: sample it a quarter of the way along, halfway down.
+    const even = n => Math.round(n / 2) * 2
+    const heightOf = w => even((w * 900) / 1440) + even((bandHeight(900) * w) / 1440)
+    const { window: win, bar } = frameLayout('browser', { width: 960, height: heightOf(960) }, heightOf)
+    const barColour = pixel(browserFile, 1, Math.round(win.x + win.width / 4), Math.round(win.y + bar / 2))
+    if (!near(barColour, [0xf4, 0xf4, 0xf5])) failures.push(`frame browser: bar ${hex(barColour)}, want ~#f4f4f5`)
     if (probe(browserFile).width !== 960) failures.push('frame browser: not 960 px wide')
     console.log(`frames: studio corner ${hex(studio)}, browser corner ${hex(ground)}`)
   }

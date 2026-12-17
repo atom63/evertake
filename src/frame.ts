@@ -262,7 +262,7 @@ export function frameFilter(options: {
       `${options.source}format=rgba[fsrc]`,
       `[fsrc][fmask]alphamerge[fcut]`,
       `[${s}:v]format=rgba[fstage]`,
-      `[fstage][fcut]overlay=${content.x}:${content.y}:shortest=1,format=yuv420p${options.output}`,
+      `[fstage][fcut]overlay=${content.x}:${content.y}:shortest=1:format=auto,format=yuv420p${options.output}`,
     ],
   }
 }
