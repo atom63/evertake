@@ -308,12 +308,18 @@ ui: {
   and `mousedown`. Playwright's mouse drives the UI, so what the cursor does is what happened, drags included.
   The cursor is a solid near-black arrow with a white outline (`cursorColor` for your brand colour) and,
   if you set `cursorLabel`, a name tag at its lower right like a multiplayer cursor (default: none).
-- **Slow motion:** while filming, the page plays `slowmo` times slower than real time (default 4): CDP's
-  Animation domain slows CSS transitions and Web Animations, and an init script slows `Date.now()`,
-  `performance.now()`, timers and animation-frame timestamps. The director's clock, cursor moves and pauses slow
-  with it, so the video plays at true speed while each screenshot (about 60 ms at 2x) catches every frame of a
-  transition: about 60 frames a second of page motion instead of 15. Recording takes about `slowmo` times as
-  long. Pause a scene with `hold()`, not `page.waitForTimeout()`, which does not slow down.
+- **Frame by frame (default, `clock: 'frames'`):** while filming, the page's clock stands still. An init script
+  takes over `Date`, `performance.now()`, timers and animation frames, and CDP freezes the document timeline. For
+  each frame the director moves the clock on 1 / fps (timers fire in order, every running CSS transition and Web
+  Animation moves on by the same amount, animation-frame callbacks run) and takes one screenshot, so every frame
+  of the video is its own moment however long the screenshot takes, and a script films the same frames each run.
+  The cursor is placed at sub-pixel positions. Recording takes about one screenshot per frame of video. While a
+  scene waits on the page in `run`, time stands still: a wait on something a timer or animation brings (a menu
+  that fades in) must film while it waits, with `await d.until(() => locator.isVisible(), 'menu never opened')`.
+  Director calls do this for you. `page.waitForTimeout()` films nothing and moves no time: use `hold()`.
+- **Slow motion (`clock: 'slowmo'`):** the engine before frame stepping. The page plays `slowmo` times slower than
+  real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
+  can't drive (one that animates on a worker, a video element, or waits on real time in the page).
 - **Frames:** CDP screenshots, back to back, each rendered at the scale its shot needs: the output width over the
   viewport, times the camera's zoom (3x at most), so a push-in is re-rendered, not upscaled. A frame slower than
   about 90 ms lowers the next one's scale, so motion keeps its frame rate; a frame identical to the last is
