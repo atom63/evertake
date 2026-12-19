@@ -10,3 +10,6 @@ longer blinks. `Director.until()` waits on the page while filming. `clock: 'slow
 
 Fix: the encode no longer rounds frame times to 1/25 s. ffmpeg read each captured still on a 25 fps clock, so
 at most 25 distinct page frames a second reached the 60 fps video, in either engine.
+
+Launch the full Chromium in new headless mode with GPU rasterization off. The headless shell hung on its first
+screenshot on an M4 Mac mini, and GPU rasterization drew the same still page two ways at a 2.4x scale.

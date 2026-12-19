@@ -9,7 +9,7 @@ import { annotationAnchor, annotationLayout, annotationScale } from '../src/anno
 import { captureScale } from '../src/director.ts'
 import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
-import { addDevCommand, guessApp } from '../src/setup.ts'
+import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -302,10 +302,19 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   for (const fire of realTimers) fire()
   if (log.length !== 5) failures.push('a real timer fired while the clock was paused')
 }
+// Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), GPU rasterization off.
+{
+  const options = launchOptions({})
+  if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
+  if (!options.args.includes('--disable-gpu-rasterization'))
+    failures.push('launchOptions turned GPU rasterization back on (frames differ run to run)')
+  if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
+    failures.push('launchOptions ignored CHROMIUM_PATH')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; frame layout`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout`
 )
