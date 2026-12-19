@@ -308,6 +308,8 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
   if (!options.args.includes('--disable-gpu-rasterization'))
     failures.push('launchOptions turned GPU rasterization back on (frames differ run to run)')
+  if (!options.args.includes('--disable-accelerated-2d-canvas'))
+    failures.push('launchOptions turned GPU 2D canvas back on (a canvas redraw is caught half drawn)')
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }

@@ -151,6 +151,11 @@ export async function renderCaptionCards(
           `caption "${card.title}" runs to ${lines} lines; a card holds two at most, so cut the words`
         )
       const file = join(options.dir, `caption-${index}.png`)
+      // Two frames first, so the card is drawn at the new viewport size: on a Mac the first card, shot straight
+      // after the resize, once came out as the top-left part of a larger render, tiled 2 × 2.
+      await page.evaluate(
+        () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      )
       await page.screenshot({ path: file, omitBackground: !band })
       files.push(file)
     }
