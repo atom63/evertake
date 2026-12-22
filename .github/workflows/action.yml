@@ -1,4 +1,9 @@
 # Runs this repository's own action on its example, so every pull request here shows the action's comment.
+#
+# Until launch this runs on the self-hosted runner on YZ's Mac mini (label `evertake`), like ci.yml: GitHub-hosted
+# runners don't start for this account. BEFORE the repo goes public (launch 2027-01-12), switch it back to
+# `runs-on: ubuntu-latest` along with ci.yml: on a public repo a fork's pull request could run its own code on the
+# Mac mini.
 name: action
 on:
   pull_request:
@@ -13,7 +18,7 @@ concurrency:
 
 jobs:
   demos:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, evertake]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
