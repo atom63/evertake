@@ -385,6 +385,7 @@ export class Director {
   /** The stepped scene clock in exact milliseconds; the frame count follows it. */
   private elapsed = 0
   private lastHash = ''
+  private lastScale = 0
   private timing = { advance: 0, shoot: 0, png: 0 }
   private slowmo: number
   private maxStall: number
@@ -486,12 +487,26 @@ export class Director {
       maxScale: this.maxScale,
     })
     const t = performance.now()
-    const { data } = await this.cdp!.send('Page.captureScreenshot', {
-      format: 'jpeg',
-      quality: 92,
-      optimizeForSpeed: true,
-      clip: { x: offset.x, y: offset.y, width: this.viewport.width, height: this.viewport.height, scale },
-    })
+    const capture = async () =>
+      (
+        await this.cdp!.send('Page.captureScreenshot', {
+          format: 'jpeg',
+          quality: 92,
+          optimizeForSpeed: true,
+          clip: { x: offset.x, y: offset.y, width: this.viewport.width, height: this.viewport.height, scale },
+        })
+      ).data
+    let data = await capture()
+    // At a new scale Chromium may still draw some layers from tiles rastered at the old one, and how many depends on
+    // how busy the machine is, so the same frame came out a few slightly different ways. Shoot again until two
+    // shots agree (the page's clock is stopped, so only the raster can change).
+    if (scale !== this.lastScale)
+      for (let tries = 0; tries < 8; tries += 1) {
+        const again = await capture()
+        if (again === data) break
+        data = again
+      }
+    this.lastScale = scale
     this.timing.png += performance.now() - t
     // A frame like the last one is not written: the last one is held (its time is that of its first showing).
     const hash = createHash('md5').update(data).digest('hex')
@@ -520,6 +535,7 @@ export class Director {
       this.frameIndex = 0
       this.elapsed = 0
       this.lastHash = ''
+      this.lastScale = 0
       await this.step(0)
       return
     }
