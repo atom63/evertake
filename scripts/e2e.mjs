@@ -59,8 +59,12 @@ function probe(file) {
 function same(file, a, b) {
   const result = spawn('ffmpeg', [
     '-v', 'info', '-ss', String(a), '-i', file, '-ss', String(b), '-i', file,
-    // The middle 60 %: always inside the frame's window, so a still background can't lift the score.
-    '-frames:v', '1', '-lavfi', '[0:v]crop=iw*0.6:ih*0.6[a];[1:v]crop=iw*0.6:ih*0.6[b];[a][b]ssim', '-f', 'null', '-',
+    // The middle 60 %: always inside the frame's window, so a still background can't lift the score. One frame per
+    // input by `trim`, not `-frames:v 1` on the output: with that, ffmpeg 9 often stopped before ssim paired the two
+    // and printed no score (14 of 40 runs on the same file).
+    '-lavfi',
+    '[0:v]trim=end_frame=1,crop=iw*0.6:ih*0.6[a];[1:v]trim=end_frame=1,crop=iw*0.6:ih*0.6[b];[a][b]ssim',
+    '-f', 'null', '-',
   ])
   const match = /All:([\d.]+)/.exec(result)
   if (!match) throw new Error(`no SSIM for ${file}`)
