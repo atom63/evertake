@@ -204,16 +204,17 @@ export function installChromium(dir: string, cli = playwrightCli(dir)): boolean 
 
 /**
  * How evertake launches Chromium: the full browser in new headless mode (`channel: 'chromium'`), not the headless
- * shell, which hangs on its first screenshot on some Macs (Apple M4, Playwright 1.66), and with GPU rasterization
- * off, so a screenshot at a fractional scale is the same bytes every time (with it on, the same still page at 2.4x
- * came out two ways), and the same for 2D canvas (a canvas's first redraw after a still was sometimes caught half
-drawn). `CHROMIUM_PATH` picks the binary.
+ * shell, which hangs on its first screenshot on some Macs (Apple M4, Playwright 1.66), and without the GPU, so the
+ * same page at the same moment is the same bytes on every run. On the M4 with only GPU rasterization and GPU 2D
+ * canvas off, a push-in's frames still came out differently from run to run whenever the machine was busy (edge
+ * anti-aliasing from GPU compositing); software rendering costs about 20% more per screenshot there. `CHROMIUM_PATH`
+ * picks the binary.
  */
 export function launchOptions(env: Record<string, string | undefined> = process.env) {
   return {
     channel: 'chromium',
     executablePath: env.CHROMIUM_PATH || undefined,
-    args: ['--disable-gpu-rasterization', '--disable-accelerated-2d-canvas'],
+    args: ['--disable-gpu'],
   }
 }
 

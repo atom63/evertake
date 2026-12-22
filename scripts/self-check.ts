@@ -302,14 +302,12 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   for (const fire of realTimers) fire()
   if (log.length !== 5) failures.push('a real timer fired while the clock was paused')
 }
-// Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), GPU rasterization off.
+// Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), no GPU.
 {
   const options = launchOptions({})
   if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
-  if (!options.args.includes('--disable-gpu-rasterization'))
-    failures.push('launchOptions turned GPU rasterization back on (frames differ run to run)')
-  if (!options.args.includes('--disable-accelerated-2d-canvas'))
-    failures.push('launchOptions turned GPU 2D canvas back on (a canvas redraw is caught half drawn)')
+  if (!options.args.includes('--disable-gpu'))
+    failures.push('launchOptions turned the GPU back on (frames differ run to run on a busy Mac)')
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }
