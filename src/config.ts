@@ -4,6 +4,7 @@ import type { ComparisonScene } from './compare.ts'
 import type { Scene, UiAdapter } from './director.ts'
 import type { FrameOptions, FrameStyle } from './frame.ts'
 import type { CameraMotion } from './motion.ts'
+import type { ClickSound } from './sound.ts'
 
 /** A running app to record: its URL, and how to stop it when the run is done. */
 export interface RunningServer {
@@ -81,6 +82,11 @@ export interface DemoConfig {
   cursorLabel?: string | false
   /** The cursor's fill, click ring and name tag colour (any CSS colour). Default a neutral near-black. */
   cursorColor?: string
+  /**
+   * A click sound on every mouse press, its first peak on the frame that shows the press. `true` is the built-in
+   * click, a string your own sound file, `{ file, volume }` both. Default off: the videos have no audio track.
+   */
+  clickSound?: ClickSound
   /** Longest a page stall outside `hold()` lasts in the video, in seconds. Default 0.12. */
   maxStall?: number
   /** Files that `verifyMotion` scans for per-call camera timing. Default: none (pass your scene files). */

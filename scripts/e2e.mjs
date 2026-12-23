@@ -17,7 +17,7 @@ run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
 const browserOut = join(example, 'demos/browser')
-run(['--preview', '--frame', 'browser', '--out', browserOut, 'rings'])
+run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings'])
 
 // Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
 // and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
@@ -144,6 +144,27 @@ for (const want of expected) {
   }
 }
 
+// Sound: none unless asked for; with --click-sound, one click for each of the scene's three presses.
+{
+  const audio = file =>
+    execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file], {
+      encoding: 'utf8',
+    }).trim()
+  if (audio(join(out, 'rings.mp4'))) failures.push('sound: rings.mp4 has audio by default')
+  const file = join(browserOut, 'rings.mp4')
+  if (audio(file) !== 'aac') failures.push(`sound: --click-sound wrote "${audio(file)}", want aac`)
+  else {
+    const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a', '-ar', '8000', '-f', 's16le', '-'], {
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    const clicks = []
+    for (let i = 0; i < pcm.length / 2; i += 1)
+      if (Math.abs(pcm.readInt16LE(i * 2)) > 3000 && !(i / 8000 - clicks.at(-1) < 0.2)) clicks.push(i / 8000)
+    if (clicks.length !== 3) failures.push(`sound: ${clicks.length} clicks in rings.mp4, want 3`)
+    console.log(`sound: clicks at ${clicks.map(time => time.toFixed(2)).join(', ')} s`)
+  }
+}
+
 const summary = JSON.parse(readFileSync(join(prOut, 'summary.json'), 'utf8'))
 const statusOf = id => summary.rows.find(row => row.id === id)?.status
 for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['divider', 'broken']])
@@ -162,4 +183,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log('✓ e2e: every example video renders and moves; frames draw; pr mode compares, reports and passes')
+console.log('✓ e2e: every example video renders and moves; frames draw; clicks sound; pr mode compares, reports and passes')

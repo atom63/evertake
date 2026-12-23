@@ -46,6 +46,7 @@ npx evertake --reel <cmp…>             # comparison scenes (section 5), joined
 npx evertake --style vertical <scene>  # 9:16 cut for Shorts, Reels and TikTok (below)
 npx evertake --gif <scene>             # also write <scene>.gif next to each MP4 (README, issues)
 npx evertake --frame browser <scene>   # another frame around the page (below)
+npx evertake --click-sound <scene>     # a click sound on every mouse press (below)
 ```
 
 `--style vertical` records every scene again in a 405×720 viewport (the page lays out at 405 CSS px) and
@@ -59,6 +60,13 @@ URL, or `frame: { style: 'browser', url: 'app.example.com' }`) on a flat ground;
 ground; `none` is the page edge to edge. Set `frame` in the config or a style, or `--frame` for one run;
 `{ theme: 'dark' }` and `{ background: '<any CSS background>' }` change the colours. Caption bands sit inside
 the window, under the page. Comparison videos keep their own stage and are not framed.
+
+Videos have no audio track unless you ask for the click sound: `--click-sound` for one run, or `clickSound: true`
+in the config. Every mouse press sounds once (`click`, `type`, `select`, the start of a `drag`, and
+`page.mouse.down()`), on the frame where its ring appears. Use your own sound with `clickSound: 'click.wav'` (any
+format ffmpeg reads; the path starts at the folder you run evertake in) and set its peak level with
+`{ file, volume }`, up to 1 (default 0.5). The silence a recording opens with is cut for you. The built-in click is
+computed by evertake, so there is no licence to check. A GIF and the pull request comparisons stay silent.
 
 A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
 `setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.
@@ -339,6 +347,11 @@ ui: {
   (`frame-mask.png`), and ffmpeg uses the mask as the content's alpha and lays it over the stage. The window is
   fitted inside the style's padding (sized for a 960 × 540 stage and scaled by area), so the output size and
   the page's aspect ratio both stay.
+- **Click sound:** the page notes each mouse press as it draws the ring, and the director turns it into the video
+  time of the first frame that shows it. The sound is cut to its start, its first peak found (not the loudest: a
+  recorded release can be louder than the press), and mixed into one track with that peak on the frame's time;
+  ffmpeg encodes it to AAC. Comparisons mix their sides' presses on the final timeline; with `together`, a click both
+  sides share sounds once.
 - **Debug:** `DEMO_DEBUG=1` prints each retimed stretch and where it lands in the video.
 
 ## 9. Troubleshooting
@@ -352,7 +365,7 @@ ui: {
 | Video too long | Drop a beat (rule 2), then shorten `hold()`s; stalls are already cut. |
 | Animation hard to see | Change a structural setting end to end (rule 5). |
 | Spec marks in the wrong place | The element moved without scrolling (a popover opened): `unmark()` before, or mark after. |
-| `--reel` fails to join | Its videos must share settings: don't mix `--preview` and final runs. |
+| `--reel` fails to join | Its videos must share settings: don't mix `--preview` and final runs, or runs with and without the click sound. |
 
 ## Existing tools considered (2026-12)
 

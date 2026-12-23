@@ -35,6 +35,7 @@ import {
 } from './frame.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { revealDelta, wheelMoved } from './reveal.ts'
+import { type ClickSound, clickTrack } from './sound.ts'
 
 /**
  * Scripted UI demo recorder.
@@ -92,6 +93,8 @@ export interface DirectorOptions {
    * `false` refuses `caption()` (a comparison's sides; its cards are the scene's `captions`).
    */
   captions?: CaptionOptions | false
+  /** A sound on each mouse press: `true`, a sound file, or `ClickSoundOptions`. Default off, with no audio track. */
+  clickSound?: ClickSound
 }
 
 /**
@@ -231,6 +234,8 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
       ring.style.top = e.clientY + 'px'
       document.body.appendChild(ring)
       setTimeout(() => ring.remove(), 600)
+      // For the click sound: the director collects these, so a press sounds exactly when it draws a ring.
+      window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
     }, true)
     window.addEventListener('mouseup', () => cursor.removeAttribute('data-down'), true)
   }
@@ -374,6 +379,10 @@ export class Director {
   /** Annotations, for the reading-time check and the SRT (they are drawn in the page, not at encode). */
   private notes: Caption[] = []
   private specCount = 0
+  /** Mouse presses on the scene clock: on the stepped clock, the time of the first frame that shows each. */
+  private presses: number[] = []
+  /** When each mouse press shows, in video seconds. Set by `encode()`. */
+  clicks: number[] = []
   readonly page: Page
   readonly viewport: { width: number; height: number }
   readonly motion: CameraMotion
@@ -390,6 +399,7 @@ export class Director {
   private slowmo: number
   private maxStall: number
   private captionOptions: CaptionOptions | false
+  private clickSound?: ClickSound
   private cursorLabel: string | false
   private cursorColor: string
 
@@ -408,6 +418,7 @@ export class Director {
     this.x = options.cursor?.x ?? this.viewport.width * 0.62
     this.y = options.cursor?.y ?? this.viewport.height * 0.78
     this.captionOptions = options.captions ?? {}
+    this.clickSound = options.clickSound
     this.captureWidth = options.capture?.width ?? 1920
     this.maxScale = options.capture?.maxScale ?? 3
   }
@@ -457,20 +468,26 @@ export class Director {
   /** The stepped clock: moves the page on one frame, then films it. */
   private async step(ms = 1000 / this.fps) {
     const t0 = performance.now()
-    const offset = await this.page.evaluate(
+    const { offset, pressed } = await this.page.evaluate(
       ([ms, x, y]) => {
         const w = window as unknown as {
           __demoClock: ClockControl
           __demoCursorAt?: (x: number, y: number) => void
+          __demoPresses?: number[]
         }
         w.__demoCursorAt?.(x, y)
-        return w.__demoClock.advance(ms)
+        const offset = w.__demoClock.advance(ms)
+        const pressed = Boolean(w.__demoPresses?.length)
+        w.__demoPresses = []
+        return { offset, pressed }
       },
       [ms, this.x, this.y] as const
     )
     if (ms > 0) {
       this.frameIndex += 1
       this.elapsed = Math.max(this.elapsed, (this.frameIndex * 1000) / this.fps)
+      // The frame about to be filmed is the first to show the press.
+      if (pressed) this.presses.push(this.now())
     }
     const t1 = performance.now()
     await this.shoot(offset)
@@ -523,6 +540,8 @@ export class Director {
     await this.page.evaluate(timeScript)
     await this.page.evaluate(cursorScript(this.motion.ease.css, this.cursorLabel, this.cursorColor))
     await this.page.mouse.move(this.x, this.y)
+    this.presses = []
+    await this.takePresses() // the clicks `setup` made
     this.cdp = await this.page.context().newCDPSession(this.page)
     await this.cdp.send('Animation.enable')
     if (this.stepped) {
@@ -547,6 +566,16 @@ export class Director {
     this.t0 = Date.now() / 1000
     this.stopping = false
     this.capturing = this.captureLoop(this.cdp)
+  }
+
+  /** Empties the page's list of mouse presses and returns how many seconds ago, on the page's clock, each was. */
+  private takePresses() {
+    return this.page.evaluate(() => {
+      const w = window as unknown as { __demoPresses?: number[] }
+      const ages = (w.__demoPresses ?? []).map(at => (performance.now() - at) / 1000)
+      w.__demoPresses = []
+      return ages
+    })
   }
 
   private captureScale() {
@@ -1028,6 +1057,10 @@ export class Director {
   async stop() {
     await this.nudge()
     await this.wait(200)
+    if (!this.stepped) {
+      const ages = await this.takePresses()
+      this.presses.push(...ages.map(age => this.now() - age))
+    }
     this.stopping = true
     await this.capturing
     if (this.stepped) {
@@ -1126,6 +1159,10 @@ export class Director {
             `segment ${seg.start.toFixed(2)}–${seg.end.toFixed(2)} -> video ${warp(seg.start).toFixed(2)}–${warp(seg.end).toFixed(2)}`
           )
     const end = Math.max(warp(endTime), times[times.length - 1] + 0.5)
+    // In slow motion a press falls between two captures: it shows on the next one.
+    const shown = (press: number) =>
+      this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press)
+    this.clicks = this.presses.map(press => warp(shown(press)))
     const lines: string[] = []
     for (let i = 0; i < frames.length; i += 1) {
       const next = i + 1 < frames.length ? times[i + 1] : end
@@ -1199,6 +1236,13 @@ export class Director {
     }))
     const spoken = [...cues, ...noteCues].sort((a, b) => a.start - b.start)
     for (const warning of captionWarnings(spoken)) console.warn(`  ${warning}`)
+    const audio = clickTrack(
+      this.clickSound,
+      this.clicks,
+      end,
+      join(this.frameDir, 'clicks.wav'),
+      1 + inputs.filter(arg => arg === '-i').length
+    )
     const filterFile = join(this.frameDir, 'filter.txt')
     writeFileSync(filterFile, chains.join(';\n'))
     execFileSync(
@@ -1216,10 +1260,12 @@ export class Director {
         '-i',
         list,
         ...inputs,
+        ...audio.inputs,
         installedFilterFileOption(),
         filterFile,
         '-map',
         '[v]',
+        ...audio.output,
         '-c:v',
         'libx264',
         '-preset',
