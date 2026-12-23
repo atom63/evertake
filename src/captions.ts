@@ -166,7 +166,7 @@ export function addCaptions(
     const stop = Math.min(cue.end, graph.end)
     const fadeOut = Math.max(start + FADE, stop - FADE)
     graph.add(
-      `[${graph.still(cue.file)}:v]scale=${size.width}:${band || -2},format=rgba,` +
+      `${graph.still(cue.file, `scale=${size.width}:${band || -2},format=rgba`)},` +
         `fade=t=in:st=${start.toFixed(3)}:d=${FADE}:alpha=1,fade=t=out:st=${fadeOut.toFixed(3)}:d=${FADE}:alpha=1[c${i}]`,
       `${current}[c${i}]overlay=0:H-h:enable='between(t,${start.toFixed(3)},${stop.toFixed(3)})'[o${i}]`
     )

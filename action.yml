@@ -146,8 +146,33 @@ runs:
         node "$EVERTAKE_BIN" "${args[@]}" $SCENES || echo "::warning::some scenes failed on the head branch"
         test -f "$EVERTAKE_ROOT/head.json"
 
-    - name: Record (base)
+    # The base is the same for every push to a pull request, so its videos are kept: for a day, as a page may show dates.
+    - name: Videos of the base
       if: inputs.compare == 'true' && env.EVERTAKE_BASE_SHA != ''
+      id: base-key
+      shell: bash
+      env:
+        INPUTS: >-
+          ${{ inputs.working-directory }} ${{ inputs.config }} ${{ inputs.scenes }} ${{ inputs.preview }}
+          ${{ inputs.frame }} ${{ inputs.install }} ${{ inputs.build }}
+      run: |
+        set -euo pipefail
+        dist="$(dirname "$EVERTAKE_BIN")/../dist"
+        made=$( { find -L "$dist" -name '*.js' | LC_ALL=C sort | xargs cat; echo "$INPUTS"; } | git hash-object --stdin)
+        echo "key=evertake-base-${RUNNER_OS}-${EVERTAKE_BASE_SHA}-$made-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+    - name: Get the videos of the base
+      if: steps.base-key.outputs.key != ''
+      id: base-videos
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ${{ runner.temp }}/evertake/base
+          ${{ runner.temp }}/evertake/base.json
+        key: ${{ steps.base-key.outputs.key }}
+
+    - name: Record (base)
+      if: inputs.compare == 'true' && env.EVERTAKE_BASE_SHA != '' && steps.base-videos.outputs.cache-hit != 'true'
       shell: bash
       env:
         WD: ${{ inputs.working-directory }}
@@ -183,7 +208,19 @@ runs:
         if [[ ! -f "$EVERTAKE_ROOT/base.json" ]]; then
           echo "the base branch could not be recorded (its server or config failed)" > "$note"
           echo "::warning::$(cat "$note")"
+        elif node -e 'process.exit(require(process.argv[1]).scenes.some(scene => scene.status === "failed") ? 1 : 0)' "$EVERTAKE_ROOT/base.json"; then
+          echo "EVERTAKE_KEEP_BASE=true" >> "$GITHUB_ENV" # a scene that failed gets another try next time
         fi
+
+    - name: Keep the videos of the base
+      if: env.EVERTAKE_KEEP_BASE == 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: |
+          ${{ runner.temp }}/evertake/base
+          ${{ runner.temp }}/evertake/base.json
+        key: ${{ steps.base-key.outputs.key }}
 
     - name: Compare and write the comment
       id: pr

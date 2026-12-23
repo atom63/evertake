@@ -12,7 +12,7 @@ import {
 } from './captions.ts'
 import { Director, type DirectorOptions } from './director.ts'
 import { type Box, even, MONO, onPage, SANS, scaled, type Size } from './draw.ts'
-import { Graph, writeCover } from './ffmpeg.ts'
+import { Graph, repeat, writeCover } from './ffmpeg.ts'
 import { addLookCaptions, formatOf, renderLook, type ResolvedLook, STAGES } from './look.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { dressPair, headlineHtml, noteHtml, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
@@ -150,7 +150,7 @@ function eased(from: number, steps: { at: number; to: number }[], motion: Camera
   let expr = from.toFixed(3)
   for (const step of steps) {
     if (step.to === value) continue
-    const x = `clip((T-${step.at.toFixed(3)})/${motion.seconds},0,1)`
+    const x = `clip((t-${step.at.toFixed(3)})/${motion.seconds},0,1)`
     expr += `+(${(step.to - value).toFixed(3)})*${motion.ease.expr(x)}`
     value = step.to
   }
@@ -484,9 +484,17 @@ async function composite(
   const flat = `color=c=0x${bg?.slice(1)}:r=${fps}:d=${len}`
   const isLit = !bg && sequential // the spotlight fades a side toward the look's own ground
   graph.add(
-    `[${graph.still(stage)}:v]scale=${size.width}:${size.height},trim=duration=${len},format=gbrp${isLit ? ',split=3[s0][back0][back1]' : '[s0]'}`,
-    `[${graph.still(mask)}:v]split[mask0][mask1]`
+    `${graph.still(stage, `scale=${size.width}:${size.height},format=yuv444p`)}${isLit ? ',split=3[s0][back0][back1]' : '[s0]'}`,
+    `[${graph.input('-framerate', String(fps), '-i', mask)}:v]split[mask0][mask1]`
   )
+  /** `[a]` fading into `[b]` by `amount`, an expression of `t`, out to `output`. Both are `size`. */
+  const mix = (a: string, b: string, amount: string, { width, height }: Size, output: string) =>
+    graph.add(
+      `color=white:s=${width}x${height}:r=${fps}:d=${len},format=gray,` +
+        `eq=contrast=0:brightness='(${amount})-0.5':eval=frame[level_${output}]`,
+      `[${b}][level_${output}]alphamerge[over_${output}]`,
+      `[${a}][over_${output}]overlay=format=yuv444[${output}]`
+    )
   // Sequential: a spotlight. The side that is not playing sits faded toward the stage, and the fade moves
   // across as the turn passes; at the end both come back up to compare.
   const dims = [
@@ -499,28 +507,25 @@ async function composite(
     graph.add(
       `[${graph.input('-i', clip.file)}:v]fps=${fps},scale=${width}:${height}:flags=lanczos,` +
         `tpad=start_duration=${starts[i].toFixed(3)}:start_mode=clone:stop_duration=${len}:stop_mode=clone,` +
-        `trim=duration=${len},setpts=PTS-STARTPTS,format=gbrp[r${i}]`
+        `trim=duration=${len},setpts=PTS-STARTPTS,format=yuva444p[r${i}]`
     )
-    if (sequential)
-      graph.add(
-        bg ? `${flat}:s=${width}x${height},format=gbrp[c${i}]` : `[back${i}]${crop}[c${i}]`,
-        `[r${i}][c${i}]blend=all_expr='A+(B-A)*(${dims[i]})',format=rgba[p${i}]`
-      )
-    else graph.add(`[r${i}]format=rgba[p${i}]`)
+    if (sequential) {
+      graph.add(bg ? `${flat}:s=${width}x${height},format=yuv444p[c${i}]` : `[back${i}]${crop}[c${i}]`)
+      mix(`c${i}`, `r${i}`, `1-(${dims[i]})`, boxes[i], `p${i}`)
+    }
     // On a plain stage the panels rise into place as the frame fades in; before leads after by a beat.
     const rise = `${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
     graph.add(
-      `[mask${i}]${crop},format=gray,trim=duration=${len}[m${i}]`,
-      `[p${i}][m${i}]alphamerge[q${i}]`,
-      `[s${i}][q${i}]overlay=x=${x}:y='${bg ? `${y}+${rise}` : y}':eval=frame:format=gbrp[s${i + 1}]`
+      `[mask${i}]${crop},format=gray,${repeat(total, fps)}[m${i}]`,
+      `[${sequential ? 'p' : 'r'}${i}]format=yuva444p[a${i}]`,
+      `[a${i}][m${i}]alphamerge[q${i}]`,
+      `[s${i}][q${i}]overlay=x=${x}:y='${bg ? `${y}+${rise}` : y}':eval=frame:format=yuv444[s${i + 1}]`
     )
   })
   if (bg) {
     const veil = eased(1, [{ at: 0, to: 0 }, { at: fadeOut, to: 1 }], motion)
-    graph.add(
-      `${flat}:s=${size.width}x${size.height},format=gbrp[bg]`,
-      `[s2][bg]blend=all_expr='A+(B-A)*(${veil})':enable='lt(t,${S})+gte(t,${fadeOut.toFixed(3)})'[staged]`
-    )
+    graph.add(`${flat}:s=${size.width}x${size.height},format=yuva444p[bg]`)
+    mix('s2', 'bg', veil, size, 'staged')
   }
   graph.add(`${addCards(graph, bg ? '[staged]' : '[s2]')}format=yuv420p[v]`)
 

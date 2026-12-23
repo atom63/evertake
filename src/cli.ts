@@ -39,7 +39,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createJiti } from 'jiti'
@@ -266,7 +266,11 @@ async function record() {
   // Drafts and previews go to their own folders so they never overwrite a finished video.
   const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
   const outDir = quick && !flags.out ? join(baseOut, draft ? 'draft' : 'preview') : baseOut
-  const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
+  // A folder for each output folder and style, so runs of the same scenes can go side by side.
+  const workRoot = resolve(
+    config.workDir ?? 'node_modules/.cache/evertake',
+    `${relative('.', outDir).replace(/[^\w-]+/g, '_')}-${styleName}`
+  )
   mkdirSync(outDir, { recursive: true })
 
   // The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
@@ -302,7 +306,7 @@ async function record() {
   const deviceScaleFactor = quick ? 1 : 2
   const encode = quick
     ? { width: previewWidth, preset: 'veryfast', crf: 26 }
-    : { width: style.width, preset: 'slow', crf: 18 }
+    : { width: style.width, preset: 'fast', crf: 17 }
   const captions = {
     place: config.captions?.place ?? style.captions ?? 'band',
     theme: config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark'),
@@ -429,7 +433,7 @@ async function record() {
   const failedShot = (scene: Scene) => join(outDir, `${scene.id}.failed.png`)
 
   // The browser first: on a new machine it is downloaded before the app's server starts.
-  const browser = await launchChromium()
+  const browser = await launchChromium(clock === 'slowmo')
   const server: RunningServer = typeof config.server === 'string' ? { url: config.server } : await config.server()
   const failed: string[] = []
   const recorded: string[] = []

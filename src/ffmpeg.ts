@@ -1,10 +1,15 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 /** Runs ffmpeg quietly, over any file that is there. */
 export const ffmpeg = (...args: string[]) =>
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' })
+
+/** The same with a filtergraph from `file`, without waiting for it here, so several can run side by side. */
+export const ffmpegFilter = (file: string, inputs: string[], output: string[]) =>
+  promisify(execFile)('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, installedFilterFileOption(), file, ...output])
 
 export function hasFfmpeg() {
   try {
@@ -58,6 +63,18 @@ export function writePictureList(list: string, pictures: { file: string; seconds
   writeFileSync(list, [...lines, entry(pictures[pictures.length - 1].file)].join('\n'))
 }
 
+/** Repeats a chain's one frame for `seconds`. */
+export const repeat = (seconds: number, fps: number) =>
+  `loop=loop=${Math.ceil(seconds * fps)}:size=1,setpts=N/(${fps}*TB)`
+
+/**
+ * A filter chain that holds input `input`'s one picture for `seconds`. `prepare` (a scale, a crop, a pixel format) runs
+ * once, on the picture, not on every frame; so does its decoding, which `-loop 1` repeats for each frame: for two
+ * 1920 px PNGs that took longer than encoding the video.
+ */
+export const held = (input: number, seconds: number, fps: number, prepare: string) =>
+  `[${input}:v]${prepare},${repeat(seconds, fps)}`
+
 /** A filtergraph being put together, with its inputs. `end` is the video's length in seconds. */
 export class Graph {
   readonly inputs: string[] = []
@@ -78,9 +95,10 @@ export class Graph {
     return this.count++
   }
 
-  /** A picture held for `seconds`. */
-  still(file: string, seconds = this.end) {
-    return this.input('-framerate', String(this.fps), '-loop', '1', '-t', seconds.toFixed(3), '-i', file)
+  /** The start of a chain: a picture that stays up (`held`). */
+  still(file: string, prepare: string, seconds = this.end) {
+    const input = this.input('-framerate', String(this.fps), '-i', file)
+    return held(input, seconds, this.fps, prepare)
   }
 
   /** A list from `writePictureList`. */

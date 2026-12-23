@@ -232,13 +232,15 @@ export function installChromium(dir: string, cli = playwrightCli(dir)): boolean 
  * same page at the same moment is the same bytes on every run. On the M4 with only GPU rasterization and GPU 2D
  * canvas off, a push-in's frames still came out differently from run to run whenever the machine was busy (edge
  * anti-aliasing from GPU compositing); software rendering costs about 20% more per screenshot there. `CHROMIUM_PATH`
- * picks the binary.
+ * picks the binary. `realTime` keeps the page's own frame rate, for `clock: 'slowmo'`.
  */
-export function launchOptions(env: Record<string, string | undefined> = process.env) {
+export function launchOptions(env: Record<string, string | undefined> = process.env, realTime = false) {
   return {
     channel: 'chromium',
     executablePath: env.CHROMIUM_PATH || undefined,
-    args: ['--disable-gpu'],
+    // Partial raster patches an old tile, so a frame's edges depended on the frames before it.
+    // A screenshot waits for the browser's next two frames: 33 ms of nothing at 60 Hz.
+    args: ['--disable-gpu', '--disable-partial-raster', ...(realTime ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync'])],
   }
 }
 
@@ -246,11 +248,11 @@ export function launchOptions(env: Record<string, string | undefined> = process.
  * Launch Chromium. When Playwright's browser has not been downloaded yet, download it once and try again,
  * so the first `evertake` on a new machine just works.
  */
-export async function launchChromium(): Promise<Browser> {
+export async function launchChromium(realTime = false): Promise<Browser> {
   const { chromium } = await import('playwright')
   const own = chromium.executablePath()
   const found = process.env.CHROMIUM_PATH || existsSync(own) ? undefined : installedChromium()
-  const launch = () => chromium.launch(launchOptions(found ? { ...process.env, CHROMIUM_PATH: found } : process.env))
+  const launch = () => chromium.launch(launchOptions(found ? { ...process.env, CHROMIUM_PATH: found } : process.env, realTime))
   try {
     return await launch()
   } catch (error) {

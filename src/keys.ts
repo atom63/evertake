@@ -226,7 +226,7 @@ export function addKeyCaps(
     ] as const) {
       const id = `${i}_${state}`
       graph.add(
-        `[${graph.still(options.files[i][state], seconds)}:v]scale=${size.width}:${height},format=rgba,` +
+        `${graph.still(options.files[i][state], `scale=${size.width}:${height},format=rgba`, seconds)},` +
           `fade=t=in:st=0:d=${FADE}:alpha=1,` +
           `fade=t=out:st=${Math.max(FADE, seconds - FADE).toFixed(3)}:d=${FADE}:alpha=1,setpts=PTS+${from}/TB[k${id}]`,
         `${current}[k${id}]overlay=0:${y}:eof_action=pass:format=auto:` +

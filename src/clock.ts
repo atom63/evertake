@@ -13,12 +13,14 @@
  */
 
 export interface ClockControl {
-  /** Stops real time: from now on only `advance()` moves the clock. */
-  pause: () => void
+  /** Stops real time, at `at` (default: where it is): from now on only `advance()` moves the clock. */
+  pause: (at?: number) => void
   /** Back to real time, from the clock's current reading. Pending timers keep their due times. */
   resume: () => void
-  /** Moves a paused clock on by `ms`, firing what falls due; returns the visual viewport's page offset. */
-  advance: (ms: number) => { x: number; y: number }
+  /**
+   * Moves a paused clock on by `ms`, firing what falls due; returns the visual viewport's page offset, and
+   * whether the page may look different: something fell due, an animation ran, or it changed since the last call. */
+  advance: (ms: number) => { x: number; y: number; busy: boolean }
   /** The clock's reading, in `performance.now()` milliseconds. */
   now: () => number
 }
@@ -33,7 +35,15 @@ export interface ClockWindow {
   clearInterval: (id?: unknown) => void
   requestAnimationFrame: (fn: (time: number) => void) => unknown
   cancelAnimationFrame: (id: unknown) => void
-  document?: { getAnimations?: () => { playState: string; currentTime: unknown; playbackRate: number }[] }
+  document?: {
+    getAnimations?: () => { playState: string; currentTime: unknown; playbackRate: number }[]
+    querySelector?: (selector: string) => unknown
+    addEventListener?: (type: string, listener: () => void, capture: boolean) => void
+  }
+  MutationObserver?: new (listener: () => void) => {
+    observe: (node: unknown, options: Record<string, boolean>) => void
+    takeRecords: () => unknown[]
+  }
   visualViewport?: { pageLeft: number; pageTop: number } | null
   __demoClock?: ClockControl
 }
@@ -66,7 +76,19 @@ export function installClock(win: ClockWindow) {
   const frames = new Map<number, { fn: (time: number) => void }>()
   let frameRequested = false
 
+  // What changes the page from outside its clock: input, and whatever the network brings.
+  let stirred = true
+  const stir = () => void (stirred = true)
+  const changes = win.MutationObserver && new win.MutationObserver(stir)
+  changes?.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true })
+  for (const type of [
+    'pointerdown', 'pointerup', 'keydown', 'keyup', 'input', 'change', 'focusin', 'focusout', 'selectionchange',
+    'scroll', 'toggle', 'load',
+  ])
+    win.document?.addEventListener?.(type, stir, true)
+
   const fire = (timer: Timer & { seq: number }) => {
+    stirred = true
     if (timer.every !== undefined) {
       timer.due += Math.max(timer.every, 1)
       timer.seq = order += 1
@@ -113,6 +135,7 @@ export function installClock(win: ClockWindow) {
     timers.delete(timer.id)
   }
   const runFrames = () => {
+    if (frames.size) stirred = true
     const batch = [...frames.values()]
     frames.clear()
     const time = now()
@@ -162,9 +185,9 @@ export function installClock(win: ClockWindow) {
 
   win.__demoClock = {
     now,
-    pause() {
+    pause(at = now()) {
       if (paused) return
-      virtual = now()
+      virtual = at
       paused = true
       for (const timer of timers.values())
         if (timer.real !== undefined) {
@@ -198,10 +221,16 @@ export function installClock(win: ClockWindow) {
       virtual = target
       // CSS transitions, CSS animations and Web Animations: the timeline is frozen, so move each one on itself.
       for (const animation of win.document?.getAnimations?.() ?? [])
-        if (animation.playState === 'running' && typeof animation.currentTime === 'number')
-          animation.currentTime = animation.currentTime + step * animation.playbackRate
+        if (animation.playState === 'running') {
+          stirred = true
+          if (typeof animation.currentTime === 'number')
+            animation.currentTime = animation.currentTime + step * animation.playbackRate
+        }
       runFrames()
-      return { x: win.visualViewport?.pageLeft ?? 0, y: win.visualViewport?.pageTop ?? 0 }
+      // These draw without a word to the page around them.
+      const busy = stirred || Boolean(changes?.takeRecords().length || win.document?.querySelector?.('iframe, video, canvas'))
+      stirred = false
+      return { busy, x: win.visualViewport?.pageLeft ?? 0, y: win.visualViewport?.pageTop ?? 0 }
     },
   }
 }

@@ -1,7 +1,8 @@
 // End-to-end check: records the example for real (Chromium + ffmpeg) and checks every video it writes.
 // Run after `pnpm build`. CI runs it on every push; locally it needs Playwright's Chromium (or CHROMIUM_PATH).
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn as start, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bandHeight, frameLayout } from '../dist/index.js'
@@ -12,21 +13,34 @@ const example = join(root, 'examples/basic')
 const bin = join(root, 'bin/evertake.mjs')
 const out = join(example, 'demos/preview')
 
-const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: example, stdio: 'inherit' })
-await checkCursorInShot()
-const manifest = join(example, 'demos/manifest.json')
-run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
-// Each scene fails if the page did not get its drag, file or keys, and the cursor may never leave the shot.
-{
-  const result = spawnSync(process.execPath, [bin, '--preview', '--click-sound', 'board', 'palette'], { cwd: example, encoding: 'utf8' })
-  process.stdout.write(result.stdout + result.stderr)
-  if (result.status !== 0) process.exit(1)
-  if (result.stderr.includes('out of the shot')) throw new Error('board or palette: the cursor left the shot')
+/** Runs evertake and resolves to what it printed, which is shown in one piece: runs go side by side. */
+const run = (args, cwd = example) =>
+  new Promise((done, fail) => {
+    const started = Date.now()
+    const child = start(process.execPath, [bin, ...args], { cwd })
+    const said = { stdout: '', stderr: '' }
+    for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', text => (said[stream] += text))
+    child.on('error', fail).on('close', code => {
+      const what = `evertake ${args.join(' ')}`
+      console.log(`${what} (${((Date.now() - started) / 1000).toFixed(0)} s)\n${said.stdout}${said.stderr}`)
+      if (code === 0) done(said)
+      else fail(new Error(`${what} exited ${code}`))
+    })
+  })
+/** Each scene fails if the page did not get its drag, file or keys, and the cursor may never leave the shot. */
+const inShot = ({ stderr }) => {
+  if (stderr.includes('out of the shot')) throw new Error('the cursor left the shot')
 }
+const manifest = join(example, 'demos/manifest.json')
+const draft = join(example, 'demos/draft/rings.mp4')
+const posterOut = join(example, 'demos/poster')
+const browserOut = join(example, 'demos/browser')
+
 // A draft films one frame in six of the same run: as long as the preview, with a storyboard and its beats. A caption the
 // script ends too soon stays up until it can be read.
-{
+const drafts = async () => {
   const config = join(example, 'demos/hurried.config.mjs')
+  mkdirSync(dirname(config), { recursive: true })
   writeFileSync(
     config,
     `import base from '../demo.config.ts'
@@ -40,33 +54,37 @@ const run = async d => {
 export default { ...base, scenes: [rings, { ...rings, id: 'hurried', run, styles: {} }] }
 `
   )
-  const result = spawnSync(process.execPath, [bin, '--draft', '--config', config, 'rings', 'hurried'], { cwd: example, encoding: 'utf8' })
-  process.stdout.write(result.stdout + result.stderr)
-  if (result.status !== 0) process.exit(1)
-  const draft = join(example, 'demos/draft/rings.mp4')
-  if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
-  run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
+  const { stdout, stderr } = await run(['--draft', '--config', config, 'rings', 'hurried'])
+  await run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
   if (!existsSync(draft.replace('.mp4', '.sheet.jpg'))) throw new Error('the draft has no storyboard')
-  if (!/ s  click /.test(result.stdout)) throw new Error('the draft names no beats')
-  if (!/"Read me before I go" stays up \d\.\d s longer/.test(result.stdout) || /to read/.test(result.stderr)) throw new Error('a hurried caption was not held')
+  if (!/ s  click /.test(stdout)) throw new Error('the draft names no beats')
+  if (!/"Read me before I go" stays up \d\.\d s longer/.test(stdout) || /to read/.test(stderr)) throw new Error('a hurried caption was not held')
 }
-// At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
-run(['--out', join(example, 'demos/final'), 'pages'])
-// The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
-{
-  const cwd = join(root, 'examples/shortlist')
-  const result = spawnSync(process.execPath, [bin, '--preview'], { cwd, encoding: 'utf8' })
-  process.stdout.write(result.stdout + result.stderr)
-  if (result.status !== 0) process.exit(1)
-  if (result.stderr.includes('out of the shot')) throw new Error('shortlist: the cursor left the shot')
-}
-run(['--preview', '--style', 'spec', 'rings'])
-run(['--preview', '--style', 'vertical', '--gif', 'rings'])
-run(['--preview', '--style', 'square', '--look', 'steps', 'rings', 'divider'])
-const posterOut = join(example, 'demos/poster')
-run(['--preview', '--look', 'poster', '--accent', '#2453d6', '--cursor', 'touch', '--click', 'ink', '--out', posterOut, 'rings'])
-const browserOut = join(example, 'demos/browser')
-run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings'])
+
+// The recordings, longest first and as many at a time as the machine has pairs of cores: each keeps about two busy.
+const jobs = [
+  () => run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest]),
+  // The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
+  () => run(['--preview'], join(root, 'examples/shortlist')).then(inShot),
+  () => run(['--preview', '--style', 'square', '--look', 'steps', 'rings', 'divider']),
+  () => run(['--preview', '--style', 'vertical', '--gif', 'rings']),
+  () => run(['--preview', '--click-sound', 'board', 'palette']).then(inShot),
+  // At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
+  () => run(['--out', join(example, 'demos/final'), 'pages']),
+  () => checkCursorInShot(['frames']),
+  drafts,
+  () => run(['--preview', '--style', 'spec', 'rings']),
+  () => run(['--preview', '--look', 'poster', '--accent', '#2453d6', '--cursor', 'touch', '--click', 'ink', '--out', posterOut, 'rings']),
+  () => run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings']),
+]
+await checkCursorInShot(['slowmo']) // by itself: it runs in real time
+const lanes = Math.max(1, Math.floor(availableParallelism() / 2))
+await Promise.all(
+  Array.from({ length: lanes }, async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) await job()
+  })
+)
+if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
 
 // Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
 // and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
@@ -82,7 +100,7 @@ Object.assign(head.scenes.find(scene => scene.id === 'divider'), {
 const headManifest = join(example, 'demos/manifest.head.json')
 writeFileSync(headManifest, JSON.stringify(head))
 const prOut = join(example, 'demos/pr')
-run(['pr', '--head', headManifest, '--base', manifest, '--out', prOut, '--media-url', 'https://example.test/pr'])
+await run(['pr', '--head', headManifest, '--base', manifest, '--out', prOut, '--media-url', 'https://example.test/pr'])
 
 /** The first video stream's width, height, frame rate and the file's length. */
 function probe(file) {

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import type { BrowserContext, Page } from 'playwright'
 import type { CaptionCue } from './captions.ts'
@@ -334,9 +334,9 @@ export async function renderLook(
   const base = `html, body { margin: 0; overflow: hidden; }
     main { position: relative; width: ${stage.width}px; height: ${stage.height}px; overflow: hidden; zoom: ${scale}; }`
   return onPage(context, size, async page => {
-    const shoot = async (name: string, clip?: Box) => {
+    const shoot = async (name: string) => {
       const path = join(dir, name)
-      await page.screenshot({ path, scale: 'css', clip })
+      await page.screenshot({ path, scale: 'css' })
       return path
     }
     await page.setContent(`<!doctype html><meta charset="utf-8"><style>
@@ -371,22 +371,38 @@ export async function renderLook(
     if (misfit)
       throw new Error(`caption "${misfit}" doesn't fit the ${resolved.name} look (${format}), so cut the words`)
 
-    const showCaptions = (visibility: string) =>
-      page.evaluate(value => {
-        document.querySelector<HTMLElement>('.captions')!.style.visibility = value
-      }, visibility)
-    await showCaptions('hidden')
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.captions')!.style.visibility = 'hidden'
+    })
     await painted(page)
     const stageFile = await shoot('look-stage.png')
-    await showCaptions('')
 
     let captionList: string | undefined
-    if (cues.length) {
+    if (layout.captions && cues.length) {
       const pictures: { file: string; seconds: number }[] = []
       const count = Math.max(1, Math.round(end * fps))
       let key = ''
       let since = 0
       let scroll = 0
+      const { x, y, width, height } = layout.captions
+      const clip = { x, y, width, height, scale: 1 }
+      // The captions go over a picture of the ground there: drawing the whole ground again takes ten times as long.
+      const ground = await page.screenshot({ scale: 'css', clip })
+      await page.evaluate(
+        async ([png, at]) => {
+          const main = document.querySelector('main')!
+          const captions = main.querySelector<HTMLElement>('.captions')!
+          const image = new Image()
+          image.src = `data:image/png;base64,${png}`
+          image.style.cssText = `position:absolute;${at}`
+          await image.decode()
+          main.replaceChildren(image, captions)
+          main.style.background = 'none'
+          captions.style.removeProperty('visibility')
+        },
+        [ground.toString('base64'), place(onStage(layout.captions))] as const
+      )
+      const cdp = await context.newCDPSession(page)
       for (let i = 0; i < count; i += 1) {
         const state = captionState(cues, i / fps, { end, settle, list: look.list })
         if (offsets.length && state.index >= 0) {
@@ -399,7 +415,9 @@ export async function renderLook(
           key = next
           since = i
           await page.evaluate(showCaption, { state, scroll })
-          const file = await shoot(`look-caption-${String(i).padStart(5, '0')}.png`, layout.captions)
+          const file = join(dir, `look-caption-${String(i).padStart(5, '0')}.png`)
+          const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip })
+          writeFileSync(file, data, 'base64')
           pictures.push({ file, seconds: 0 })
         }
         pictures[pictures.length - 1].seconds = (i + 1 - since) / fps

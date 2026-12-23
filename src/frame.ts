@@ -212,12 +212,14 @@ export async function renderFrame(context: BrowserContext, frame: Frame, layout:
  */
 export function addFrame(graph: Graph, source: string, content: Box, files: { stage: string; mask: string }) {
   const { x, y, width, height } = content
+  // An overlay with half-size colour planes only lands on even pixels.
+  const yuv = x % 2 || y % 2 ? '444' : '420'
   graph.add(
-    `[${graph.still(files.mask)}:v]crop=${width}:${height}:${x}:${y},format=gray[fmask]`,
-    `${source}format=rgba[fsrc]`,
+    `${graph.still(files.mask, `crop=${width}:${height}:${x}:${y},format=gray`)}[fmask]`,
+    `${source}format=yuva${yuv}p[fsrc]`,
     `[fsrc][fmask]alphamerge[fcut]`,
-    `[${graph.still(files.stage)}:v]format=rgba[fstage]`,
-    `[fstage][fcut]overlay=${x}:${y}:shortest=1:format=auto,format=yuv420p[framed]`
+    `${graph.still(files.stage, `format=yuv${yuv}p`)}[fstage]`,
+    `[fstage][fcut]overlay=${x}:${y}:shortest=1:format=yuv${yuv},format=yuv420p[framed]`
   )
   return '[framed]'
 }
