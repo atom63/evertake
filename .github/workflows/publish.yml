@@ -1,0 +1,71 @@
+# Publishes evertake to npm when a new version reaches main. Merging the pull request that raises `version` in
+# package.json is the release; a version npm already has is skipped, so a re-run is safe.
+#
+# There is no npm token: npm trusts this file in this repository (https://docs.npmjs.com/trusted-publishers) and
+# swaps the job's OIDC token for a short-lived one. The package's settings on npmjs.com name this file, so renaming
+# it breaks publishing. npm accepts only GitHub-hosted runners, so unlike ci.yml this never runs on the Mac mini.
+# npm adds provenance by itself once the repo is public.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/publish.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  # Builds the tarball. It installs dependencies, so it gets no OIDC token.
+  pack:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Decide what to publish
+        id: release
+        run: node scripts/release-tag.mjs >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.tag
+        run: pnpm install --frozen-lockfile
+      - if: steps.release.outputs.tag
+        run: pnpm typecheck && pnpm build && pnpm test
+      - if: steps.release.outputs.tag
+        run: pnpm pack --pack-destination package
+      - if: steps.release.outputs.tag
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: package/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: pack
+    if: needs.pack.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # its npm is new enough for trusted publishing (11.5.1)
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: package
+      - run: npm publish ./package/*.tgz --ignore-scripts --access public --tag "$TAG"
+        env:
+          TAG: ${{ needs.pack.outputs.tag }}

@@ -34,6 +34,12 @@ GitHub-hosted runners don't start for this account. Before the repo goes public,
 `.github/workflows/ci.yml` and `.github/workflows/action.yml` back to `ubuntu-latest`: on a public repo a fork's pull
 request could run code on that machine.
 
+## Releases
+
+Merging a pull request that raises `version` in `package.json` publishes it: `.github/workflows/publish.yml` uses npm
+Trusted Publishing, with no token and no login. To prepare one, run `pnpm changeset version` and commit the result.
+Keep `publish.yml` on `ubuntu-latest` and keep its file name: npm trusts that exact file, on GitHub-hosted runners only.
+
 ## Rules
 
 - One camera move, one curve: no call site gets its own duration or easing.
