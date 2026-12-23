@@ -39,7 +39,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createJiti } from 'jiti'
@@ -308,7 +308,11 @@ if (flags.draft && config.clock === 'slowmo') throw new Error("--draft needs the
 // Drafts and previews go to their own folders so they never overwrite a finished video.
 const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
 const outDir = flags.out || !(flags.draft || flags.preview) ? baseOut : join(baseOut, flags.draft ? 'draft' : 'preview')
-const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
+// A folder for each output folder and style, so runs of the same scenes can go side by side.
+const workRoot = resolve(
+  config.workDir ?? 'node_modules/.cache/evertake',
+  `${relative('.', outDir).replace(/[^\w-]+/g, '_')}-${styleName}`
+)
 mkdirSync(outDir, { recursive: true })
 // The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
 // than any look turns the look off.
@@ -345,7 +349,7 @@ const quality = flags.preview || flags.draft
         crf: 26,
       },
     }
-  : { deviceScaleFactor: 2, encode: { width: style.width, preset: 'slow', crf: 18 } }
+  : { deviceScaleFactor: 2, encode: { width: style.width, preset: 'fast', crf: 17 } }
 const captionPlace = config.captions?.place ?? style.captions ?? 'band'
 const captionTheme =
   config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark')
@@ -398,7 +402,7 @@ async function report(browser: Browser, director: Director, file: string, end: n
 }
 
 // The browser first: on a new machine it is downloaded before the app's server starts.
-const browser = await launchChromium()
+const browser = await launchChromium(config.clock === 'slowmo')
 const server: RunningServer =
   typeof config.server === 'string' ? { url: config.server } : await config.server()
 const failed: string[] = []

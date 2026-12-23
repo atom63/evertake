@@ -513,7 +513,8 @@ ui: {
   each frame the director moves the clock on 1 / fps (timers fire in order, every running CSS transition and Web
   Animation moves on by the same amount, animation-frame callbacks run) and takes one screenshot, so every frame
   of the video is its own moment however long the screenshot takes, and a script films the same frames each run.
-  The cursor is placed at sub-pixel positions. Recording takes about one screenshot per frame of video. While a
+  The cursor is placed at sub-pixel positions. A page at rest (nothing falls due, runs or changes) is not filmed again,
+  so a pause costs almost nothing. The scene starts with the page's transitions finished. While a
   scene waits on the page in `run`, time stands still: a wait on something a timer or animation brings (a menu
   that fades in) must film while it waits, with `await d.until(() => locator.isVisible(), 'menu never opened')`.
   Director calls do this for you. `page.waitForTimeout()` films nothing and moves no time: use `hold()`.
@@ -522,11 +523,11 @@ ui: {
 - **Slow motion (`clock: 'slowmo'`):** the engine before frame stepping. The page plays `slowmo` times slower than
   real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
   can't drive (one that animates on a worker, a video element, or waits on real time in the page).
-- **Frames:** CDP screenshots, back to back, each rendered at the scale its shot needs: the output width over the
-  viewport, times the camera's zoom (3x at most), so a push-in is re-rendered, not upscaled. A frame slower than
-  about 90 ms lowers the next one's scale, so motion keeps its frame rate; a frame identical to the last is
-  dropped, so a page that does not change leaves a gap as before. The encode brings every frame to the sharpest
-  size captured before the camera cuts it. The CDP screencast and Playwright `recordVideo` are avoided: both
+- **Frames:** CDP screenshots, each rendered at the scale its shot needs: the output width over the viewport, times the
+  camera's zoom, so a push-in is re-rendered, not upscaled. A screenshot takes as long as it has pixels, so while the
+  camera rests only the shot is rendered, at its size in the video; while it moves the whole page is (3x at most), and
+  the encode cuts the shot out of it. A frame identical to the last is dropped. On the slowed clock every frame is the
+  whole page, and one slower than about 90 ms lowers the next one's scale, so motion keeps its frame rate. The CDP screencast and Playwright `recordVideo` are avoided: both
   give CSS-pixel frames however high the device scale factor (and `recordVideo` is a soft ~1 Mbps VP8).
 - **Time:** frames keep their real timing, except stalls outside `hold()` and `animate()`, which are squeezed
   to `maxStall`. ffmpeg's concat demuxer turns the variable timing into a constant frame rate.

@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
+import { held, stillInput } from './ffmpeg.ts'
 
 /**
  * Caption cards: one short line per beat, so a demo reads with the sound off.
@@ -199,22 +200,13 @@ export function captionFilter(options: {
     current = '[cb]'
   }
   cues.forEach((cue, i) => {
-    inputs.push(
-      '-framerate',
-      String(options.fps),
-      '-loop',
-      '1',
-      '-t',
-      options.end.toFixed(3),
-      '-i',
-      cue.file
-    )
+    inputs.push(...stillInput(cue.file, options.fps))
     const start = Math.max(0, cue.start)
     const stop = Math.min(cue.end, options.end)
     const fadeOut = Math.max(start + FADE, stop - FADE)
     const scaled = options.band ? `scale=${size.width}:${options.band}` : `scale=${size.width}:-2`
     chains.push(
-      `[${options.firstInput + i}:v]${scaled},format=rgba,fade=t=in:st=${start.toFixed(3)}:d=${FADE}:alpha=1,fade=t=out:st=${fadeOut.toFixed(3)}:d=${FADE}:alpha=1[c${i}]`,
+      `${held(options.firstInput + i, options.end, options.fps, `${scaled},format=rgba`)},fade=t=in:st=${start.toFixed(3)}:d=${FADE}:alpha=1,fade=t=out:st=${fadeOut.toFixed(3)}:d=${FADE}:alpha=1[c${i}]`,
       `${current}[c${i}]overlay=0:H-h:enable='between(t,${start.toFixed(3)},${stop.toFixed(3)})'[o${i}]`
     )
     current = `[o${i}]`

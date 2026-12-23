@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
+import { held, stillInput } from './ffmpeg.ts'
 
 /**
  * Keyboard shortcuts on screen: `d.key('Meta+K')` presses the keys in the page and shows them as keycaps at the
@@ -243,9 +244,9 @@ export function keyFilter(options: {
     states.forEach(([file, when], j) => {
       const input = options.firstInput + i * 2 + j
       const id = `${i}_${j}`
-      inputs.push('-framerate', String(options.fps), '-loop', '1', '-t', seconds.toFixed(3), '-i', file)
+      inputs.push(...stillInput(file, options.fps))
       chains.push(
-        `[${input}:v]scale=${size.width}:${height},format=rgba,fade=t=in:st=0:d=${FADE}:alpha=1,` +
+        `${held(input, seconds, options.fps, `scale=${size.width}:${height},format=rgba`)},fade=t=in:st=0:d=${FADE}:alpha=1,` +
           `fade=t=out:st=${Math.max(FADE, seconds - FADE).toFixed(3)}:d=${FADE}:alpha=1,setpts=PTS+${from}/TB[k${id}]`,
         `${current}[k${id}]overlay=0:${y}:eof_action=pass:format=auto:enable='between(t,${from},${cue.end.toFixed(3)})*(${when})'` +
           (i === options.cues.length - 1 && j === 1 ? options.output : `[ko${id}]`)

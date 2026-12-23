@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import type { CDPSession, Frame, Locator, Page } from 'playwright'
 import {
   ANNOTATION_SIZES,
@@ -14,14 +16,17 @@ import {
 } from './annotate.ts'
 import {
   ARROW,
+  type CameraLeg,
   type CameraMove,
   cameraAt,
   cameraFilter,
   cameraLegs,
   inRect,
   keepCursorIn,
+  onPixels,
   settle,
   shotRect,
+  WIDE,
 } from './camera.ts'
 import { type CarryControl, carryScript, FILE_SLIDE_MS } from './carry.ts'
 import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
@@ -221,6 +226,9 @@ export interface EncodeOptions {
   keys?: Partial<KeyStyle>
 }
 
+/** A page at rest is still filmed every this many frames. */
+const LOOK_AGAIN = 6
+
 /**
  * The page's clock, slowed while filming. `window.__demoTimeScale(k)` makes `Date.now()`, `performance.now()`,
  * timers and `requestAnimationFrame` timestamps run k times slower than real time, from that moment on (the CDP
@@ -320,6 +328,9 @@ type ScreenshotOptions = { format: 'jpeg'; quality: number; optimizeForSpeed: bo
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+/** How many frames of a camera move one ffmpeg cuts. */
+const CUT_FRAMES = 12
+
 /** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
 const REAL_WORK_MS = 1000
 
@@ -344,7 +355,8 @@ export function captureScale(input: {
 
 export class Director {
   private cdp?: CDPSession
-  private frames: { file: string; time: number; scale: number }[] = []
+  /** `moving`: filmed while the camera moved, so it is the whole page, which `encode()` cuts. */
+  private frames: { file: string; time: number; scale: number; moving?: boolean }[] = []
   private capturing?: Promise<void>
   private stopping = false
   private captureWidth: number
@@ -405,8 +417,11 @@ export class Director {
   private mobile: boolean
   /** The stepped scene clock in exact milliseconds; the frame count follows it. */
   private elapsed = 0
-  private lastHash = ''
-  private lastScale = 0
+  /** The last screenshot on the stepped clock, to drop one like it. */
+  private lastShot = ''
+  /** Filmed frames since anything on the page could have changed. */
+  private rested = 0
+  private lastClip = ''
   private timing = { advance: 0, shoot: 0, png: 0 }
   private slowmo: number
   private maxStall: number
@@ -557,54 +572,79 @@ export class Director {
       if (pressed) this.presses.push(this.now())
     }
     const t1 = performance.now()
-    if (this.frameIndex % this.every === 0) await this.shoot(offset)
+    await this.shoot(offset, this.frameIndex % this.every === 0)
     this.timing.advance += t1 - t0
     this.timing.shoot += performance.now() - t1
   }
 
-  /** One frame on the stepped clock, at the scale its shot needs (no time budget: the clock waits for it). */
-  private async shoot(offset: { x: number; y: number }) {
-    const scale = captureScale({
-      width: this.captureWidth,
-      viewport: this.viewport.width,
-      zoom: this.camera.zoom,
-      maxScale: this.maxScale,
-    })
+  /**
+   * One frame on the stepped clock. While the camera rests, only the shot is rendered, at the size it has in the video:
+   * a screenshot takes as long as it has pixels. While it moves, the whole page is, as sharp as the closer of the two
+   * shots needs, for `encode()` to cut. A frame that isn't filmed still sets the page to its scale: a layer that is made
+   * there keeps the scale it was first drawn at.
+   */
+  private async shoot(offset: { x: number; y: number; busy: boolean }, film: boolean) {
+    const { legs, now } = this.cameraNow()
+    const leg = legs.findLast(leg => leg.start < now - 1e-6)
+    const moving = leg && now < leg.start + leg.duration - 1e-6
+    const zoom = moving ? Math.max(leg.from.zoom, leg.to.zoom) : (leg?.to.zoom ?? 1)
+    const scale = Math.min(moving ? this.maxScale : Infinity, (this.captureWidth / this.viewport.width) * zoom)
+    const shot = shotRect(moving || !leg ? WIDE : leg.to, this.viewport)
+    const clip = {
+      x: offset.x + shot.left,
+      y: offset.y + shot.top,
+      width: shot.right - shot.left,
+      height: shot.bottom - shot.top,
+      scale: scale / this.pixelRatio,
+    }
     const t = performance.now()
+    // The page is kept at the clip's scale between screenshots: one that changes the scale and back draws from whatever
+    // tiles are ready, which on a busy machine differ from run to run by a few pixels at an edge.
+    const view = JSON.stringify(clip)
+    const changed = view !== this.lastClip
+    if (changed) await this.setMetrics(clip)
+    this.lastClip = view
+    if (offset.busy || changed) this.rested = 0
+    if (!film) return
+    // A page at rest looks as it did, so it is not asked again, but for a look now and then: something its clock doesn't
+    // know of (a worker, a web component that heard from the network) may have changed it.
+    this.rested += 1
+    if (this.rested > 2 && this.rested % LOOK_AGAIN) return
     const capture = async () =>
       (
         await this.screenshot({
           format: 'jpeg',
           quality: 92,
           optimizeForSpeed: true,
-          clip: {
-            x: offset.x,
-            y: offset.y,
-            width: this.viewport.width,
-            height: this.viewport.height,
-            scale: scale / this.pixelRatio,
-          },
+          clip,
         })
       ).data
     let data = await capture()
     // At a new scale Chromium may still draw some layers from tiles rastered at the old one, and how many depends on
     // how busy the machine is, so the same frame came out a few slightly different ways. Shoot again until two
     // shots agree (the page's clock is stopped, so only the raster can change).
-    if (scale !== this.lastScale)
+    if (changed)
       for (let tries = 0; tries < 8; tries += 1) {
         const again = await capture()
         if (again === data) break
         data = again
       }
-    this.lastScale = scale
     this.timing.png += performance.now() - t
-    // A frame like the last one is not written: the last one is held (its time is that of its first showing).
-    const hash = createHash('md5').update(data).digest('hex')
-    if (hash === this.lastHash) return
-    this.lastHash = hash
+    // A frame like the last one is dropped: the last one is held (its time is that of its first showing).
+    if (data === this.lastShot) return
+    this.lastShot = data
     const file = join(this.frameDir, `${String(this.frames.length).padStart(5, '0')}.jpg`)
-    this.frames.push({ file, time: this.now(), scale })
+    this.frames.push({ file, time: this.now(), scale, moving: Boolean(moving) })
     this.writes.push(writeFile(file, Buffer.from(data, 'base64')))
+  }
+
+  private setMetrics(viewport?: ScreenshotOptions['clip']) {
+    return this.cdp!.send('Emulation.setDeviceMetricsOverride', {
+      ...this.viewport,
+      deviceScaleFactor: this.pixelRatio,
+      mobile: this.mobile,
+      viewport,
+    })
   }
 
   /**
@@ -655,26 +695,31 @@ export class Director {
     // A screenshot drops the pixel ratio that another session set (Playwright's), so a canvas drew at 1x from the first
     // frame on. Set by the session that takes the screenshots, it stays.
     this.pixelRatio = await this.page.evaluate(() => window.devicePixelRatio)
-    await this.cdp.send('Emulation.setDeviceMetricsOverride', {
-      ...this.viewport,
-      deviceScaleFactor: this.pixelRatio,
-      mobile: this.mobile,
-    })
+    await this.setMetrics()
     await this.cdp.send('Animation.enable')
     if (this.stepped) {
       await this.page.evaluate(clockScript)
       // Freeze the document timeline; `advance()` moves each animation on itself.
       await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
-      const pause = () => {
-        if (window === window.top) (window as unknown as { __demoClock: ClockControl }).__demoClock.pause()
+      const pause = (at?: number) => {
+        if (window === window.top) (window as unknown as { __demoClock: ClockControl }).__demoClock.pause(at)
       }
-      // And in every page the scene goes on to, from its first moment.
-      await this.page.addInitScript(pause)
-      await this.page.evaluate(pause)
+      // And in every page the scene goes on to, from its first moment: 0, however long the page took to come.
+      await this.page.addInitScript(pause, 0)
+      // The page starts at rest, not wherever real time had got to: what the cursor's arrival changed has changed, and
+      // what goes round for ever is at the start of its round.
+      await this.page.evaluate(() => {
+        for (const animation of document.getAnimations()) {
+          if (animation instanceof CSSTransition) animation.finish()
+          else if (animation.playState === 'running' && animation.effect?.getComputedTiming().endTime === Infinity)
+            animation.currentTime = 0
+        }
+      })
+      await this.page.evaluate(pause, undefined)
       this.frameIndex = 0
       this.elapsed = 0
-      this.lastHash = ''
-      this.lastScale = 0
+      this.lastShot = ''
+      this.lastClip = ''
       await this.step(0)
       return
     }
@@ -1555,7 +1600,8 @@ export class Director {
   /** Queues a move. The camera first stays `dwell` seconds on the shot it is on; a re-aim to follow the cursor doesn't wait. */
   private cameraTo(zoom: number, cx: number, cy: number, dwell = this.movement.dwell) {
     // Keep the crop inside the frame so the edges never show.
-    const shot = settle({ zoom, cx, cy })
+    const inside = settle({ zoom, cx, cy })
+    const shot = this.stepped ? onPixels(inside, this.captureWidth, this.viewport) : inside
     // Already there (the encoder drops such a move too), so nothing waits for it.
     if (Math.abs(shot.zoom - this.camera.zoom) + Math.abs(shot.cx - this.camera.cx) + Math.abs(shot.cy - this.camera.cy) < 1e-3) {
       // Asked for by the script, and maybe not what it expected: no closer shot shows all of the target.
@@ -1581,18 +1627,14 @@ export class Director {
     this.endCard(this.captions[this.captions.length - 1])
     this.endCard(this.notes[this.notes.length - 1])
     await this.read()
+    if (this.stepped) await this.landed()
     if (!this.stepped) {
       const ages = await this.takePresses()
       this.presses.push(...ages.map(age => this.now() - age))
     }
     this.stopping = true
     await this.capturing
-    if (this.stepped) {
-      await this.cdp?.send('Animation.setPlaybackRate', { playbackRate: 1 }).catch(() => undefined)
-      await this.page
-        .evaluate(() => (window as unknown as { __demoClock: ClockControl }).__demoClock.resume())
-        .catch(() => undefined)
-    }
+    // The page's clock stays stopped: with no limit on its frame rate, an animation would run the cores the encoder needs.
     await Promise.all(this.writes)
     await this.cdp?.detach().catch(() => undefined)
     const end = this.now()
@@ -1643,6 +1685,52 @@ export class Director {
   }
 
   /**
+   * Cuts the frames filmed while the camera moved to what it shows, one picture per video frame, so every picture the
+   * encoder gets is the finished content. The filter works out each frame on one core, so several ffmpegs share the moves.
+   */
+  private async cutMoves(
+    frames: { file: string; time: number; moving?: boolean }[],
+    legs: CameraLeg[],
+    size: { width: number; height: number }
+  ) {
+    const fps = this.fps / this.every
+    const jobs = legs.flatMap((leg, i) => {
+      const first = Math.floor((leg.start + 1e-6) * fps) + 1
+      const last = Math.ceil((leg.start + leg.duration - 1e-6) * fps) - 1
+      const parts = Math.ceil((last - first + 1) / CUT_FRAMES)
+      return Array.from({ length: parts }, (_, part) => {
+        const from = first + part * CUT_FRAMES
+        return { leg, name: `move-${i}-${part}`, from, count: Math.min(CUT_FRAMES, last - from + 1) }
+      })
+    })
+    const cuts: { file: string; time: number }[] = []
+    const work = async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const { leg, name, from, count } = job
+        const path = (suffix: string) => join(this.frameDir, `${name}${suffix}`)
+        const filmed: string[] = []
+        for (let n = 0; n < count; n += 1) {
+          const time = (from + n) / fps
+          filmed.push(`file '${frames.findLast(frame => frame.time <= time + 1e-6)!.file}'\noption framerate ${fps}`)
+          cuts.push({ file: path(`-${String(n + 1).padStart(4, '0')}.jpg`), time })
+        }
+        writeFileSync(path('.txt'), filmed.join('\n'))
+        writeFileSync(
+          path('.filter'),
+          `[0:v]${cameraFilter([leg], fps, this.motion, from)},scale=${size.width}:${size.height}:flags=lanczos[v]`
+        )
+        await promisify(execFile)('ffmpeg', [
+          ...['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path('.txt')],
+          ...[installedFilterFileOption(), path('.filter'), '-map', '[v]', '-fps_mode', 'passthrough'],
+          ...['-qmin', '1', '-q:v', '1', path('-%04d.jpg')],
+        ])
+      }
+    }
+    await Promise.all(Array.from({ length: availableParallelism() }, work))
+    return [...frames.filter(frame => !frame.moving), ...cuts].sort((a, b) => a.time - b.time)
+  }
+
+  /**
    * Writes an H.264 MP4 (and a JPEG cover). Returns the video length in seconds.
    *
    * The captures are resampled to a constant 1 / fps clock, then each frame is cut through the camera with the
@@ -1689,22 +1777,8 @@ export class Director {
     const shown = (press: number) =>
       this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press)
     this.clicks = this.presses.map(press => warp(shown(press)))
-    const lines: string[] = []
-    for (let i = 0; i < frames.length; i += 1) {
-      const next = i + 1 < frames.length ? times[i + 1] : end
-      lines.push(
-        `file '${frames[i].file}'`,
-        // A still image's timestamps are on its demuxer's clock, 1/25 s unless told otherwise: that rounded
-        // every frame to 40 ms steps and the fps filter then dropped most of them. 1/6000 s holds a 60 fps grid exactly.
-        'option framerate 6000',
-        `duration ${Math.max(next - times[i], 0.001).toFixed(6)}`
-      )
-    }
-    lines.push(`file '${frames[frames.length - 1].file}'`, 'option framerate 6000')
-    const list = join(this.frameDir, 'list.txt')
-    writeFileSync(list, lines.join('\n'))
-
     const legs = cameraLegs(this.moves, warp, this.motion)
+    const cutting = this.stepped && legs.length ? this.cutMoves(frames, legs, size) : undefined
     const lost = this.trail.filter(({ time, x, y }) => {
       const shot = shotRect(cameraAt(legs, warp(time), this.motion), this.viewport)
       return x < shot.left - 1 || x > shot.right + 1 || y < shot.top - 1 || y > shot.bottom + 1
@@ -1717,12 +1791,12 @@ export class Director {
       end
     )
     this.pixelWidth = contentWidth / outWidth / this.viewport.width
-    const camera = legs.length ? `,${cameraFilter(legs, FPS, this.motion)}` : ''
+    const camera = legs.length && !cutting ? `,${cameraFilter(legs, FPS, this.motion)}` : ''
     // Frames come at the scale each shot needed; bring them to one size, the sharpest captured, before the camera
     // cuts them (filters keep running across the size changes: `-reinit_filter 0`).
     const top = Math.max(...frames.map(frame => frame.scale))
     const canvas = `${even(this.viewport.width * top)}:${even(this.viewport.height * top)}`
-    const base = `fps=${FPS},scale=${canvas}:flags=lanczos${camera},scale=${size.width}:${size.height}:flags=lanczos`
+    const base = `fps=${FPS},${this.stepped ? '' : `scale=${canvas}:flags=lanczos${camera},`}scale=${size.width}:${size.height}:flags=lanczos`
     // Captions: each card a looped still input, faded in and out on its own clock, in a band or over the bottom.
     const timed = this.captions.map(caption => ({
       start: warp(caption.start),
@@ -1746,7 +1820,6 @@ export class Director {
       })),
       end
     )
-    const format = layout || set ? 'rgba' : 'yuv420p'
     const output = layout || set ? '[content]' : '[v]'
     const overlay = captionFilter({
       source: '[base]',
@@ -1758,7 +1831,6 @@ export class Director {
       end,
       fps: FPS,
       output: keys.length ? '[carded]' : output,
-      format,
     })
     const chains = [`[0:v]${base}[base]`, ...overlay.chains]
     const inputs = overlay.inputs
@@ -1780,7 +1852,7 @@ export class Director {
         fps: FPS,
         output: '[keyed]',
       })
-      chains.push(...caps.chains, `[keyed]format=${format}${output}`)
+      chains.push(...caps.chains, `[keyed]format=yuv420p${output}`)
       inputs.push(...caps.inputs)
     }
     if (frame && layout) {
@@ -1849,6 +1921,22 @@ export class Director {
       join(this.frameDir, 'clicks.wav'),
       1 + inputs.filter(arg => arg === '-i').length
     )
+    const cut = await cutting
+    const pictures = cut ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
+    const lines: string[] = []
+    for (let i = 0; i < pictures.length; i += 1) {
+      const next = i + 1 < pictures.length ? pictures[i + 1].time : end
+      lines.push(
+        `file '${pictures[i].file}'`,
+        // A still image's timestamps are on its demuxer's clock, 1/25 s unless told otherwise: that rounded
+        // every frame to 40 ms steps and the fps filter then dropped most of them. 1/6000 s holds a 60 fps grid exactly.
+        'option framerate 6000',
+        `duration ${Math.max(next - pictures[i].time, 0.001).toFixed(6)}`
+      )
+    }
+    lines.push(`file '${pictures[pictures.length - 1].file}'`, 'option framerate 6000')
+    const list = join(this.frameDir, 'list.txt')
+    writeFileSync(list, lines.join('\n'))
     const filterFile = join(this.frameDir, 'filter.txt')
     writeFileSync(filterFile, chains.join(';\n'))
     execFileSync(
