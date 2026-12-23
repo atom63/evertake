@@ -384,6 +384,7 @@ async function record() {
     const context = await browser.newContext({
       colorScheme: 'dark',
       locale: 'en-US',
+      bypassCSP: true, // or an app's policy keeps the cursor's and the notes' styles out
       ...config.context,
       ...style.context,
       viewport,

@@ -677,7 +677,7 @@ export class Director {
         this.keep(data, (requested + done) / 2, scale)
       } catch {
         if (this.stopping) break
-        await this.wait(16)
+        await sleep(16) // not `wait()`: the time a caption still has to stay up is the script's to wait for
       }
     }
   }
@@ -886,6 +886,7 @@ export class Director {
       if (delta === 0) return
       const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
       if (inView && !(await this.scrolls(target, delta))) return
+      await this.read()
       const hoverX = clamp(box.x + box.width / 2, 8, this.viewport.width - 8)
       // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
       const shot = shotRect(this.camera, this.viewport)
@@ -1306,6 +1307,7 @@ export class Director {
   async mark(target: Locator, label: string, options: { guides?: boolean } = {}) {
     const id = `m${(this.specCount += 1)}`
     await this.visible(target)
+    await this.read()
     await this.page.evaluate(specScript(this.motion.ease.css))
     await target.evaluate((el, value) => el.setAttribute('data-demo-spec', value), id)
     await this.page.evaluate(
@@ -1316,6 +1318,7 @@ export class Director {
 
   /** Fades out every spec mark. */
   async unmark() {
+    await this.read()
     await this.page.evaluate(() => window.__demoSpec?.clear())
   }
 
@@ -1575,6 +1578,7 @@ export class Director {
     const graph = new Graph(fps, end)
     const legs = cameraLegs(this.moves, warp, this.motion)
     const cutting = this.stepped && legs.length ? this.cutMoves(frames, legs, size) : undefined
+    cutting?.catch(() => undefined) // it is awaited further down; failing before that must not end the whole run
     const lost = this.trail.filter(({ time, x, y }) => {
       const { left, top, right, bottom } = shotRect(cameraAt(legs, warp(time), this.motion), viewport)
       return !inRect({ x, y }, { left: left - 1, top: top - 1, right: right + 1, bottom: bottom + 1 })

@@ -396,6 +396,7 @@ export async function recordComparison(
     const context = await browser.newContext({
       colorScheme: 'dark',
       locale: 'en-US',
+      bypassCSP: true,
       ...options.context,
       viewport: panel,
       deviceScaleFactor: options.deviceScaleFactor,

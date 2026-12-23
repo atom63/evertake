@@ -48,7 +48,7 @@ export const aura: Look = {
     .captions { font: 600 calc(${TYPE[format]}px * var(--fit))/1.25 Geist, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
       letter-spacing: -.02em; color: oklch(from var(--accent) .24 calc(min(c, .13) * .35) h); }
     .caption { display: flex; justify-content: center; text-align: center; padding-top: ${format === 'wide' ? 2 : 14}px;
-      ${format === 'tall' ? 'flex-direction: column; justify-content: flex-start; gap: 6px;' : 'gap: .5em;'}
+      ${format === 'tall' ? 'flex-direction: column; justify-content: flex-start; gap: 6px;' : 'align-items: flex-start; gap: .5em;'}
       animation: aura-in .6s cubic-bezier(.16, 1, .3, 1) both; }
     .caption em { font-weight: 450; opacity: .74; }
     @keyframes aura-in { from { opacity: 0; transform: translateY(16px); } }`,
