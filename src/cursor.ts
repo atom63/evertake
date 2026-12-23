@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
+import { escape, lightness, type Point } from './draw.ts'
 
 /**
  * The cursor a recording shows, on four axes that combine freely: what it looks like (`style`), how large it is
@@ -46,7 +47,7 @@ interface Pointer {
   /** The drawing, its hot spot at 0, 0. `var(--c)` is the colour, `var(--edge)` its outline. */
   html: string
   /** Where the tag goes, from the hot spot. */
-  tag: { x: number; y: number }
+  tag: Point
   /** `true`: fades out when it has rested for a while. */
   hides?: boolean
 }
@@ -56,19 +57,13 @@ const svg = (size: number, left: number, top: number, body: string) =>
 
 const POINTERS: Record<CursorStyle, Pointer> = {
   arrow: {
-    html: svg(
-      26,
-      -4,
-      -3.2,
+    html: svg(26, -4, -3.2,
       '<path d="M4 3.2 L22 10.4 L13.6 13.6 L10.4 22 Z" fill="var(--c)" stroke="var(--edge)" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/>'
     ),
     tag: { x: 15, y: 20 },
   },
   system: {
-    html: svg(
-      28,
-      -4,
-      -3,
+    html: svg(28, -4, -3,
       '<path d="M4 3 V21.2 L8.3 17.2 L11.1 23.7 L14.3 22.3 L11.5 15.9 H17.3 Z" fill="var(--c)" stroke="var(--edge)" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke"/>'
     ),
     tag: { x: 14, y: 22 },
@@ -137,14 +132,20 @@ export function resolveCursor(value: CursorStyle | CursorOptions = {}) {
 export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) {
   const options = resolveCursor(value)
   const pointer = POINTERS[options.style]
+  const { avatar, name = '' } = options
+  const tag =
+    avatar || name
+      ? `<div class="demo-cursor__tag"${avatar ? ` data-avatar="${name ? 'named' : 'only'}"` : ''}>${
+          avatar ? `<img src="${escape(avatarUrl(avatar))}">` : ''
+        }${escape(name)}</div>`
+      : ''
   const setup = {
-    html: pointer.html,
+    // The body is scaled, not the cursor: its place on the page stays in page pixels.
+    html: `<div>${pointer.html}${tag}</div>`,
     hides: pointer.hides ?? false,
     click: options.click,
     size: options.size,
     color: options.color,
-    name: options.name ?? '',
-    avatar: options.avatar ? avatarUrl(options.avatar) : '',
   }
   const css = `
       #demo-cursor, .demo-press { --c: ${options.color}; --edge: #fff; --on: #fff; --halo: rgb(255 255 255 / .8); --k: ${options.size}; --ease: ${ease}; }
@@ -186,36 +187,13 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
   window.__demoCursor = true
   const o = ${JSON.stringify(setup)}
   const install = () => {
-    const style = document.createElement('style')
-    style.textContent = ${JSON.stringify(css)}
-    document.head.appendChild(style)
+    window.__demoStyle(${JSON.stringify(css)})
     // A pale colour gets a dark outline and dark letters.
-    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
-    probe.fillStyle = o.color
-    probe.fillRect(0, 0, 1, 1)
-    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
-    const pale = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7
-    const cursor = document.createElement('div')
+    const pale = (${lightness})(o.color) > 0.7
+    const cursor = window.__demoDraw('', o.html)
     cursor.id = 'demo-cursor'
-    // The body is scaled, not the cursor: its place on the page stays in page pixels.
-    const body = document.createElement('div')
-    body.innerHTML = o.html
-    cursor.appendChild(body)
-    window.__demoCursorSize = o.size
     cursor.toggleAttribute('data-pale', pale)
-    if (o.name || o.avatar) {
-      const tag = document.createElement('div')
-      tag.className = 'demo-cursor__tag'
-      if (o.avatar) {
-        const image = document.createElement('img')
-        image.src = o.avatar
-        tag.appendChild(image)
-        tag.dataset.avatar = o.name ? 'named' : 'only'
-      }
-      if (o.name) tag.append(o.name)
-      body.appendChild(tag)
-    }
-    window.__demoLayer().appendChild(cursor)
+    window.__demoCursorSize = o.size
     // A fingertip leaves the glass when it rests.
     let rest
     const stir = () => {
@@ -243,23 +221,21 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
     window.addEventListener('dragover', place, true)
     for (const type of ['drop', 'dragend']) window.addEventListener(type, () => cursor.removeAttribute('data-down'), true)
     const press = (x, y, target) => {
-      const mark = document.createElement('div')
-      mark.className = 'demo-press'
-      mark.toggleAttribute('data-pale', pale)
+      let box = { left: x + 'px', top: y + 'px' }
+      let ink = ''
       if (o.click === 'ink') {
         const control = target?.closest?.('button, a, label, summary, input, select, [role], [tabindex]') ?? target
         // Nothing to fill: a press on the page itself, or on something as good as the page.
-        const box = control?.getBoundingClientRect?.()
-        if (!box || box.width * box.height > innerWidth * innerHeight * 0.25) return
-        const radius = Math.hypot(Math.max(x - box.left, box.right - x), Math.max(y - box.top, box.bottom - y))
-        Object.assign(mark.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px',
-          height: box.height + 'px', borderRadius: getComputedStyle(control).borderRadius })
-        const ink = document.createElement('i')
-        Object.assign(ink.style, { left: x - box.left - radius + 'px', top: y - box.top - radius + 'px',
-          width: radius * 2 + 'px', height: radius * 2 + 'px' })
-        mark.appendChild(ink)
-      } else Object.assign(mark.style, { left: x + 'px', top: y + 'px' })
-      window.__demoLayer().appendChild(mark)
+        const r = control?.getBoundingClientRect?.()
+        if (!r || r.width * r.height > innerWidth * innerHeight * 0.25) return
+        const radius = Math.hypot(Math.max(x - r.left, r.right - x), Math.max(y - r.top, r.bottom - y))
+        box = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+          borderRadius: getComputedStyle(control).borderRadius }
+        ink = \`<i style="left:\${x - r.left - radius}px;top:\${y - r.top - radius}px;width:\${radius * 2}px;height:\${radius * 2}px"></i>\`
+      }
+      const mark = window.__demoDraw('demo-press', ink)
+      mark.toggleAttribute('data-pale', pale)
+      Object.assign(mark.style, box)
       setTimeout(() => mark.remove(), 750)
     }
     window.addEventListener('mousedown', (e) => {

@@ -1,5 +1,6 @@
 import type { Page } from 'playwright'
-import { type Box, type Format, type Look, type LookLayout, STAGES } from './look.ts'
+import { type Box, escape, even, lightness, place } from './draw.ts'
+import { type Format, type Look, lookBase, type LookLayout, STAGES } from './look.ts'
 
 /**
  * A comparison set in a look: two windows in the room the look gives one, a label (and code card) with each, and the
@@ -44,7 +45,6 @@ export interface PairLayout extends LookLayout {
   inset: number
 }
 
-const even = (n: number) => Math.round(n / 2) * 2
 const around = (a: Box, b: Box): Box => {
   const x = Math.min(a.x, b.x)
   const y = Math.min(a.y, b.y)
@@ -104,48 +104,32 @@ export function pairLayout(
   // On a grounded look the windows keep to the edges its headline is set to.
   const gap = look.grounded ? room.width - w * 2 : size.gap
   const left = look.grounded ? room.x : room.x + (room.width - (stacked ? w : w * 2 + gap)) / 2
-  const scale = even(options.width) / stage.width
-  const cells = [0, 1].map(i => ({
-    x: left + (stacked ? 0 : i * (w + gap)),
-    y: top + (stacked ? i * (cell + size.gap) : 0),
-  }))
+  const base = lookBase(look, format, options.width, options.captions)
+  const { scale } = base
   // A grounded look's windows stand on the bottom edge, so their labels go over them.
   const page = { width: even(w * scale), height: even(h * scale) }
-  const floor = even(stage.height * scale) - page.height
-  const windows = cells.map(({ x, y }, i) => ({
-    ...page,
-    x: even(x * scale),
+  const floor = base.size.height - page.height
+  const sides = [0, 1].map(i => {
+    const x = left + (stacked ? 0 : i * (w + gap))
+    const y = top + (stacked ? i * (cell + size.gap) : 0)
     // The one on the edge meets it exactly, whatever the rounding.
-    y: look.grounded && (i === 1 || !stacked) ? floor : even((y + (look.grounded ? note : 0)) * scale),
-  })) as [Box, Box]
-  const notes = cells.map(({ x, y }) => ({
-    x,
-    y: look.grounded ? y : y + h + space,
-    width: w,
-    height: note - space,
-  })) as [Box, Box]
-  const radius = Math.round(spec.radius * 0.8)
+    const onEdge = look.grounded && (i === 1 || !stacked)
+    return {
+      window: { ...page, x: even(x * scale), y: onEdge ? floor : even((y + (look.grounded ? note : 0)) * scale) },
+      note: { x, y: look.grounded ? y : y + h + space, width: w, height: note - space },
+    }
+  })
   return {
-    format,
-    size: { width: even(options.width), height: even(stage.height * scale) },
-    scale,
-    content: around(...windows),
-    windows,
+    ...base,
+    content: around(sides[0].window, sides[1].window),
+    windows: [sides[0].window, sides[1].window],
     stacked,
-    notes,
+    notes: [sides[0].note, sides[1].note],
     headline: headline
       ? { x: room.x, y: top - headroom, width: room.width, height: headline }
       : undefined,
-    captions: options.captions
-      ? {
-          x: even(spec.captions.x * scale),
-          y: even(spec.captions.y * scale),
-          width: even(spec.captions.width * scale),
-          height: even(spec.captions.height * scale),
-        }
-      : undefined,
     inset: left - room.x,
-    corners: `${radius}px`,
+    corners: `${Math.round(spec.radius * 0.8)}px`,
   }
 }
 
@@ -177,67 +161,58 @@ const ICONS = {
   good: '<svg viewBox="0 0 10 10"><path d="M1.8 5.2l2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 }
 
-const escape = (text: string) =>
-  text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+/** A side's label, with its mark, and its code card. */
+export const noteHtml = ({ label, verdict, after, code }: PairNote) => {
+  const kind = verdict ? `data-verdict="${verdict}"` : `data-pill="${after ? 'after' : 'before'}"`
+  const icon = verdict ? `<span class="icon">${ICONS[verdict]}</span>` : ''
+  const lines = code?.split('\n').map(line =>
+    line.startsWith('+ ')
+      ? `<span class="add">  ${escape(line.slice(2))}</span>`
+      : `<span>${escape(line)}</span>`
+  )
+  return `<div class="label" ${kind}>${icon}<span>${escape(label)}</span></div>${
+    lines ? `<pre class="code">${lines.join('\n')}</pre>` : ''
+  }`
+}
 
-const at = (box: Box) =>
-  `left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px`
+/** The headline's words. `prompt` sets them as a command line, a first word starting with `/` marked. */
+export function headlineHtml(headline: string, prompt: boolean) {
+  if (!prompt) return `<span>${escape(headline)}</span>`
+  const [, command, rest] = /^(?:>\s*)?(\/[^ ]*)?(.*)$/s.exec(headline)!
+  return `<span><i>&gt; </i>${command ? `<b>${escape(command)}</b>` : ''}${escape(rest)}</span>`
+}
 
-/** The labels, code cards and headline of a comparison. `prompt` sets the headline as a command line. */
-export function pairHtml(
-  layout: PairLayout,
-  notes: [PairNote, PairNote],
-  headline: string,
-  prompt: boolean
-) {
-  const sides = notes.map((note, i) => {
-    const kind = note.verdict
-      ? ` data-verdict="${note.verdict}"`
-      : ` data-pill="${note.after ? 'after' : 'before'}"`
-    const icon = note.verdict ? `<span class="icon">${ICONS[note.verdict]}</span>` : ''
-    const code = (note.code ?? '')
-      .split('\n')
-      .map(line =>
-        line.startsWith('+ ')
-          ? `<span class="add">  ${escape(line.slice(2))}</span>`
-          : `<span>${escape(line)}</span>`
-      )
-      .join('\n')
-    return `<div class="note" style="${at(layout.notes[i])}"><div class="label"${kind}>${icon}<span>${escape(note.label)}</span></div>${
-      note.code ? `<pre class="code">${code}</pre>` : ''
-    }</div>`
-  })
-  if (!layout.headline) return sides.join('')
-  const [first = '', ...rest] = headline.replace(/^>\s*/, '').split(' ')
-  const words = prompt
-    ? `<span><i>&gt; </i>${first.startsWith('/') ? `<b>${escape(first)}</b>` : escape(first)}${escape(['', ...rest].join(' '))}</span>`
-    : `<span>${escape(headline)}</span>`
-  return `${sides.join('')}<div class="headline"${prompt ? ' data-prompt' : ''} style="${at(layout.headline)};--inset:${layout.inset}px">${words}</div>`
+/** The labels, code cards and headline of a comparison. */
+export function pairHtml(layout: PairLayout, notes: PairNote[], headline: string, prompt: boolean) {
+  const sides = notes.map((note, i) => `<div class="note" style="${place(layout.notes[i])}">${noteHtml(note)}</div>`)
+  if (layout.headline)
+    sides.push(
+      `<div class="headline"${prompt ? ' data-prompt' : ''} style="${place(layout.headline)};--inset:${layout.inset}px">${headlineHtml(headline, prompt)}</div>`
+    )
+  return sides.join('')
 }
 
 /** Gives the words the captions' face and colour, and sets a line that is too long for its window smaller. */
 export async function dressPair(page: Page) {
-  const misfit = await page.evaluate(() => {
-    const main = document.querySelector<HTMLElement>('main')!
-    const { color, fontFamily } = getComputedStyle(document.querySelector('.captions')!)
-    const probe = document.createElement('canvas').getContext('2d')!
-    probe.fillStyle = color
-    probe.fillRect(0, 0, 1, 1)
-    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
-    main.style.setProperty('--words', color)
-    main.style.setProperty('--words-font', fontFamily)
-    main.style.setProperty(
-      '--ground',
-      (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? '#101112' : '#fff'
-    )
-    for (const box of document.querySelectorAll<HTMLElement>('.note, .headline'))
-      for (const line of box.children as HTMLCollectionOf<HTMLElement>) {
-        const fit = (box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)) / Math.max(line.offsetWidth, line.scrollWidth)
-        if (fit >= 1) continue
-        if (fit < 0.6) return line.textContent
-        line.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(line).fontSize) * fit * 10) / 10}px`
-      }
-    return ''
-  })
+  const color = await page.evaluate(() => getComputedStyle(document.querySelector('.captions')!).color)
+  const ground = (await page.evaluate(lightness, color)) > 0.6 ? '#101112' : '#fff'
+  const misfit = await page.evaluate(
+    ([color, ground]) => {
+      const main = document.querySelector<HTMLElement>('main')!
+      main.style.setProperty('--words', color)
+      main.style.setProperty('--words-font', getComputedStyle(document.querySelector('.captions')!).fontFamily)
+      main.style.setProperty('--ground', ground)
+      for (const box of document.querySelectorAll<HTMLElement>('.note, .headline'))
+        for (const line of box.children as HTMLCollectionOf<HTMLElement>) {
+          const room = box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft)
+          const fit = room / Math.max(line.offsetWidth, line.scrollWidth)
+          if (fit >= 1) continue
+          if (fit < 0.6) return line.textContent
+          line.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(line).fontSize) * fit * 10) / 10}px`
+        }
+      return ''
+    },
+    [color, ground]
+  )
   if (misfit) throw new Error(`"${misfit}" is too long for its place in the look, so cut the words`)
 }

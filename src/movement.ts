@@ -3,7 +3,7 @@
  * `glide`, …), and every number behind them comes from the token tables here. To add a style: an entry in
  * `MOVEMENTS`, built from tokens; `pnpm test` checks it.
  */
-import { type CameraMotion, type CurveToken, EASE_BRISK, EASE_IN_OUT_STRONG, EASE_SPRING } from './motion.ts'
+import { type CameraMotion, EASE_BRISK, EASE_IN_OUT_STRONG, EASE_SPRING } from './motion.ts'
 
 /** Zooms: each step is 1.2 times the one before, so one step looks as big anywhere on the ladder. */
 export const ZOOM = { x1: 1.2, x2: 1.44, x3: 1.73, x4: 2.07, x5: 2.49 } as const
@@ -29,8 +29,6 @@ export type ShotName = 'medium' | 'close' | 'detail'
 export interface Movement extends CameraMotion {
   /** One line, for `evertake movements`. */
   about: string
-  ease: CurveToken
-  seconds: number
   /** The closest each shot gets. A target too big for it gets the next zoom down that shows all of it. */
   shots: Record<ShotName, number>
   dwell: number

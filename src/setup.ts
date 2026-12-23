@@ -35,23 +35,13 @@ export function packageManagerOf(dir: string): PackageManager {
  * (pnpm adds -w at a workspace root).
  */
 export function addDevCommand(manager: PackageManager, packages: string[], dir: string): string[] {
-  switch (manager) {
-    case 'pnpm':
-      return [
-        'pnpm',
-        'add',
-        '-D',
-        '-E',
-        ...(existsSync(join(dir, 'pnpm-workspace.yaml')) ? ['-w'] : []),
-        ...packages,
-      ]
-    case 'yarn':
-      return ['yarn', 'add', '-D', '-E', ...packages]
-    case 'bun':
-      return ['bun', 'add', '-d', '--exact', ...packages]
-    default:
-      return ['npm', 'install', '-D', '-E', ...packages]
-  }
+  const add = {
+    pnpm: ['add', '-D', '-E', ...(existsSync(join(dir, 'pnpm-workspace.yaml')) ? ['-w'] : [])],
+    yarn: ['add', '-D', '-E'],
+    bun: ['add', '-d', '--exact'],
+    npm: ['install', '-D', '-E'],
+  }[manager]
+  return [manager, ...add, ...packages]
 }
 
 export interface PackageJson {
@@ -170,11 +160,10 @@ export function ffmpegInstallHint(): string {
   return 'install ffmpeg with your package manager (https://ffmpeg.org/download.html)'
 }
 
-/** The project's own Playwright, so its browsers match the version that drives them. */
-function playwrightCli(dir: string): string | undefined {
+/** Playwright's command line, for the Playwright a file sees: a project's own by default, so browsers match it. */
+function playwrightCli(dir: string, from = join(resolve(dir), 'package.json')): string | undefined {
   try {
-    const require = createRequire(join(resolve(dir), 'package.json'))
-    return join(dirname(require.resolve('playwright/package.json')), 'cli.js')
+    return join(dirname(createRequire(from).resolve('playwright/package.json')), 'cli.js')
   } catch {
     return undefined
   }
@@ -184,23 +173,23 @@ function playwrightCli(dir: string): string | undefined {
  * A Chromium already on this machine in Playwright's browser folder (`PLAYWRIGHT_BROWSERS_PATH`), whatever its
  * revision: a cloud container often has one, and no way to download the one this Playwright asks for.
  */
-export function installedChromium(env: Record<string, string | undefined> = process.env): string | undefined {
+function installedChromium(env: Record<string, string | undefined> = process.env): string | undefined {
   const root = env.PLAYWRIGHT_BROWSERS_PATH
   if (!root || !existsSync(root)) return undefined
   const revisions = readdirSync(root)
     .filter(name => /^chromium-\d+$/.test(name))
     .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-  for (const name of revisions)
-    for (const path of [
+  const binaries = revisions.flatMap(name =>
+    [
       'chrome-linux64/chrome',
       'chrome-linux/chrome',
       'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
       'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
       'chrome-win64/chrome.exe',
       'chrome-win/chrome.exe',
-    ])
-      if (existsSync(join(root, name, path))) return join(root, name, path)
-  return undefined
+    ].map(path => join(root, name, path))
+  )
+  return binaries.find(path => existsSync(path))
 }
 
 export async function chromiumStatus(dir: string): Promise<{ ok: boolean; detail: string }> {
@@ -269,12 +258,7 @@ export async function launchChromium(realTime = false): Promise<Browser> {
   } catch (error) {
     const missing = /Executable doesn't exist|playwright install(?!-deps)/i.test(String(error))
     // The Playwright this file imported, so the browser downloaded is the revision it launches.
-    let cli: string | undefined
-    try {
-      cli = join(dirname(createRequire(import.meta.url).resolve('playwright/package.json')), 'cli.js')
-    } catch {
-      cli = undefined
-    }
+    const cli = playwrightCli('.', import.meta.url)
     if (!missing || process.env.CHROMIUM_PATH || !installChromium(process.cwd(), cli)) throw error
     try {
       return await launch()
@@ -290,7 +274,7 @@ export interface Check {
   name: string
   ok: boolean
   detail: string
-  fix?: string
+  fix: string
 }
 
 /** What `evertake doctor` prints: everything a recording needs, with the fix for each gap. */
@@ -301,37 +285,23 @@ export async function doctor(dir: string, configFile: string): Promise<Check[]> 
   const manager = packageManagerOf(dir)
   const pkg = readPackageJson(dir)
   const hasPlaywright = Boolean(playwrightCli(dir))
+  const check = (name: string, ok: boolean, detail: string, fix: string): Check => ({ name, ok, detail, fix })
   return [
-    {
-      name: 'Node',
-      ok: (major ?? 0) >= 20,
-      detail: process.versions.node,
-      fix: 'evertake needs Node 20 or newer',
-    },
-    { name: 'ffmpeg', ok: ffmpeg.ok, detail: ffmpeg.detail, fix: ffmpegInstallHint() },
-    {
-      name: 'playwright',
-      ok: hasPlaywright,
-      detail: hasPlaywright ? 'installed' : 'missing',
-      fix: addDevCommand(manager, ['playwright'], dir).join(' '),
-    },
-    {
-      name: 'Chromium',
-      ok: chromium.ok,
-      detail: chromium.detail,
-      fix: `npx playwright install chromium (evertake also does this on its first run). ${OWN_CHROMIUM}`,
-    },
-    {
-      name: 'config',
-      ok: existsSync(resolve(dir, configFile)),
-      detail: configFile,
-      fix: 'npx evertake init',
-    },
-    {
-      name: 'package.json',
-      ok: Boolean(pkg),
-      detail: pkg?.name ?? (pkg ? 'found' : 'missing'),
-      fix: `${manager} init`,
-    },
+    check('Node', (major ?? 0) >= 20, process.versions.node, 'evertake needs Node 20 or newer'),
+    check('ffmpeg', ffmpeg.ok, ffmpeg.detail, ffmpegInstallHint()),
+    check(
+      'playwright',
+      hasPlaywright,
+      hasPlaywright ? 'installed' : 'missing',
+      addDevCommand(manager, ['playwright'], dir).join(' ')
+    ),
+    check(
+      'Chromium',
+      chromium.ok,
+      chromium.detail,
+      `npx playwright install chromium (evertake also does this on its first run). ${OWN_CHROMIUM}`
+    ),
+    check('config', existsSync(resolve(dir, configFile)), configFile, 'npx evertake init'),
+    check('package.json', Boolean(pkg), pkg?.name ?? (pkg ? 'found' : 'missing'), `${manager} init`),
   ]
 }

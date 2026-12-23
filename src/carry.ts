@@ -16,11 +16,9 @@ const CHIP_WIDTH = 220
 export const carryScript = `
 (() => {
   if (window.__demoCarry) return
+  let styled = false
   const style = () => {
-    if (document.getElementById('demo-carry-style')) return
-    const el = document.createElement('style')
-    el.id = 'demo-carry-style'
-    el.textContent = \`
+    if (!styled) window.__demoStyle(\`
       .demo-carry { position: fixed; left: 0; top: 0; z-index: 2147483646; pointer-events: none; will-change: transform; }
       .demo-carry[data-kind='element'] { opacity: .88; filter: drop-shadow(0 8px 18px rgb(0 0 0 / .28)); }
       .demo-carry[data-kind='files'] { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: ${CHIP_WIDTH}px;
@@ -30,8 +28,8 @@ export const carryScript = `
       .demo-carry svg { flex: none; }
       .demo-carry__name { overflow: hidden; text-overflow: ellipsis; }
       .demo-carry__more { color: #71717a; }
-    \`
-    document.head.appendChild(el)
+    \`)
+    styled = true
   }
   let carried // { el, dx, dy }: the picture, and the cursor's place in it
   let x = 0, y = 0
@@ -42,11 +40,9 @@ export const carryScript = `
   const show = (kind, content, dx, dy) => {
     drop()
     style()
-    const el = document.createElement('div')
-    el.className = 'demo-carry'
+    const el = window.__demoDraw('demo-carry', typeof content === 'string' ? content : '')
     el.dataset.kind = kind
-    el.append(...content)
-    window.__demoLayer().appendChild(el)
+    if (typeof content !== 'string') el.append(content)
     carried = { el, dx, dy }
     place()
   }
@@ -88,7 +84,7 @@ export const carryScript = `
       if (!(el instanceof Element)) return
       const box = el.isConnected ? el.getBoundingClientRect() : { width: el.naturalWidth ?? 0, height: el.naturalHeight ?? 0 }
       if (box.width < 2 || box.height < 2) return // a blank image: the page draws the drag itself
-      show('element', [copy(el, box)], image ? image.dx : e.clientX - box.left, image ? image.dy : e.clientY - box.top)
+      show('element', copy(el, box), image ? image.dx : e.clientX - box.left, image ? image.dy : e.clientY - box.top)
     }, 0)
   }, true)
   window.addEventListener('dragover', (e) => window.__demoCarry.at(e.clientX, e.clientY), true)
@@ -98,17 +94,11 @@ export const carryScript = `
     drop,
     /** side is where they come from: the chip hangs on the other side of the cursor, so the edge doesn't cut it. */
     files(names, side) {
-      const name = document.createElement('span')
-      name.className = 'demo-carry__name'
-      name.textContent = names[0]
-      const more = document.createElement('span')
-      more.className = 'demo-carry__more'
-      more.textContent = names.length > 1 ? '+' + (names.length - 1) : ''
-      const icon = document.createElement('template')
-      icon.innerHTML = '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="#71717a" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 3a2 2 0 0 1 2-2H10l4.5 4.5V17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Z" fill="#f4f4f5"/><path d="M10 1v4.5h4.5"/></svg>'
       // Clear of the pointer, whatever its size.
       const gap = 16 * Math.max(1, window.__demoCursorSize ?? 1)
-      show('files', [icon.content, name, ...(names.length > 1 ? [more] : [])], -gap, -gap)
+      show('files', '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="#71717a" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 3a2 2 0 0 1 2-2H10l4.5 4.5V17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Z" fill="#f4f4f5"/><path d="M10 1v4.5h4.5"/></svg>' +
+        '<span class="demo-carry__name"></span>' + (names.length > 1 ? '<span class="demo-carry__more">+' + (names.length - 1) + '</span>' : ''), -gap, -gap)
+      carried.el.querySelector('.demo-carry__name').textContent = names[0]
       if (side === 'right') { carried.dx = carried.el.offsetWidth + 4; place() }
       carried.el.animate([{ translate: (side === 'right' ? 320 : -320) + 'px 0' }, { translate: '0 0' }],
         { duration: ${FILE_SLIDE_MS}, easing: 'cubic-bezier(.2,0,0,1)' })

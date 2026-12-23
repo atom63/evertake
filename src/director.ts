@@ -1,10 +1,7 @@
-import { execFile, execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import type { CDPSession, Frame, Locator, Page } from 'playwright'
 import {
   ANNOTATION_SIZES,
@@ -13,6 +10,7 @@ import {
   annotationLayout,
   annotationScale,
   annotationScript,
+  type NoteSizes,
 } from './annotate.ts'
 import {
   ARROW,
@@ -24,52 +22,39 @@ import {
   inRect,
   keepCursorIn,
   onPixels,
+  sameShot,
   settle,
+  type Shot,
   shotRect,
   WIDE,
 } from './camera.ts'
-import { type CarryControl, carryScript, FILE_SLIDE_MS } from './carry.ts'
-import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
-import { lookCaptionFilter, lookLayout, renderLook, type ResolvedLook } from './look.ts'
-import { type ClockControl, clockScript, framesFor } from './clock.ts'
 import {
+  addCaptions,
   bandHeight,
   CAPTION_THEMES,
   type CaptionOptions,
-  captionFilter,
   captionWarnings,
   OVERLAY_TEXT_HEIGHT,
   readingSeconds,
   renderCaptionCards,
   writeSrt,
 } from './captions.ts'
+import { carryScript, FILE_SLIDE_MS } from './carry.ts'
+import { clockScript, framesFor } from './clock.ts'
+import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
 import { type Beat, type Pressed, stillStretches } from './draft.ts'
-import { installedFilterFileOption } from './ffmpeg.ts'
+import { type Box, clamp, even, type Point, pointIn, type Size } from './draw.ts'
+import { coverOf, ffmpegFilter, Graph, writeCover, writePictureList } from './ffmpeg.ts'
+import { addFrame, type FrameOptions, type FrameStyle, barAddress, frameLayout, renderFrame, resolveFrame } from './frame.ts'
+import { addKeyCaps, KEY_LINGER, type KeyPress, keyCaps, keyCues, parseKeys, renderKeyCaps, type KeyStyle } from './keys.ts'
 import { layerScript } from './layer.ts'
-import {
-  type FrameOptions,
-  type FrameStyle,
-  barAddress,
-  frameFilter,
-  frameLayout,
-  renderFrame,
-  resolveFrame,
-} from './frame.ts'
-import {
-  KEY_LINGER,
-  type KeyPress,
-  keyCaps,
-  keyCues,
-  keyFilter,
-  parseKeys,
-  renderKeyCaps,
-  type KeyStyle,
-} from './keys.ts'
+import { addLookCaptions, lookLayout, renderLook, type ResolvedLook } from './look.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
 import { listScript, NATIVE_LIST } from './native-select.ts'
 import { revealDelta, revealTarget, wheelMoved } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
+import { specScript } from './spec.ts'
 
 /**
  * Scripted UI demo recorder.
@@ -117,7 +102,7 @@ export interface DirectorOptions {
   /** How to find the parts of the project's controls. Default `DEFAULT_UI`. */
   ui?: Partial<UiAdapter>
   /** Where the cursor rests when filming starts, in CSS pixels. Default 62% across, 78% down the viewport. */
-  cursor?: { x: number; y: number }
+  cursor?: Point
   /** The cursor's look: pointer, colour, name, avatar and what a press shows. Default a near-black arrow. */
   pointer?: CursorStyle | CursorOptions
   /**
@@ -200,7 +185,7 @@ export interface Scene {
   /** This scene's camera movement style, over the config's: `still` for a dense page, say. */
   movement?: string
   /** Where the cursor rests when filming starts, in CSS pixels: put it near the first thing it clicks. */
-  cursor?: { x: number; y: number }
+  cursor?: Point
 }
 
 export interface EncodeOptions {
@@ -254,77 +239,17 @@ const timeScript = `
 })()
 `
 
-/**
- * Spec marks for the spec style: a dashed box around the element being changed, hairline guides across the
- * frame at its edges and a mono label ("shift 0 → 1"). They follow the element while the page scrolls and are
- * drawn in the page, so camera push-ins magnify them with the control.
- */
-const specScript = (ease: string) => `
-(() => {
-  if (window.__demoSpec) return
-  window.__demoSpec = true
-  const PINK = 'rgb(255 92 138)'
-  const style = document.createElement('style')
-  style.textContent = \`
-    .demo-spec { position: fixed; inset: 0; z-index: 2147483645; pointer-events: none; animation: demo-spec-in .35s ${ease} both; }
-    .demo-spec[data-out] { animation: demo-spec-out .25s ease-in both; }
-    .demo-spec__box { position: absolute; border: 1px dashed \${PINK}; border-radius: 6px; }
-    .demo-spec__guide { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid \${PINK}; opacity: .45; }
-    .demo-spec__vguide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid \${PINK}; opacity: .45; }
-    .demo-spec__label { position: absolute; font: 500 12px/1 ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
-      color: \${PINK}; white-space: nowrap; letter-spacing: .02em; padding: 4px 6px; border-radius: 4px;
-      background: rgb(16 16 18 / .92); box-shadow: 0 0 0 1px rgb(255 92 138 / .35); transform: translateY(-50%); }
-    @keyframes demo-spec-in { from { opacity: 0 } to { opacity: 1 } }
-    @keyframes demo-spec-out { to { opacity: 0 } }
-  \`
-  document.head.appendChild(style)
-  const marks = new Map()
-  const place = () => {
-    for (const [id, mark] of marks) {
-      const target = document.querySelector('[data-demo-spec="' + id + '"]')
-      if (!target) continue
-      const r = target.getBoundingClientRect()
-      const pad = 4
-      const x = r.left - pad, y = r.top - pad, w = r.width + pad * 2, h = r.height + pad * 2
-      Object.assign(mark.box.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' })
-      mark.top.style.top = y + 'px'
-      mark.bottom.style.top = (y + h) + 'px'
-      mark.left.style.left = x + 'px'
-      mark.right.style.left = (x + w) + 'px'
-      // The label sits on the box's centre line, outside it: to the right if it fits, else to the left.
-      const width = mark.label.offsetWidth
-      const right = x + w + 10 + width < window.innerWidth - 8
-      Object.assign(mark.label.style, { left: (right ? x + w + 10 : Math.max(8, x - 10 - width)) + 'px', top: (y + h / 2) + 'px' })
-    }
-    requestAnimationFrame(place)
-  }
-  requestAnimationFrame(place)
-  window.__demoSpecAdd = (id, text, guides) => {
-    const root = document.createElement('div')
-    root.className = 'demo-spec'
-    const part = (cls) => { const el = document.createElement('div'); el.className = cls; root.appendChild(el); return el }
-    const mark = { root, top: part('demo-spec__guide'), bottom: part('demo-spec__guide'), left: part('demo-spec__vguide'),
-      right: part('demo-spec__vguide'), box: part('demo-spec__box'), label: part('demo-spec__label') }
-    if (!guides) for (const el of [mark.top, mark.bottom, mark.left, mark.right]) el.style.display = 'none'
-    mark.label.textContent = text
-    window.__demoLayer().appendChild(root)
-    marks.set(id, mark)
-  }
-  window.__demoSpecClear = () => {
-    for (const [id, mark] of marks) {
-      mark.root.setAttribute('data-out', '')
-      setTimeout(() => mark.root.remove(), 300)
-      marks.delete(id)
-      document.querySelector('[data-demo-spec="' + id + '"]')?.removeAttribute('data-demo-spec')
-    }
-  }
-})()
-`
+/** Everything a filmed page needs, in the order it goes in. Each one does nothing where it already is. */
+const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions) => [
+  timeScript,
+  clockScript,
+  layerScript,
+  cursorScript(motion.ease.css, pointer),
+  carryScript,
+]
 
 /** A caption card for one beat, on the screencast clock. */
-type Caption = { start: number; end?: number; title: string; detail?: string; file?: string }
-
-type ScreenshotOptions = { format: 'jpeg'; quality: number; optimizeForSpeed: boolean; clip: { x: number; y: number; width: number; height: number; scale: number } }
+type Caption = { start: number; end?: number; title: string; detail?: string }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -377,7 +302,7 @@ export class Director {
   private moves: CameraMove[] = []
   /** Stretches of capture time with a fixed playback speed: `hold()` (1x) and `animate()` (retimed). */
   private segments: { start: number; end: number; scale: number }[] = []
-  private camera = { zoom: 1, cx: 0.5, cy: 0.5 }
+  private camera = WIDE
   private captions: Caption[] = []
   /** Annotations, for the reading-time check and the SRT (they are drawn in the page, not at encode). */
   private notes: Caption[] = []
@@ -403,7 +328,7 @@ export class Director {
   /** Until when the last caption has to stay up. What comes after it waits. */
   private readUntil = 0
   readonly page: Page
-  readonly viewport: { width: number; height: number }
+  readonly viewport: Size
   readonly motion: CameraMotion
   readonly movement: Movement
   readonly ui: UiAdapter
@@ -460,11 +385,7 @@ export class Director {
     motion: CameraMotion = DEFAULT_MOTION,
     pointer?: CursorStyle | CursorOptions
   ) {
-    await page.addInitScript(timeScript)
-    await page.addInitScript(clockScript)
-    await page.addInitScript(layerScript)
-    await page.addInitScript(cursorScript(motion.ease.css, pointer))
-    await page.addInitScript(carryScript)
+    for (const script of pageScripts(motion, pointer)) await page.addInitScript(script)
   }
 
   /** Seconds since recording started, on the scene clock (frames filmed / fps, or real time slowed by `slowmo`). */
@@ -530,11 +451,7 @@ export class Director {
       x: Math.max(shot.left, Math.min(this.x, shot.right - ARROW)),
       y: Math.max(shot.top, Math.min(this.y, shot.bottom - ARROW)),
     }
-    const { x, y } = this.inShot({ x: this.x, y: this.y }, rest)
-    if (x === this.x && y === this.y) return
-    this.x = x
-    this.y = y
-    await this.point()
+    await this.put(this.inShot({ x: this.x, y: this.y }, rest))
   }
 
   /** The stepped clock: moves the page on one frame, then films it. */
@@ -543,15 +460,10 @@ export class Director {
     if (ms > 0) await this.goAlong()
     const advance = () => this.page.evaluate(
       ([ms, x, y]) => {
-        const w = window as unknown as {
-          __demoClock: ClockControl
-          __demoCursorAt?: (x: number, y: number) => void
-          __demoPresses?: number[]
-        }
-        w.__demoCursorAt?.(x, y)
-        const offset = w.__demoClock.advance(ms)
-        const pressed = Boolean(w.__demoPresses?.length)
-        w.__demoPresses = []
+        window.__demoCursorAt?.(x, y)
+        const offset = window.__demoClock.advance(ms)
+        const pressed = Boolean(window.__demoPresses?.length)
+        window.__demoPresses = []
         const down = Boolean(document.querySelector('#demo-cursor[data-down]'))
         return { offset, pressed, down }
       },
@@ -583,26 +495,19 @@ export class Director {
    * shots needs, for `encode()` to cut. A frame that isn't filmed still sets the page to its scale: a layer that is made
    * there keeps the scale it was first drawn at.
    */
-  private async shoot(offset: { x: number; y: number; busy: boolean }, film: boolean) {
+  private async shoot(offset: Point & { busy: boolean }, film: boolean) {
     const { legs, now } = this.cameraNow()
     const leg = legs.findLast(leg => leg.start < now - 1e-6)
-    const moving = leg && now < leg.start + leg.duration - 1e-6
-    const zoom = moving ? Math.max(leg.from.zoom, leg.to.zoom) : (leg?.to.zoom ?? 1)
+    const moving = Boolean(leg && now < leg.start + leg.duration - 1e-6)
+    const zoom = leg ? Math.max(moving ? leg.from.zoom : 0, leg.to.zoom) : 1
     const scale = Math.min(moving ? this.maxScale : Infinity, (this.captureWidth / this.viewport.width) * zoom)
-    const shot = shotRect(moving || !leg ? WIDE : leg.to, this.viewport)
-    const clip = {
-      x: offset.x + shot.left,
-      y: offset.y + shot.top,
-      width: shot.right - shot.left,
-      height: shot.bottom - shot.top,
-      scale: scale / this.pixelRatio,
-    }
+    const options = this.shotOptions(offset, scale, moving || !leg ? WIDE : leg.to)
     const t = performance.now()
     // The page is kept at the clip's scale between screenshots: one that changes the scale and back draws from whatever
     // tiles are ready, which on a busy machine differ from run to run by a few pixels at an edge.
-    const view = JSON.stringify(clip)
+    const view = JSON.stringify(options.clip)
     const changed = view !== this.lastClip
-    if (changed) await this.setMetrics(clip)
+    if (changed) await this.setMetrics(options.clip)
     this.lastClip = view
     if (offset.busy || changed) this.rested = 0
     if (!film) return
@@ -610,15 +515,7 @@ export class Director {
     // know of (a worker, a web component that heard from the network) may have changed it.
     this.rested += 1
     if (this.rested > 2 && this.rested % LOOK_AGAIN) return
-    const capture = async () =>
-      (
-        await this.screenshot({
-          format: 'jpeg',
-          quality: 92,
-          optimizeForSpeed: true,
-          clip,
-        })
-      ).data
+    const capture = async () => (await this.screenshot(options)).data
     let data = await capture()
     // At a new scale Chromium may still draw some layers from tiles rastered at the old one, and how many depends on
     // how busy the machine is, so the same frame came out a few slightly different ways. Shoot again until two
@@ -630,15 +527,26 @@ export class Director {
         data = again
       }
     this.timing.png += performance.now() - t
-    // A frame like the last one is dropped: the last one is held (its time is that of its first showing).
+    this.keep(data, this.now(), scale, moving)
+  }
+
+  /** A screenshot of `shot`, in a page scrolled to `offset`. */
+  private shotOptions(offset: Point, scale: number, shot: Shot) {
+    const { left, top, right, bottom } = shotRect(shot, this.viewport)
+    const clip = { x: offset.x + left, y: offset.y + top, width: right - left, height: bottom - top, scale: scale / this.pixelRatio }
+    return { format: 'jpeg', quality: 92, optimizeForSpeed: true, clip } as const
+  }
+
+  /** Keeps a frame, unless it is like the last one: that one is then held (its time is that of its first showing). */
+  private keep(data: string, time: number, scale: number, moving = false) {
     if (data === this.lastShot) return
     this.lastShot = data
     const file = join(this.frameDir, `${String(this.frames.length).padStart(5, '0')}.jpg`)
-    this.frames.push({ file, time: this.now(), scale, moving: Boolean(moving) })
+    this.frames.push({ file, time, scale, moving })
     this.writes.push(writeFile(file, Buffer.from(data, 'base64')))
   }
 
-  private setMetrics(viewport?: ScreenshotOptions['clip']) {
+  private setMetrics(viewport?: ReturnType<Director['shotOptions']>['clip']) {
     return this.cdp!.send('Emulation.setDeviceMetricsOverride', {
       ...this.viewport,
       deviceScaleFactor: this.pixelRatio,
@@ -651,7 +559,7 @@ export class Director {
    * A screenshot asked for while the page changes to another may never be answered. Once a new page has come, one that
    * takes over two seconds more is asked for again.
    */
-  private async screenshot(options: ScreenshotOptions): Promise<{ data: string }> {
+  private async screenshot(options: ReturnType<Director['shotOptions']>): Promise<{ data: string }> {
     for (let tries = 0; ; tries += 1) {
       let timer: ReturnType<typeof setTimeout> | undefined
       let giveUp = () => {}
@@ -679,10 +587,7 @@ export class Director {
   async start() {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
-    await this.page.evaluate(timeScript)
-    await this.page.evaluate(layerScript)
-    await this.page.evaluate(cursorScript(this.motion.ease.css, this.pointer))
-    await this.page.evaluate(carryScript)
+    for (const script of pageScripts(this.motion, this.pointer)) await this.page.evaluate(script)
     await this.page.mouse.move(this.x, this.y)
     this.sideways = await this.page.evaluate(() => {
       const root = document.documentElement
@@ -698,11 +603,10 @@ export class Director {
     await this.setMetrics()
     await this.cdp.send('Animation.enable')
     if (this.stepped) {
-      await this.page.evaluate(clockScript)
       // Freeze the document timeline; `advance()` moves each animation on itself.
       await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
       const pause = (at?: number) => {
-        if (window === window.top) (window as unknown as { __demoClock: ClockControl }).__demoClock.pause(at)
+        if (window === window.top) window.__demoClock.pause(at)
       }
       // And in every page the scene goes on to, from its first moment: 0, however long the page took to come.
       await this.page.addInitScript(pause, 0)
@@ -724,10 +628,7 @@ export class Director {
       return
     }
     await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / this.slowmo })
-    await this.page.evaluate(
-      k => (window as unknown as { __demoTimeScale: (k: number) => void }).__demoTimeScale(k),
-      this.slowmo
-    )
+    await this.page.evaluate(k => window.__demoTimeScale(k), this.slowmo)
     this.t0 = Date.now() / 1000
     this.stopping = false
     this.capturing = this.captureLoop(this.cdp)
@@ -736,9 +637,8 @@ export class Director {
   /** Empties the page's list of mouse presses and returns how many seconds ago, on the page's clock, each was. */
   private takePresses() {
     return this.page.evaluate(() => {
-      const w = window as unknown as { __demoPresses?: number[] }
-      const ages = (w.__demoPresses ?? []).map(at => (performance.now() - at) / 1000)
-      w.__demoPresses = []
+      const ages = (window.__demoPresses ?? []).map(at => (performance.now() - at) / 1000)
+      window.__demoPresses = []
       return ages
     })
   }
@@ -758,7 +658,6 @@ export class Director {
    * doesn't change leaves a gap, as the screencast did, and the time warp can squeeze a frozen stretch.
    */
   private async captureLoop(cdp: CDPSession) {
-    let last = ''
     while (!this.stopping) {
       const scale = this.captureScale()
       const requested = this.now()
@@ -769,28 +668,13 @@ export class Director {
           await this.goAlong()
         }
         const { cssVisualViewport: v } = await cdp.send('Page.getLayoutMetrics')
-        const { data } = await cdp.send('Page.captureScreenshot', {
-          format: 'jpeg',
-          quality: 92,
-          optimizeForSpeed: true,
-          clip: {
-            x: v.pageX,
-            y: v.pageY,
-            width: this.viewport.width,
-            height: this.viewport.height,
-            scale: scale / this.pixelRatio,
-          },
-        })
+        const shot = this.shotOptions({ x: v.pageX, y: v.pageY }, scale, WIDE)
+        const { data } = await cdp.send('Page.captureScreenshot', shot)
         const done = this.now()
         // Keep frames quick: a slow one lowers the scale, quick ones let it climb back.
         if (done - requested > 0.09) this.budget = Math.max(1, scale * 0.8)
         else if (done - requested < 0.05) this.budget = Math.min(Infinity, this.budget * 1.1)
-        const hash = createHash('md5').update(data).digest('hex')
-        if (hash === last) continue
-        last = hash
-        const file = join(this.frameDir, `${String(this.frames.length).padStart(5, '0')}.jpg`)
-        this.frames.push({ file, time: (requested + done) / 2, scale })
-        this.writes.push(writeFile(file, Buffer.from(data, 'base64')))
+        this.keep(data, (requested + done) / 2, scale)
       } catch {
         if (this.stopping) break
         await this.wait(16)
@@ -829,9 +713,7 @@ export class Director {
    */
   async animate(run: () => Promise<number>) {
     let seconds = 0
-    const segment = await this.timed(async () => {
-      seconds = await run()
-    })
+    const segment = await this.timed(async () => (seconds = await run()))
     const { start, end } = segment
     // On the stepped clock the stretch already lasts as long as the page's own time did.
     if (!this.stepped && end > start && seconds > 0) segment.scale = seconds / (end - start)
@@ -851,7 +733,7 @@ export class Director {
 
   /** Seconds until the camera lands. */
   private cameraLeft({ legs, now } = this.cameraNow()) {
-    const last = legs[legs.length - 1]
+    const last = legs.at(-1)
     return last ? last.start + last.duration - now : 0
   }
 
@@ -875,7 +757,7 @@ export class Director {
   }
 
   /** `point`, or the nearest place in the shot of the next frame (`keepCursorIn`). */
-  private inShot(point: { x: number; y: number }, target = point) {
+  private inShot(point: Point, target = point) {
     const camera = this.cameraNow()
     if (this.cameraLeft(camera) <= 0) {
       // The camera rests: only the arc of a move within the shot can stray. One that starts or ends off it is meant.
@@ -915,9 +797,7 @@ export class Director {
     const distance = Math.hypot(x - fromX, y - fromY)
     const ms = Math.max(160, Math.min(duration, 260 + distance * 0.9))
     // One step per frame on the stepped clock; about one per 16 ms in real time.
-    const steps = this.stepped
-      ? Math.max(1, Math.round((ms / 1000) * this.fps))
-      : Math.max(4, Math.round(ms / 16))
+    const steps = this.stepped ? Math.max(1, Math.round((ms / 1000) * this.fps)) : Math.max(4, Math.round(ms / 16))
     // A slight arc reads as a hand, not a robot.
     const bow = Math.min(40, distance * 0.08)
     const nx = -(y - fromY) / (distance || 1)
@@ -926,30 +806,17 @@ export class Director {
     for (let i = 1; i <= steps; i += 1) {
       const t = this.motion.ease.at(i / steps)
       const arc = Math.sin(Math.PI * t) * bow
-      const next = this.inShot(
-        { x: fromX + (x - fromX) * t + nx * arc, y: fromY + (y - fromY) * t + ny * arc },
-        { x, y }
-      )
-      this.x = next.x
-      this.y = next.y
-      await this.point()
+      const next = { x: fromX + (x - fromX) * t + nx * arc, y: fromY + (y - fromY) * t + ny * arc }
+      await this.go(this.inShot(next, { x, y }))
       // Stepped: exactly one frame per step, so the cursor never moves twice in one frame and holds in the next.
-      if (this.stepped) {
-        await this.step()
-        continue
-      }
-      const due = begin + (ms * i) / steps / 1000
-      const wait = (due - this.now()) * 1000
-      if (wait > 0) await this.wait(wait)
+      if (this.stepped) await this.step()
+      else await this.wait(Math.max(0, begin + (ms * i) / steps / 1000 - this.now()) * 1000)
     }
     // Held back at the edge of the shot: go on with the camera until it lands.
     let late = 0
     const follow = async () => {
       while ((this.x !== x || this.y !== y) && this.cameraLeft() > 0) {
-        const next = this.inShot({ x, y })
-        this.x = next.x
-        this.y = next.y
-        await this.point()
+        await this.go(this.inShot({ x, y }))
         if (this.stepped) await this.step()
         else await this.wait(16)
         late += this.stepped ? 1000 / this.fps : 16
@@ -958,12 +825,19 @@ export class Director {
     // The picture can stand still while the cursor waits; that time is the camera's, not a stall to squeeze.
     if (this.segments.at(-1)?.end === Infinity) await follow()
     else await this.timed(follow)
-    if (this.x !== x || this.y !== y) {
-      this.x = x
-      this.y = y
-      await this.point()
-    }
+    await this.put({ x, y })
     return ms + late
+  }
+
+  /** Puts the cursor at a point, if it isn't there. */
+  private async put(point: Point) {
+    if (point.x !== this.x || point.y !== this.y) await this.go(point)
+  }
+
+  private async go({ x, y }: Point) {
+    this.x = x
+    this.y = y
+    await this.point()
   }
 
   /** Tells the page where the cursor is. */
@@ -987,9 +861,13 @@ export class Director {
   private async center(target: Locator, ax = 0.5, ay = 0.5) {
     await this.visible(target)
     await this.reveal(target, ay)
+    return pointIn(await this.boxOf(target), ax, ay)
+  }
+
+  private async boxOf(target: Locator) {
     const box = await target.boundingBox()
-    if (!box) throw new Error(`no box for ${target}`)
-    return { x: box.x + box.width * ax, y: box.y + box.height * ay, box }
+    if (!box) throw new Error(`${target} has no box on the page`)
+    return box
   }
 
   /**
@@ -1008,14 +886,11 @@ export class Director {
       if (delta === 0) return
       const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
       if (inView && !(await this.scrolls(target, delta))) return
-      const hoverX = Math.min(Math.max(box.x + box.width / 2, 8), this.viewport.width - 8)
+      const hoverX = clamp(box.x + box.width / 2, 8, this.viewport.width - 8)
       // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
       const shot = shotRect(this.camera, this.viewport)
       const inset = (shot.bottom - shot.top) * 0.12
-      const hoverY = Math.min(
-        Math.max(this.viewport.height / 2, shot.top + inset),
-        shot.bottom - inset
-      )
+      const hoverY = clamp(this.viewport.height / 2, shot.top + inset, shot.bottom - inset)
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
       for (let i = 0; i < 6; i += 1) {
         await this.page.mouse.wheel(0, delta / 6)
@@ -1044,7 +919,7 @@ export class Director {
   }
 
   /** If the camera is pushed in and `point`, or the arrow at it, is outside the shot, re-aims the camera so it is in view. */
-  private keepInShot(point: { x: number; y: number }, edge = this.movement.reaim) {
+  private keepInShot(point: Point, edge = this.movement.reaim) {
     const { zoom, cx, cy } = this.camera
     if (zoom <= 1.001) return
     const half = 0.5 / zoom
@@ -1054,17 +929,17 @@ export class Director {
     // The arrow hangs right of and below its point, and has to be seen too.
     const outX = px < cx - half + margin || px > cx + half - Math.max(margin, ARROW / this.viewport.width)
     const outY = py < cy - half + margin || py > cy + half - Math.max(margin, ARROW / this.viewport.height)
-    if (!outX && !outY) return
-    const nextX = outX ? px : cx
-    const nextY = outY ? py : cy
-    this.cameraTo(zoom, nextX, nextY, 0)
+    if (outX || outY) this.cameraTo({ zoom, cx: outX ? px : cx, cy: outY ? py : cy }, 0)
   }
 
   /** Moves the cursor onto a target (scrolling it into view and into shot first). */
   async hover(target: Locator, options: { ax?: number; ay?: number } = {}) {
-    const point = await this.center(target, options.ax, options.ay)
+    await this.moveInShot(await this.center(target, options.ax, options.ay))
+  }
+
+  private async moveInShot(point: Point, duration?: number) {
     this.keepInShot(point)
-    await this.moveTo(point.x, point.y)
+    return this.moveTo(point.x, point.y, duration)
   }
 
   /** Presses and releases the mouse where the cursor is. */
@@ -1102,9 +977,13 @@ export class Director {
 
   async click(target: Locator, options: { ax?: number; ay?: number; dwell?: number } = {}) {
     await this.hover(target, options)
-    await this.wait(options.dwell ?? 140)
+    await this.settledPress(options.dwell, () => this.note('click', target))
+  }
+
+  private async settledPress(dwell = 140, note?: () => Promise<void>) {
+    await this.wait(dwell)
     await this.landed()
-    await this.note('click', target)
+    await note?.()
     await this.press()
   }
 
@@ -1149,7 +1028,7 @@ export class Director {
     const start = this.now()
     this.beats.push({ time: start, what: `key ${combo}` })
     if (caps.length) {
-      const last = this.keys[this.keys.length - 1]
+      const last = this.keys.at(-1)
       const showing = last && last.caps.join() === caps.join() && start < last.up + KEY_LINGER
       // Long enough to see the caps before they go down; caps that are up already need no wait.
       await this.hold(showing ? 80 : 320)
@@ -1196,10 +1075,7 @@ export class Director {
       throw new Error(`${select} has no option with the value ${JSON.stringify(value)}`)
     await this.hover(select)
     await select.evaluate(listScript)
-    await this.wait(140)
-    await this.landed()
-    await this.note('select', select)
-    await this.press()
+    await this.settledPress(140, () => this.note('select', select))
     const option = this.page.locator(`${NATIVE_LIST} [data-value=${JSON.stringify(value)}]`)
     // A long list shows the part with the option.
     await option.evaluate(row => {
@@ -1208,14 +1084,9 @@ export class Director {
     })
     await this.wait(260)
     // Not `click()`: the list is fixed to the viewport, so scrolling the page would not bring it nearer.
-    const box = await option.boundingBox()
-    if (!box) throw new Error(`the list of ${select} did not open`)
-    const point = { x: box.x + Math.min(box.width / 2, 60), y: box.y + box.height / 2 }
-    this.keepInShot(point)
-    await this.moveTo(point.x, point.y)
-    await this.wait(140)
-    await this.landed()
-    await this.press()
+    const box = await this.boxOf(option)
+    await this.moveInShot({ x: box.x + Math.min(box.width / 2, 60), y: box.y + box.height / 2 })
+    await this.settledPress()
     // Close first, so the frame that shows the new value has no list over it.
     await this.page.evaluate(list => document.querySelector(list)?.remove(), NATIVE_LIST)
     await select.selectOption(value)
@@ -1235,12 +1106,10 @@ export class Director {
     const thumb = await firstPresent([this.ui.sliderThumb(slider)], slider)
     const track = await firstPresent([this.ui.sliderTrack(slider)], slider)
     await this.reveal(track)
-    const thumbBox = await thumb.boundingBox()
-    const trackBox = await track.boundingBox()
-    if (!thumbBox || !trackBox) throw new Error('slider has no box')
-    const y = thumbBox.y + thumbBox.height / 2
-    this.keepInShot({ x: trackBox.x + trackBox.width / 2, y })
-    await this.moveTo(thumbBox.x + thumbBox.width / 2, y)
+    const { x: from, y } = pointIn(await this.boxOf(thumb))
+    const trackBox = await this.boxOf(track)
+    this.keepInShot({ x: pointIn(trackBox).x, y })
+    await this.moveTo(from, y)
     await this.wait(160)
     await this.landed()
     await this.note('drag', track)
@@ -1249,7 +1118,7 @@ export class Director {
       let planned = 0
       await this.page.mouse.down()
       for (const stop of stops) {
-        const x = trackBox.x + trackBox.width * Math.min(Math.max(stop, 0), 1)
+        const { x } = pointIn(trackBox, clamp(stop))
         planned += await this.moveTo(x, y, options.msPerStop ?? 800)
         await this.wait(options.pause ?? 260)
         planned += options.pause ?? 260
@@ -1268,7 +1137,7 @@ export class Director {
    */
   async dragTo(
     source: Locator,
-    target: Locator | { x: number; y: number },
+    target: Locator | Point,
     options: {
       grab?: { ax?: number; ay?: number }
       ax?: number
@@ -1278,13 +1147,8 @@ export class Director {
     } = {}
   ) {
     const pause = options.pause ?? 260
-    const place = async () => {
-      if ('x' in target) return target
-      const box = await target.boundingBox()
-      if (!box) throw new Error(`dragTo: ${target} has no box`)
-      return { x: box.x + box.width * (options.ax ?? 0.5), y: box.y + box.height * (options.ay ?? 0.5) }
-    }
-    const inView = (point: { x: number; y: number }) =>
+    const place = async () => ('x' in target ? target : pointIn(await this.boxOf(target), options.ax, options.ay))
+    const inView = (point: Point) =>
       point.x >= 0 && point.y >= 0 && point.x < this.viewport.width && point.y < this.viewport.height
     if (!('x' in target)) await this.visible(target)
     await this.hover(source, options.grab)
@@ -1305,8 +1169,7 @@ export class Director {
       }
       if (!inView(point))
         throw new Error(`dragTo: the drop point (${point.x.toFixed()}, ${point.y.toFixed()}) is out of view`)
-      this.keepInShot(point)
-      planned += await this.moveTo(point.x, point.y, options.ms ?? 900)
+      planned += await this.moveInShot(point, options.ms ?? 900)
       await this.wait(pause)
       await this.page.mouse.up()
       return planned / 1000
@@ -1334,11 +1197,10 @@ export class Director {
     const side = this.x < (shot.left + shot.right) / 2 ? 'left' : 'right'
     const inset = (shot.right - shot.left) * 0.04
     const edge = side === 'left' ? shot.left + inset : shot.right - inset - 20
-    const y = Math.min(Math.max((this.y + point.y) / 2, shot.top + inset), shot.bottom - inset - 20)
+    const y = clamp((this.y + point.y) / 2, shot.top + inset, shot.bottom - inset - 20)
     await this.moveTo(edge, y, 600)
     await this.page.evaluate(
-      ([names, from]) =>
-        (window as unknown as { __demoCarry: CarryControl }).__demoCarry.files(names, from),
+      ([names, from]) => window.__demoCarry!.files(names, from),
       [paths.map(path => basename(path)), side] as const
     )
     await this.hold(FILE_SLIDE_MS + 60)
@@ -1358,9 +1220,7 @@ export class Director {
 
   /** Takes the dragged picture away, for a page that swallowed the events that end a drag. */
   private putDown() {
-    return this.page.evaluate(() =>
-      (window as unknown as { __demoCarry?: CarryControl }).__demoCarry?.drop()
-    )
+    return this.page.evaluate(() => window.__demoCarry?.drop())
   }
 
   /** The slider with that accessible name (its label). */
@@ -1387,7 +1247,7 @@ export class Director {
       throw new Error(
         "caption() is not available here: a comparison's cards are the scene's `captions`"
       )
-    const start = this.endCard(this.captions[this.captions.length - 1])
+    const start = this.endCard(this.captions.at(-1))
     if (!title) return
     this.captions.push({ start, title, detail })
     this.beats.push({ time: start, what: `caption "${title}"` })
@@ -1404,65 +1264,35 @@ export class Director {
   async annotate(
     target?: Locator,
     text?: string,
-    options: { edge?: AnnotationEdge; at?: { x: number; y: number } } = {}
+    options: { edge?: AnnotationEdge; at?: Point } = {}
   ) {
     if (this.captionOptions === false && text)
       throw new Error('annotate() is not available in a comparison: its sides play the same script')
     await this.page.evaluate(annotationScript(this.motion.ease.css))
-    this.endCard(this.notes[this.notes.length - 1])
+    this.endCard(this.notes.at(-1))
     await this.read()
-    if (!target || !text) {
-      await this.page.evaluate(() =>
-        (window as unknown as { __demoNoteClear: () => void }).__demoNoteClear()
-      )
-      return
-    }
+    if (!target || !text) return this.page.evaluate(() => window.__demoNote.clear())
     // Let the camera land, at full length, so the note is sized for the shot it appears in.
     await this.landed()
     const box = await target.boundingBox()
     if (!box) throw new Error(`annotate: "${text}" has no target on screen`)
     const k = annotationScale(this.viewport.width, this.camera.zoom)
-    const sizes = Object.fromEntries(
-      Object.entries(ANNOTATION_SIZES).map(([key, value]) => [key, value * k])
-    ) as { [K in keyof typeof ANNOTATION_SIZES]: number }
-    const measured = await this.page.evaluate(
-      ([value, s]) =>
-        (
-          window as unknown as {
-            __demoNoteMeasure: (
-              a: string,
-              b: unknown
-            ) => { width: number; height: number; lines: number }
-          }
-        ).__demoNoteMeasure(value, s),
-      [text, sizes] as const
-    )
-    if (measured.lines > 2)
-      throw new Error(`annotate: "${text}" runs to ${measured.lines} lines; keep it to two`)
-    const width = this.viewport.width / this.camera.zoom
-    const height = this.viewport.height / this.camera.zoom
+    const sizes = Object.fromEntries(Object.entries(ANNOTATION_SIZES).map(([key, value]) => [key, value * k])) as NoteSizes
+    const bubble = await this.page.evaluate(([text, sizes]) => window.__demoNote.measure(text, sizes), [text, sizes] as const)
+    if (bubble.lines > 2) throw new Error(`annotate: "${text}" runs to ${bubble.lines} lines; keep it to two`)
+    const { left, top, right, bottom } = shotRect(this.camera, this.viewport)
     const edge = options.edge ?? 'top'
     const layout = annotationLayout({
+      ...sizes,
       anchor: annotationAnchor(box, edge, options.at),
       target: box,
-      bubble: measured,
-      shot: {
-        x: this.camera.cx * this.viewport.width - width / 2,
-        y: this.camera.cy * this.viewport.height - height / 2,
-        width,
-        height,
-      },
+      bubble,
+      shot: { x: left, y: top, width: right - left, height: bottom - top },
       edge,
-      line: sizes.line,
-      gap: sizes.gap,
-      inset: sizes.inset,
       corner: sizes.radius + 6 * k,
     })
     await this.page.evaluate(
-      ([value, s, l]) =>
-        (
-          window as unknown as { __demoNoteShow: (a: string, b: unknown, c: unknown) => void }
-        ).__demoNoteShow(value, s, l),
+      ([text, sizes, layout]) => window.__demoNote.show(text, sizes, layout),
       [text, sizes, layout] as const
     )
     this.notes.push({ start: this.now(), title: text })
@@ -1479,39 +1309,14 @@ export class Director {
     await this.page.evaluate(specScript(this.motion.ease.css))
     await target.evaluate((el, value) => el.setAttribute('data-demo-spec', value), id)
     await this.page.evaluate(
-      ([value, text, guides]) =>
-        (
-          window as unknown as { __demoSpecAdd: (a: string, b: string, c: boolean) => void }
-        ).__demoSpecAdd(value, text, guides),
+      ([id, label, guides]) => window.__demoSpec!.add(id, label, guides),
       [id, label, options.guides ?? true] as const
     )
   }
 
   /** Fades out every spec mark. */
   async unmark() {
-    await this.page.evaluate(() =>
-      (window as unknown as { __demoSpecClear?: () => void }).__demoSpecClear?.()
-    )
-  }
-
-  private get captionPlace() {
-    return (this.captionOptions || {}).place ?? 'band'
-  }
-
-  private get captionTheme() {
-    return (this.captionOptions || {}).theme ?? 'dark'
-  }
-
-  /** Draws each caption card to a PNG in the browser (so CJK and the UI fonts just work). */
-  private async renderCaptions() {
-    const files = await renderCaptionCards(this.page.context(), this.captions, {
-      dir: this.frameDir,
-      width: this.viewport.width,
-      height: bandHeight(this.viewport.height),
-      place: this.captionPlace,
-      theme: this.captionTheme,
-    })
-    files.forEach((file, i) => (this.captions[i].file = file))
+    await this.page.evaluate(() => window.__demoSpec?.clear())
   }
 
   // ---------- Camera ----------
@@ -1521,25 +1326,21 @@ export class Director {
    * it, and a target too big for that gets a wider shot, so it is never cut off. A number is an exact zoom with no such
    * check, for a shot no name gives; `verifyMotion` flags it.
    */
-  async focus(to: Locator | string | { x: number; y: number }, shot: ShotName | number = 'close') {
+  async focus(to: Locator | string | Point, shot: ShotName | number = 'close') {
     const target = typeof to === 'string' ? this.page.locator(to).first() : to
-    let point: { x: number; y: number }
-    let area = { width: 0, height: 0 }
-    if ('x' in target) point = target
-    else {
-      await this.visible(target)
-      const box = await target.boundingBox()
-      if (!box) throw new Error('camera target has no box')
-      point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-      area = box
-    }
+    if (!('x' in target)) await this.visible(target)
+    this.shootAt('x' in target ? { ...target, width: 0, height: 0 } : await this.boxOf(target), shot)
+  }
+
+  private shootAt(area: Box, shot: ShotName | number) {
     const zoom = typeof shot === 'number' ? shot : shotZoom(this.movement, shot, area, this.viewport)
-    this.cameraTo(zoom, point.x / this.viewport.width, point.y / this.viewport.height)
+    const { x, y } = pointIn(area)
+    this.cameraTo({ zoom, cx: x / this.viewport.width, cy: y / this.viewport.height })
   }
 
   /** Back to the full frame. One standard move. */
   wide() {
-    this.cameraTo(1, 0.5, 0.5)
+    this.cameraTo(WIDE)
   }
 
   /**
@@ -1549,10 +1350,6 @@ export class Director {
    * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that.
    */
   async frame(parts: (string | FramePart)[], shot: ShotName | { pad?: number; max?: number } = 'medium') {
-    let x0 = Infinity,
-      x1 = -Infinity,
-      y0 = Infinity,
-      y1 = -Infinity
     const regions = parts.map(raw => {
       const part = typeof raw === 'string' ? { at: raw } : raw
       return { ...part, target: this.page.locator(part.at).first() }
@@ -1560,37 +1357,32 @@ export class Director {
     // Right after a click the page the parts are on may not be there yet.
     const there = async () => (await Promise.all(regions.map(({ target }) => target.isVisible()))).some(Boolean)
     await this.until(there, `frame: none of ${regions.map(({ at }) => at).join(', ')} is on the page`)
-    for (const part of regions) {
-      const box = (await part.target.isVisible()) ? await part.target.boundingBox() : null
+    const xs: number[] = []
+    const ys: number[] = []
+    for (const { at, axis, target } of regions) {
+      const box = (await target.isVisible()) ? await target.boundingBox() : null
       if (!box) {
-        console.warn(`! frame: ${part.at} is not on the page, left out of the shot`)
+        console.warn(`! frame: ${at} is not on the page, left out of the shot`)
         continue
       }
-      if (part.axis !== 'y') {
-        x0 = Math.min(x0, box.x)
-        x1 = Math.max(x1, box.x + box.width)
-      }
-      if (part.axis !== 'x') {
-        y0 = Math.min(y0, box.y)
-        y1 = Math.max(y1, box.y + box.height)
-      }
+      if (axis !== 'y') xs.push(box.x, box.x + box.width)
+      if (axis !== 'x') ys.push(box.y, box.y + box.height)
     }
-    if (![x0, x1, y0, y1].every(Number.isFinite)) return this.wide()
-    if (typeof shot === 'string') {
-      const zoom = shotZoom(this.movement, shot, { width: x1 - x0, height: y1 - y0 }, this.viewport)
-      return this.focus({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, zoom)
+    if (!xs.length || !ys.length) return this.wide()
+    const { width, height } = this.viewport
+    const named = typeof shot === 'string'
+    const span = (at: number[], page: number) => {
+      const pad = named ? 0 : (shot.pad ?? 28)
+      const [from, to] = [Math.min(...at) - pad, Math.max(...at) + pad]
+      return named ? [from, to] : [Math.max(0, from), Math.min(page, to)]
     }
-    const pad = shot.pad ?? 28
-    x0 = Math.max(0, x0 - pad)
-    x1 = Math.min(this.viewport.width, x1 + pad)
-    y0 = Math.max(0, y0 - pad)
-    y1 = Math.min(this.viewport.height, y1 + pad)
-    const zoom = Math.min(
-      shot.max ?? 2.4,
-      Math.max(1, Math.min(this.viewport.width / (x1 - x0), this.viewport.height / (y1 - y0)))
-    )
+    const [x0, x1] = span(xs, width)
+    const [y0, y1] = span(ys, height)
+    const area = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    if (named) return this.shootAt(area, shot)
+    const zoom = Math.min(shot.max ?? 2.4, Math.max(1, Math.min(width / area.width, height / area.height)))
     if (zoom < 1.04) return this.wide()
-    return this.focus({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, zoom)
+    this.shootAt(area, zoom)
   }
 
   private shotName() {
@@ -1598,25 +1390,22 @@ export class Director {
   }
 
   /** Queues a move. The camera first stays `dwell` seconds on the shot it is on; a re-aim to follow the cursor doesn't wait. */
-  private cameraTo(zoom: number, cx: number, cy: number, dwell = this.movement.dwell) {
+  private cameraTo(to: Shot, dwell = this.movement.dwell) {
     // Keep the crop inside the frame so the edges never show.
-    const inside = settle({ zoom, cx, cy })
+    const inside = settle(to)
     const shot = this.stepped ? onPixels(inside, this.captureWidth, this.viewport) : inside
     // Already there (the encoder drops such a move too), so nothing waits for it.
-    if (Math.abs(shot.zoom - this.camera.zoom) + Math.abs(shot.cx - this.camera.cx) + Math.abs(shot.cy - this.camera.cy) < 1e-3) {
+    if (sameShot(shot, this.camera)) {
       // Asked for by the script, and maybe not what it expected: no closer shot shows all of the target.
       if (dwell > 0) this.beats.push({ time: this.now(), what: `camera stays, ${this.shotName()}` })
       return
     }
     // Point to point: a new move waits for the previous one to land.
-    const last = this.moves[this.moves.length - 1]
+    const last = this.moves.at(-1)
     const start = Math.max(this.now(), this.readUntil, last ? last.start + this.motion.seconds + dwell : 0)
     this.moves.push({ start, ...shot })
     this.camera = shot
-    this.beats.push({
-      time: start + this.motion.seconds,
-      what: `camera lands, ${this.shotName()}`,
-    })
+    this.beats.push({ time: start + this.motion.seconds, what: `camera lands, ${this.shotName()}` })
   }
 
   // ---------- Output ----------
@@ -1624,8 +1413,8 @@ export class Director {
   async stop() {
     await this.nudge()
     await this.wait(200)
-    this.endCard(this.captions[this.captions.length - 1])
-    this.endCard(this.notes[this.notes.length - 1])
+    this.endCard(this.captions.at(-1))
+    this.endCard(this.notes.at(-1))
     await this.read()
     if (this.stepped) await this.landed()
     if (!this.stepped) {
@@ -1691,7 +1480,7 @@ export class Director {
   private async cutMoves(
     frames: { file: string; time: number; moving?: boolean }[],
     legs: CameraLeg[],
-    size: { width: number; height: number }
+    size: Size
   ) {
     const fps = this.fps / this.every
     const jobs = legs.flatMap((leg, i) => {
@@ -1719,11 +1508,11 @@ export class Director {
           path('.filter'),
           `[0:v]${cameraFilter([leg], fps, this.motion, from)},scale=${size.width}:${size.height}:flags=lanczos[v]`
         )
-        await promisify(execFile)('ffmpeg', [
-          ...['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path('.txt')],
-          ...[installedFilterFileOption(), path('.filter'), '-map', '[v]', '-fps_mode', 'passthrough'],
-          ...['-qmin', '1', '-q:v', '1', path('-%04d.jpg')],
-        ])
+        await ffmpegFilter(
+          path('.filter'),
+          ['-f', 'concat', '-safe', '0', '-i', path('.txt')],
+          ['-map', '[v]', '-fps_mode', 'passthrough', '-qmin', '1', '-q:v', '1', path('-%04d.jpg')]
+        )
       }
     }
     await Promise.all(Array.from({ length: availableParallelism() }, work))
@@ -1739,269 +1528,123 @@ export class Director {
    * size to whole source pixels separately, so zoom and pan stepped out of step and shimmered.)
    */
   async encode(outFile: string, endTime: number, options: EncodeOptions = {}) {
-    const FPS = this.fps / this.every
-    const even = (n: number) => Math.round(n / 2) * 2
     if (this.frames.length === 0) throw new Error('no frames captured')
-    // A look sets the captions itself, outside the page; without one they are cards on the page's picture.
-    const { look } = options
-    if (!look) await this.renderCaptions()
-    const hasBand = this.captionPlace === 'band' && this.captions.some(caption => caption.file)
-    // The page's height and its caption band's at a width, each rounded to even pixels.
-    const heightsAt = (width: number) => ({
-      video: even((width * this.viewport.height) / this.viewport.width),
-      band: hasBand ? even((bandHeight(this.viewport.height) * width) / this.viewport.width) : 0,
-    })
-    const outWidth = even(options.width ?? 1920)
-    const frame = look ? undefined : resolveFrame(options.frame)
-    const set = look
-      ? lookLayout(look.look, this.viewport, outWidth, this.captions.length > 0, look.format)
-      : undefined
-    const stage = { width: outWidth, height: heightsAt(outWidth).video + heightsAt(outWidth).band }
-    // With a frame the output keeps that size and the page (and its band) shrinks into the window.
-    const layout = frame
-      ? frameLayout(frame.style, stage, width => heightsAt(width).video + heightsAt(width).band)
-      : undefined
-    const contentWidth = set ? set.content.width : layout ? layout.content.width : outWidth
-    const size = { width: contentWidth, height: set ? set.content.height : heightsAt(contentWidth).video }
+    const { look, cover = true } = options
+    const { viewport, frameDir: dir } = this
+    const fps = this.fps / this.every
+    const context = this.page.context()
+    const { place = 'band', theme = 'dark' } = this.captionOptions || {}
+
+    // When everything is, in the video.
     const frames = [...this.frames].sort((a, b) => a.time - b.time)
     const warp = this.timewarp(frames)
     const times = frames.map(frame => warp(frame.time))
     if (process.env.DEMO_DEBUG)
-      for (const seg of this.segments)
-        if (seg.scale !== 1)
+      for (const { start, end, scale } of this.segments)
+        if (scale !== 1)
           console.log(
-            `segment ${seg.start.toFixed(2)}–${seg.end.toFixed(2)} -> video ${warp(seg.start).toFixed(2)}–${warp(seg.end).toFixed(2)}`
+            `segment ${start.toFixed(2)}–${end.toFixed(2)} -> video ${warp(start).toFixed(2)}–${warp(end).toFixed(2)}`
           )
     const end = Math.max(warp(endTime), times[times.length - 1] + 0.5)
     // In slow motion a press falls between two captures: it shows on the next one.
     const shown = (press: number) =>
-      this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press)
-    this.clicks = this.presses.map(press => warp(shown(press)))
+      warp(this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press))
+    this.clicks = this.presses.map(shown)
+    const inVideo = (cards: Caption[]) =>
+      cards.map(card => ({ ...card, start: warp(card.start), end: Math.min(warp(card.end ?? endTime), end) }))
+    const captions = inVideo(this.captions)
+    const keys = keyCues(
+      this.keys.map(({ caps, start, down, up }) => ({ caps, start: warp(start), down: shown(down), up: shown(up) })),
+      end
+    )
+
+    // Where everything is. A look sets the captions itself, outside the page; without one they are cards on the
+    // page's picture, in a band under it or over its bottom. With a frame the output keeps that size and the page (and
+    // its band) shrinks into the window.
+    const withBand = !look && place === 'band' && captions.length > 0
+    const bandAt = (width: number) => (withBand ? even((bandHeight(viewport.height) * width) / viewport.width) : 0)
+    const heightAt = (width: number) => even((width * viewport.height) / viewport.width)
+    const fullHeight = (width: number) => heightAt(width) + bandAt(width)
+    const outWidth = even(options.width ?? 1920)
+    const frame = look ? undefined : resolveFrame(options.frame)
+    const set = look && lookLayout(look.look, viewport, outWidth, captions.length > 0, look.format)
+    const framed = frame && frameLayout(frame.style, { width: outWidth, height: fullHeight(outWidth) }, fullHeight)
+    const width = (set ?? framed)?.content.width ?? outWidth
+    const size = { width, height: set?.content.height ?? heightAt(width) }
+
+    const graph = new Graph(fps, end)
     const legs = cameraLegs(this.moves, warp, this.motion)
     const cutting = this.stepped && legs.length ? this.cutMoves(frames, legs, size) : undefined
     const lost = this.trail.filter(({ time, x, y }) => {
-      const shot = shotRect(cameraAt(legs, warp(time), this.motion), this.viewport)
-      return x < shot.left - 1 || x > shot.right + 1 || y < shot.top - 1 || y > shot.bottom + 1
+      const { left, top, right, bottom } = shotRect(cameraAt(legs, warp(time), this.motion), viewport)
+      return !inRect({ x, y }, { left: left - 1, top: top - 1, right: right + 1, bottom: bottom + 1 })
     })
     if (lost.length)
       console.warn(`  the cursor is out of the shot in ${lost.length} frames, first at ${warp(lost[0].time).toFixed(1)} s`)
     this.still = stillStretches(
-      [...times, ...this.captions.map(caption => warp(caption.start))],
+      [...times, ...captions.map(caption => caption.start)],
       legs.map(leg => ({ start: leg.start, end: leg.start + leg.duration })),
       end
     )
-    this.pixelWidth = contentWidth / outWidth / this.viewport.width
-    const camera = legs.length && !cutting ? `,${cameraFilter(legs, FPS, this.motion)}` : ''
+    this.pixelWidth = width / outWidth / viewport.width
     // Frames come at the scale each shot needed; bring them to one size, the sharpest captured, before the camera
-    // cuts them (filters keep running across the size changes: `-reinit_filter 0`).
+    // cuts them. On the stepped clock they are the finished shots already.
     const top = Math.max(...frames.map(frame => frame.scale))
-    const canvas = `${even(this.viewport.width * top)}:${even(this.viewport.height * top)}`
-    const base = `fps=${FPS},${this.stepped ? '' : `scale=${canvas}:flags=lanczos${camera},`}scale=${size.width}:${size.height}:flags=lanczos`
-    // Captions: each card a looped still input, faded in and out on its own clock, in a band or over the bottom.
-    const timed = this.captions.map(caption => ({
-      start: warp(caption.start),
-      end: Math.min(caption.end === undefined ? end : warp(caption.end), end),
-      title: caption.title,
-      detail: caption.detail,
-      file: caption.file ?? '',
-    }))
-    // The scene's last caption lasts as long as the video, which runs on a little after the script.
-    const last = timed[timed.length - 1]
-    if (look && last && last.end >= warp(endTime) - 0.05) last.end = end
-    const cues = look ? [] : timed.filter(cue => cue.file)
-    const band = cues.length ? heightsAt(contentWidth).band : 0
-    // Keycaps go over the picture and its captions, but clear of the words in a lower third.
-    const keys = keyCues(
-      this.keys.map(({ caps, start, down, up }) => ({
-        caps,
-        start: warp(start),
-        down: warp(shown(down)),
-        up: warp(shown(up)),
-      })),
-      end
+    const canvas = `scale=${even(viewport.width * top)}:${even(viewport.height * top)}:flags=lanczos,`
+    const camera = legs.length ? `${cameraFilter(legs, fps, this.motion)},` : ''
+    const list = join(dir, 'list.txt')
+    graph.add(
+      `[${graph.pictures(list)}:v]fps=${fps},${this.stepped ? '' : canvas + camera}` +
+        `scale=${size.width}:${size.height}:flags=lanczos[base]`
     )
-    const output = layout || set ? '[content]' : '[v]'
-    const overlay = captionFilter({
-      source: '[base]',
-      size,
-      cues,
-      firstInput: 1,
-      band,
-      bg: CAPTION_THEMES[this.captionTheme].bg,
-      end,
-      fps: FPS,
-      output: keys.length ? '[carded]' : output,
-    })
-    const chains = [`[0:v]${base}[base]`, ...overlay.chains]
-    const inputs = overlay.inputs
-    if (keys.length) {
-      const lowerThird = cues.length > 0 && !band
-      const caps = keyFilter({
-        source: '[carded]',
-        size,
-        cues: keys,
-        files: await renderKeyCaps(this.page.context(), keys, {
-          dir: this.frameDir,
-          size,
-          style: options.keys ?? look?.look.keys,
-        }),
-        firstInput: 1 + cues.length,
-        bottom:
-          size.height * 0.03 +
-          (lowerThird ? (OVERLAY_TEXT_HEIGHT * size.width) / this.viewport.width : 0),
-        fps: FPS,
-        output: '[keyed]',
+
+    let picture = '[base]'
+    if (!look) {
+      const files = await renderCaptionCards(context, captions, {
+        dir,
+        width: viewport.width,
+        height: bandHeight(viewport.height),
+        place,
+        theme,
       })
-      chains.push(...caps.chains, `[keyed]format=yuv420p${output}`)
-      inputs.push(...caps.inputs)
+      const cues = captions.map((caption, i) => ({ ...caption, file: files[i] }))
+      picture = addCaptions(graph, picture, { size, cues, band: bandAt(width), bg: CAPTION_THEMES[theme].bg })
     }
-    if (frame && layout) {
-      const files = await renderFrame(
-        this.page.context(),
-        { ...frame, url: frame.url ?? barAddress(this.page.url()) },
-        layout,
-        this.frameDir
-      )
-      const framed = frameFilter({
-        source: '[content]',
-        content: layout.content,
-        files,
-        firstInput: 1 + inputs.filter(arg => arg === '-i').length,
-        end,
-        fps: FPS,
-        output: '[v]',
-      })
-      chains.push(...framed.chains)
-      inputs.push(...framed.inputs)
+    graph.add(`${picture}format=yuv420p[carded]`)
+    picture = '[carded]'
+    if (keys.length) {
+      // Over the picture and its captions, but clear of the words in a lower third.
+      const words = !look && !withBand && captions.length ? (OVERLAY_TEXT_HEIGHT * size.width) / viewport.width : 0
+      const files = await renderKeyCaps(context, keys, { dir, size, style: options.keys ?? look?.look.keys })
+      picture = addKeyCaps(graph, picture, { size, cues: keys, files, bottom: size.height * 0.03 + words })
+    }
+    if (frame && framed) {
+      const url = frame.url ?? barAddress(this.page.url())
+      picture = addFrame(graph, picture, framed.content, await renderFrame(context, { ...frame, url }, framed, dir))
     }
     if (look && set) {
-      const files = await renderLook(this.page.context(), look, set, {
-        dir: this.frameDir,
-        page: this.viewport,
-        cues: timed,
-        end,
-        fps: FPS,
-      })
-      const nextInput = () => 1 + inputs.filter(arg => arg === '-i').length
-      const framed = frameFilter({
-        source: '[content]',
-        content: set.content,
-        files,
-        firstInput: nextInput(),
-        end,
-        fps: FPS,
-        output: files.captions ? '[set]' : '[v]',
-      })
-      chains.push(...framed.chains)
-      inputs.push(...framed.inputs)
-      if (files.captions && set.captions) {
-        const words = lookCaptionFilter({
-          source: '[set]',
-          list: files.captions,
-          box: set.captions,
-          input: nextInput(),
-          fps: FPS,
-          output: '[v]',
-        })
-        chains.push(...words.chains)
-        inputs.push(...words.inputs)
-      }
+      // The scene's last caption lasts as long as the video, which runs on a little after the script.
+      const last = captions.at(-1)
+      if (last && last.end >= warp(endTime) - 0.05) last.end = end
+      const files = await renderLook(context, look, set, { dir, page: viewport, cues: captions, end, fps })
+      picture = addFrame(graph, picture, set.content, files)
+      if (files.captions && set.captions) picture = addLookCaptions(graph, picture, files.captions, set.captions)
     }
-    const noteCues = this.notes.map(note => ({
-      start: warp(note.start),
-      end: Math.min(note.end === undefined ? end : warp(note.end), end),
-      title: note.title,
-    }))
-    const spoken = [...timed, ...noteCues].sort((a, b) => a.start - b.start)
+    graph.add(`${picture}format=yuv420p[v]`)
+
+    const spoken = [...captions, ...inVideo(this.notes)].sort((a, b) => a.start - b.start)
     for (const warning of captionWarnings(spoken)) console.warn(`  ${warning}`)
-    const audio = clickTrack(
-      this.clickSound,
-      this.clicks,
-      end,
-      join(this.frameDir, 'clicks.wav'),
-      1 + inputs.filter(arg => arg === '-i').length
+    const audio = clickTrack(this.clickSound, this.clicks, end, join(dir, 'clicks.wav'), graph.count)
+    const pictures = (await cutting) ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
+    writePictureList(
+      list,
+      pictures.map(({ file, time }, i) => ({ file, seconds: Math.max((pictures[i + 1]?.time ?? end) - time, 0.001) }))
     )
-    const cut = await cutting
-    const pictures = cut ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
-    const lines: string[] = []
-    for (let i = 0; i < pictures.length; i += 1) {
-      const next = i + 1 < pictures.length ? pictures[i + 1].time : end
-      lines.push(
-        `file '${pictures[i].file}'`,
-        // A still image's timestamps are on its demuxer's clock, 1/25 s unless told otherwise: that rounded
-        // every frame to 40 ms steps and the fps filter then dropped most of them. 1/6000 s holds a 60 fps grid exactly.
-        'option framerate 6000',
-        `duration ${Math.max(next - pictures[i].time, 0.001).toFixed(6)}`
-      )
-    }
-    lines.push(`file '${pictures[pictures.length - 1].file}'`, 'option framerate 6000')
-    const list = join(this.frameDir, 'list.txt')
-    writeFileSync(list, lines.join('\n'))
-    const filterFile = join(this.frameDir, 'filter.txt')
-    writeFileSync(filterFile, chains.join(';\n'))
-    execFileSync(
-      'ffmpeg',
-      [
-        '-y',
-        '-loglevel',
-        'error',
-        '-reinit_filter',
-        '0',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        list,
-        ...inputs,
-        ...audio.inputs,
-        installedFilterFileOption(),
-        filterFile,
-        '-map',
-        '[v]',
-        ...audio.output,
-        '-c:v',
-        'libx264',
-        '-preset',
-        options.preset ?? 'slow',
-        '-crf',
-        String(options.crf ?? 18),
-        '-tune',
-        'animation',
-        '-movflags',
-        '+faststart',
-        // The concat list repeats the last frame; ffmpeg 9 holds that repeat for its full duration too.
-        '-t',
-        end.toFixed(3),
-        outFile,
-      ],
-      { stdio: 'inherit' }
-    )
+    graph.encode('[v]', outFile, dir, { preset: options.preset ?? 'slow', crf: options.crf ?? 18, audio })
     writeSrt(outFile, spoken)
-    const cover = outFile.replace(/\.mp4$/, '.jpg')
-    if ((options.cover ?? true) && (spoken.length || layout || set))
-      // The cover shows the last card and the frame too, so take it from the video.
-      execFileSync(
-        'ffmpeg',
-        [
-          '-y',
-          '-loglevel',
-          'error',
-          '-sseof',
-          '-0.1',
-          '-i',
-          outFile,
-          '-frames:v',
-          '1',
-          '-q:v',
-          '2',
-          cover,
-        ],
-        {
-          stdio: 'inherit',
-        }
-      )
-    else if (options.cover ?? true) copyFileSync(frames[frames.length - 1].file, cover)
+    // The cover shows the last card and the frame too, so take it from the video.
+    if (cover && (spoken.length || set || framed)) writeCover(outFile, '-sseof', '-0.1')
+    else if (cover) copyFileSync(frames[frames.length - 1].file, coverOf(outFile))
     return end
   }
 }

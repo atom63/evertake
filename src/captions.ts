@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
-import { held, stillInput } from './ffmpeg.ts'
+import { MONO, onPage, painted, SANS, type Size } from './draw.ts'
+import type { Graph } from './ffmpeg.ts'
 
 /**
  * Caption cards: one short line per beat, so a demo reads with the sound off.
@@ -34,9 +35,6 @@ export const CAPTION_THEMES = {
   light: { bg: '#f6f6f5', text: '#1c1c1e', muted: '#76767c' },
   dark: { bg: '#0f0f11', text: '#ececee', muted: '#8e8e95' },
 } as const
-
-const SANS = `Inter, Geist, system-ui, 'PingFang SC', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei', sans-serif`
-const MONO = `'Geist Mono', ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace`
 
 /** The band's height in CSS pixels for a page or stage this tall: 12 % of it, 88 px at least. */
 export function bandHeight(pageHeight: number) {
@@ -100,117 +98,79 @@ export async function renderCaptionCards(
   cards: { title: string; detail?: string }[],
   options: { dir: string; width: number; height: number; place: CaptionPlace; theme: CaptionTheme }
 ) {
-  const files: string[] = []
-  if (!cards.length) return files
+  if (!cards.length) return []
   const theme = CAPTION_THEMES[options.theme]
   const band = options.place === 'band'
   // The band's type is sized for a 108 px band (a 900 px page) and grows with taller bands, so a card reads the
   // same in a big page; it never shrinks below that size.
   const k = Math.max(1, options.height / 108)
   const px = (n: number) => `${(n * k).toFixed(1)}px`
-  const page = await context.newPage()
-  try {
-    await page.setViewportSize({ width: options.width, height: band ? options.height : 240 })
-    const html = band
-      ? `<!doctype html><meta charset="utf-8"><style>
-          html, body { margin: 0; height: 100%; background: ${theme.bg}; }
-          body { display: flex; flex-direction: column; justify-content: center; align-items: center;
-            padding: 0 ${px(48)}; text-align: center; font-family: ${SANS}; }
-          .title { color: ${theme.text}; font-size: ${px(26)}; line-height: ${px(34)}; font-weight: 600; letter-spacing: -.01em; }
-          .detail { margin-top: ${px(4)}; color: ${theme.muted}; font: 500 ${px(16)}/${px(22)} ${MONO}; }
-          .detail:empty { display: none; }
-        </style><div class="title"></div><div class="detail"></div>`
-      : `<!doctype html><meta charset="utf-8"><style>
-          html, body { margin: 0; background: transparent; }
-          .plate { position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / .88), rgb(0 0 0 / .7) 50%, transparent); }
-          .text { position: absolute; left: 48px; right: 48px; bottom: 44px; font-family: ${SANS}; }
-          .title { color: #fff; font-size: 30px; line-height: 38px; font-weight: 600; letter-spacing: -.01em; }
-          .detail { margin-top: 8px; color: rgb(255 255 255 / .62); font: 500 18px/22px ${MONO}; }
-          .detail:empty { display: none; }
-        </style><div class="plate"></div><div class="text"><div class="title"></div><div class="detail"></div></div>`
-    for (const [index, card] of cards.entries()) {
-      await page.setContent(html)
-      await page.evaluate(
-        ([title, detail]) => {
-          document.querySelector('.title')!.textContent = title
-          document.querySelector('.detail')!.textContent = detail
-        },
-        [card.title, card.detail ?? ''] as const
-      )
-      await page.evaluate(() => document.fonts.ready)
+  const css = band
+    ? `body { height: 100%; background: ${theme.bg}; }
+       main { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+         align-items: center; padding: 0 ${px(48)}; text-align: center; }
+       .title { color: ${theme.text}; font-size: ${px(26)}; line-height: ${px(34)}; }
+       .detail { margin-top: ${px(4)}; color: ${theme.muted}; font: 500 ${px(16)}/${px(22)} ${MONO}; }`
+    : `body::before { content: ''; position: absolute; inset: 0;
+         background: linear-gradient(to top, rgb(0 0 0 / .88), rgb(0 0 0 / .7) 50%, transparent); }
+       main { position: absolute; left: 48px; right: 48px; bottom: 44px; }
+       .title { color: #fff; font-size: 30px; line-height: 38px; }
+       .detail { margin-top: 8px; color: rgb(255 255 255 / .62); font: 500 18px/22px ${MONO}; }`
+  return onPage(context, { width: options.width, height: band ? options.height : 240 }, async page => {
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>html { height: 100%; } body { margin: 0; } ${css}
+      main { font-family: ${SANS}; } .title { font-weight: 600; letter-spacing: -.01em; } .detail:empty { display: none; }
+      </style><main><div class="title"></div><div class="detail"></div></main>`)
+    const files: string[] = []
+    for (const [index, { title, detail = '' }] of cards.entries()) {
       // No named functions inside evaluate: some TypeScript loaders (tsx, esbuild keepNames) wrap them in a helper
       // the page doesn't have.
-      const lines = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>('.title, .detail')].reduce(
-          (sum, el) =>
-            sum +
-            (el.textContent
-              ? Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))
-              : 0),
-          0
-        )
-      )
+      const lines = await page.evaluate(async words => {
+        let sum = 0
+        for (const [i, el] of document.querySelectorAll<HTMLElement>('main > div').entries()) {
+          el.textContent = words[i]
+          await document.fonts.ready
+          if (words[i]) sum += Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))
+        }
+        return sum
+      }, [title, detail])
       if (lines > 2)
-        throw new Error(
-          `caption "${card.title}" runs to ${lines} lines; a card holds two at most, so cut the words`
-        )
+        throw new Error(`caption "${title}" runs to ${lines} lines; a card holds two at most, so cut the words`)
       const file = join(options.dir, `caption-${index}.png`)
-      // Two frames first, so the card is drawn at the new viewport size: on a Mac the first card, shot straight
-      // after the resize, once came out as the top-left part of a larger render, tiled 2 × 2.
-      await page.evaluate(
-        () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-      )
+      await painted(page)
       await page.screenshot({ path: file, omitBackground: !band })
       files.push(file)
     }
-  } finally {
-    await page.close()
-  }
-  return files
+    return files
+  })
 }
 
 /**
- * ffmpeg filter chains that put the cards on a video: the input `[source]`, `size` its pixel size, out to
- * `[v]` (yuv420p). With a band (`band` output pixels, even) the video is padded at the bottom in `bg` and each
- * card fades in over the band; without one each card is laid over the bottom. Card PNGs are looped still
- * inputs starting at input index `firstInput`. `output` and `format` change the output label and pixel format.
+ * Puts the cards on the video at `source`, `size` its pixel size, and returns the label of the result. With a band
+ * (`band` output pixels, even) the video is padded at the bottom in `bg` and each card fades in over the band; without
+ * one each card is laid over the bottom.
  */
-export function captionFilter(options: {
-  source: string
-  size: { width: number; height: number }
-  cues: (CaptionCue & { file: string })[]
-  firstInput: number
-  band: number
-  bg: string
-  end: number
-  fps: number
-  /** Output label, default `[v]`, and pixel format, default `yuv420p`. */
-  output?: string
-  format?: string
-}) {
-  const { cues, size } = options
+export function addCaptions(
+  graph: Graph,
+  source: string,
+  options: { size: Size; cues: (CaptionCue & { file: string })[]; band: number; bg: string }
+) {
+  const { cues, size, band } = options
   const FADE = 0.25
-  const inputs: string[] = []
-  const chains: string[] = []
-  let current = options.source
-  if (options.band) {
-    chains.push(
-      `${current}pad=${size.width}:${size.height + options.band}:0:0:color=0x${options.bg.slice(1)}[cb]`
-    )
+  let current = source
+  if (band) {
+    graph.add(`${current}pad=${size.width}:${size.height + band}:0:0:color=0x${options.bg.slice(1)}[cb]`)
     current = '[cb]'
   }
   cues.forEach((cue, i) => {
-    inputs.push(...stillInput(cue.file, options.fps))
     const start = Math.max(0, cue.start)
-    const stop = Math.min(cue.end, options.end)
+    const stop = Math.min(cue.end, graph.end)
     const fadeOut = Math.max(start + FADE, stop - FADE)
-    const scaled = options.band ? `scale=${size.width}:${options.band}` : `scale=${size.width}:-2`
-    chains.push(
-      `${held(options.firstInput + i, options.end, options.fps, `${scaled},format=rgba`)},fade=t=in:st=${start.toFixed(3)}:d=${FADE}:alpha=1,fade=t=out:st=${fadeOut.toFixed(3)}:d=${FADE}:alpha=1[c${i}]`,
+    graph.add(
+      `${graph.still(cue.file, `scale=${size.width}:${band || -2},format=rgba`)},` +
+        `fade=t=in:st=${start.toFixed(3)}:d=${FADE}:alpha=1,fade=t=out:st=${fadeOut.toFixed(3)}:d=${FADE}:alpha=1[c${i}]`,
       `${current}[c${i}]overlay=0:H-h:enable='between(t,${start.toFixed(3)},${stop.toFixed(3)})'[o${i}]`
     )
     current = `[o${i}]`
   })
-  chains.push(`${current}format=${options.format ?? 'yuv420p'}${options.output ?? '[v]'}`)
-  return { chains, inputs }
+  return current
 }
