@@ -13,6 +13,9 @@ import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
 import { keepCursorIn } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
+import { CLICK_EFFECTS, CURSOR_STYLES, cursorScript, resolveCursor } from '../src/cursor.ts'
+import { captionState, formatOf, lookLayout, lookPage, resolveLook, STAGES, type Box, type Format } from '../src/look.ts'
+import { DEFAULT_LOOK, LOOKS } from '../src/looks/index.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -400,10 +403,77 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   } catch {}
   if (mergeClicks([1, 3], [1.02, 2, 3.5]).join() !== '1,2,3,3.5') failures.push('mergeClicks')
 }
+// Looks: every one lays out in every format with its captions clear of the window, and the page fills the window.
+{
+  const inside = (box: Box, stage: { width: number; height: number }) =>
+    box.x >= 0 && box.y >= 0 && box.x + box.width <= stage.width && box.y + box.height <= stage.height
+  const apart = (a: Box, b: Box) =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+  if (!LOOKS[DEFAULT_LOOK]) failures.push('the default look is missing')
+  for (const [name, look] of Object.entries(LOOKS))
+    for (const format of Object.keys(STAGES) as Format[]) {
+      const at = `look ${name} ${format}`
+      const { window, captions } = look.formats[format]
+      if (!inside(window, STAGES[format]) || !inside(captions, STAGES[format])) failures.push(`${at}: off the stage`)
+      if (!apart(window, captions)) failures.push(`${at}: captions over the window`)
+      const page = lookPage(look, format)
+      const layout = lookLayout(look, page, STAGES[format].width, true, format)
+      if (layout.content.width !== window.width || layout.content.height !== window.height)
+        failures.push(`${at}: the page does not fill the window`)
+      const half = lookLayout(look, page, STAGES[format].width / 2, true, format)
+      if ([half.size, half.content, half.captions!].some(box => box.width % 2 || box.height % 2))
+        failures.push(`${at}: odd sizes in a preview`)
+      // Nothing to say: the window goes to the middle, with all its corners.
+      const bare = lookLayout(look, page, STAGES[format].width, false, format)
+      if (bare.captions || Math.abs(bare.content.x * 2 + bare.content.width - STAGES[format].width) > 2 || bare.corners.includes(' '))
+        failures.push(`${at}: no captions, and the window is not centred`)
+    }
+  // A page of its own shape keeps it.
+  const own = lookLayout(LOOKS.aura!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
+  if (own.width !== own.height) failures.push('lookLayout stretched a square page')
+  if (formatOf({ width: 1440, height: 900 }) !== 'wide' || formatOf({ width: 405, height: 720 }) !== 'tall')
+    failures.push('formatOf')
+  for (const name of ['nope', 'constructor'])
+    try {
+      resolveLook(name, LOOKS)
+      failures.push(`resolveLook accepts "${name}"`)
+    } catch {}
+  // The opening caption is in place on frame one, a later one enters, leaves by its end, and the last one stays.
+  const cues = [
+    { start: 0, end: 2, title: 'a' },
+    { start: 2, end: 4, title: 'b' },
+    { start: 5, end: 8, title: 'c' },
+  ]
+  const at = (t: number, list = false) => captionState(cues, t, { end: 8, settle: 600, list })
+  if (at(0).since !== 600 || at(0).opacity !== 1) failures.push('captionState: the opening caption is not in place')
+  if (at(2.1).index !== 1 || at(2.1).since !== 100) failures.push('captionState: entrance')
+  if (at(3.9).opacity !== 0.5 || at(4.5).index !== -1) failures.push('captionState: exit')
+  if (at(7.99).opacity !== 1 || at(8).index !== 2) failures.push('captionState: the last caption left')
+  const list = at(6.5, true)
+  if (list.done!.join() !== '1,1,0.5' || list.on!.join() !== '0,0,1') failures.push(`captionState list: ${JSON.stringify(list)}`)
+}
+
+// The cursor: every pointer and press builds a script that parses; names go in as data; wrong names fail.
+{
+  for (const style of CURSOR_STYLES)
+    for (const click of CLICK_EFFECTS) new Function(cursorScript('ease', { style, click, name: '</script>`${1}' }))
+  if (resolveCursor().style !== 'arrow' || resolveCursor('touch').click !== 'ring') failures.push('resolveCursor defaults')
+  if (resolveCursor({ size: 'large' }).size !== 1.5 || resolveCursor({ size: '2' as never }).size !== 2 || resolveCursor().size !== 1)
+    failures.push('resolveCursor sizes')
+  for (const bad of [{ size: 'giant' }, { size: 0 }, { size: 9 }, { size: 'toString' }, { style: 'hand' }, { click: 'boom' }])
+    try {
+      resolveCursor(bad as never)
+      failures.push(`resolveCursor accepts ${JSON.stringify(bad)}`)
+    } catch {}
+  try {
+    cursorScript('ease', { avatar: 'me.txt' })
+    failures.push('cursorScript accepts a text file as a picture')
+  } catch {}
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor`
 )

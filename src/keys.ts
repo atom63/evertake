@@ -107,7 +107,7 @@ export function keyCues(presses: KeyPress[], end: number): KeyCue[] {
 }
 
 /** The caps' look, all of it: sizes in units of `unit()`, 1 px in a 1920 × 1200 picture. Change it here. */
-const KEY_STYLE = {
+export const KEY_STYLE = {
   font: `Inter, Geist, -apple-system, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif`,
   text: '#18181b',
   face: '#ffffff',
@@ -123,6 +123,8 @@ const KEY_STYLE = {
   symbol: 42,
   depth: 6,
 }
+
+export type KeyStyle = typeof KEY_STYLE
 
 /** The symbols as drawings, so they don't depend on the fonts of the machine that records. 24 px box, stroked. */
 const SYMBOLS: Record<string, string> = {
@@ -149,7 +151,7 @@ export function keyStripHeight(size: { width: number; height: number }) {
 export async function renderKeyCaps(
   context: BrowserContext,
   cues: KeyCue[],
-  options: { dir: string; size: { width: number; height: number } }
+  options: { dir: string; size: { width: number; height: number }; style?: Partial<KeyStyle> }
 ) {
   const files: { up: string; pressed: string }[] = []
   if (!cues.length) return files
@@ -158,7 +160,7 @@ export async function renderKeyCaps(
   const page = await context.newPage()
   try {
     await page.setViewportSize({ width: options.size.width, height: keyStripHeight(options.size) })
-    const k = KEY_STYLE
+    const k = { ...KEY_STYLE, ...options.style }
     await page.setContent(`<!doctype html><meta charset="utf-8"><style>
       html, body { margin: 0; height: 100%; background: transparent; }
       body { display: flex; justify-content: center; align-items: center; gap: ${px(k.gap)}; }

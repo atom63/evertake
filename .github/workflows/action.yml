@@ -26,7 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          # No `cache: pnpm`: the runner keeps its pnpm store on disk, and that cache is the whole store (800 MB), whose
+          # download can stall for longer than this job may take.
       - uses: ./
         with:
           working-directory: examples/basic
