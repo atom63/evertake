@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { CDPSession, Locator, Page } from 'playwright'
 import {
   ANNOTATION_SIZES,
@@ -13,6 +13,7 @@ import {
   annotationScript,
 } from './annotate.ts'
 import { type CameraMove, cameraFilter, cameraLegs, settle } from './camera.ts'
+import { type CarryControl, carryScript, FILE_CHIP_WIDTH } from './carry.ts'
 import { type ClockControl, clockScript, framesFor } from './clock.ts'
 import {
   bandHeight,
@@ -20,6 +21,7 @@ import {
   type CaptionOptions,
   captionFilter,
   captionWarnings,
+  OVERLAY_TEXT_HEIGHT,
   renderCaptionCards,
   writeSrt,
 } from './captions.ts'
@@ -33,6 +35,15 @@ import {
   renderFrame,
   resolveFrame,
 } from './frame.ts'
+import {
+  KEY_LINGER,
+  type KeyPress,
+  keyCaps,
+  keyCues,
+  keyFilter,
+  parseKeys,
+  renderKeyCaps,
+} from './keys.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { revealDelta, wheelMoved } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
@@ -220,10 +231,13 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
     // pixels, so the end of a slow ease would hold still for frames at a time).
     let pinned = false
     const moveTo = (x, y) => { cursor.style.transform = 'translate(' + x + 'px,' + y + 'px)' }
-    window.__demoCursorAt = (x, y) => { pinned = true; moveTo(x, y) }
+    window.__demoCursorAt = (x, y) => { pinned = true; moveTo(x, y); window.__demoCarry?.at(x, y) }
     const place = (e) => { if (!pinned) moveTo(e.clientX, e.clientY) }
     window.addEventListener('mousemove', place, true)
     window.addEventListener('pointermove', place, true)
+    // A native drag sends the page drag events instead of mouse events, and may end without a mouseup.
+    window.addEventListener('dragover', place, true)
+    for (const type of ['drop', 'dragend']) window.addEventListener(type, () => cursor.removeAttribute('data-down'), true)
     window.addEventListener('mousedown', (e) => {
       place(e)
       if (pinned) { const box = cursor.getBoundingClientRect(); e = { clientX: box.left, clientY: box.top } }
@@ -381,6 +395,10 @@ export class Director {
   private specCount = 0
   /** Mouse presses on the scene clock: on the stepped clock, the time of the first frame that shows each. */
   private presses: number[] = []
+  /** `key()` presses on the scene clock. */
+  private keys: KeyPress[] = []
+  /** Files on their way in from the desktop: while set, the cursor sends the page drag events, not mouse events. */
+  private files?: { paths: string[]; entered: boolean }
   /** When each mouse press shows, in video seconds. Set by `encode()`. */
   clicks: number[] = []
   readonly page: Page
@@ -436,6 +454,7 @@ export class Director {
     await page.addInitScript(timeScript)
     await page.addInitScript(clockScript)
     await page.addInitScript(cursorScript(motion.ease.css, cursorLabel, cursorColor))
+    await page.addInitScript(carryScript)
   }
 
   /** Seconds since recording started, on the scene clock (frames filmed / fps, or real time slowed by `slowmo`). */
@@ -539,6 +558,7 @@ export class Director {
     mkdirSync(this.frameDir, { recursive: true })
     await this.page.evaluate(timeScript)
     await this.page.evaluate(cursorScript(this.motion.ease.css, this.cursorLabel, this.cursorColor))
+    await this.page.evaluate(carryScript)
     await this.page.mouse.move(this.x, this.y)
     this.presses = []
     await this.takePresses() // the clicks `setup` made
@@ -678,7 +698,7 @@ export class Director {
       const arc = Math.sin(Math.PI * t) * bow
       this.x = fromX + (x - fromX) * t + nx * arc
       this.y = fromY + (y - fromY) * t + ny * arc
-      await this.page.mouse.move(this.x, this.y)
+      await this.point()
       // Stepped: exactly one frame per step, so the cursor never moves twice in one frame and holds in the next.
       if (this.stepped) {
         await this.step()
@@ -691,6 +711,26 @@ export class Director {
     this.x = x
     this.y = y
     return ms
+  }
+
+  /** Tells the page where the cursor is. */
+  private async point() {
+    if (!this.files) return this.page.mouse.move(this.x, this.y)
+    const { width, height } = this.viewport
+    if (this.x < 0 || this.y < 0 || this.x >= width || this.y >= height) return
+    if (!this.files.entered) await this.dragFiles('dragEnter')
+    this.files.entered = true
+    await this.dragFiles('dragOver')
+  }
+
+  /** One step of a drag of real files from the desktop (Chromium's own, so the page gets real `File`s). */
+  private async dragFiles(type: 'dragEnter' | 'dragOver' | 'drop') {
+    await this.cdp!.send('Input.dispatchDragEvent', {
+      type,
+      x: this.x,
+      y: this.y,
+      data: { items: [], files: this.files!.paths, dragOperationsMask: 1 },
+    })
   }
 
   private async center(target: Locator, ax = 0.5, ay = 0.5) {
@@ -764,9 +804,21 @@ export class Director {
     await this.press()
   }
 
-  /** Clicks a field, selects its text and types like a person. */
-  async type(target: Locator, text: string, delay = 120) {
-    await this.click(target)
+  /**
+   * Clicks a field, selects its text and types like a person. `click: false` types without the cursor, for a
+   * field a shortcut has just opened and focused.
+   */
+  async type(
+    target: Locator,
+    text: string,
+    options: number | { delay?: number; click?: boolean } = {}
+  ) {
+    const { delay = 120, click = true } = typeof options === 'number' ? { delay: options } : options
+    if (click) await this.click(target)
+    else {
+      await this.visible(target)
+      await target.focus()
+    }
     await this.page.keyboard.press('ControlOrMeta+A')
     await this.wait(160)
     // Each keystroke re-renders; pace the typing at `delay` per character however long the renders take.
@@ -779,7 +831,32 @@ export class Director {
     })
   }
 
-  /** Opens a custom select by its trigger id and picks the option with `value` (see `UiAdapter`). */
+  /**
+   * Presses a key or a combination, `Enter` or `Meta+K`, and shows it as keycaps at the bottom of the video: they
+   * appear, go down as the page gets the keys, and stay a second after. The next `key()` replaces them; the same
+   * one presses them again. `show` puts other keys on the caps (`Meta+K` where a Linux machine records
+   * `Control+K`), or none with `false`.
+   */
+  async key(combo: string, options: { show?: string | false } = {}) {
+    const keys = parseKeys(combo)
+    const caps = options.show === false ? [] : keyCaps(parseKeys(options.show ?? combo))
+    const start = this.now()
+    if (caps.length) {
+      const last = this.keys[this.keys.length - 1]
+      const showing = last && last.caps.join() === caps.join() && start < last.up + KEY_LINGER
+      // Long enough to see the caps before they go down; caps that are up already need no wait.
+      await this.hold(showing ? 80 : 320)
+    }
+    // On the stepped clock, the next frame is the first to show what happens now.
+    const next = () => this.now() + (this.stepped ? 1 / this.fps : 0)
+    const down = next()
+    for (const key of keys) await this.page.keyboard.down(key)
+    await this.wait(110)
+    const up = next()
+    for (const key of [...keys].reverse()) await this.page.keyboard.up(key)
+    if (caps.length) this.keys.push({ caps, start, down, up })
+  }
+
   /** Waits, filming, until `target` is visible (30 s of scene time at most). */
   private async visible(target: Locator) {
     await this.until(
@@ -789,6 +866,7 @@ export class Director {
     )
   }
 
+  /** Opens a custom select by its trigger id and picks the option with `value` (see `UiAdapter`). */
   async select(id: string, value: string) {
     await this.click(this.ui.selectTrigger(this.page, id))
     const option = this.ui.option(this.page, value)
@@ -831,6 +909,100 @@ export class Director {
       await this.page.mouse.up()
       return planned / 1000
     })
+  }
+
+  /**
+   * Picks up `source` and drops it on `target` (an element, or a viewport point): a card to another column, a row
+   * to a new place in its list, a node on a canvas. Works with native drag and drop and with pointer events.
+   * `grab` is where on the source the cursor takes hold and `ax`, `ay` where on the target it lets go, both 0..1
+   * (default the middle; `ay: 0.9` drops near the target's bottom). The target is measured before the drag, or
+   * after scrolling to it with the source in hand when it is out of view.
+   */
+  async dragTo(
+    source: Locator,
+    target: Locator | { x: number; y: number },
+    options: {
+      grab?: { ax?: number; ay?: number }
+      ax?: number
+      ay?: number
+      ms?: number
+      pause?: number
+    } = {}
+  ) {
+    const pause = options.pause ?? 260
+    const place = async () => {
+      if ('x' in target) return target
+      const box = await target.boundingBox()
+      if (!box) throw new Error(`dragTo: ${target} has no box`)
+      return { x: box.x + box.width * (options.ax ?? 0.5), y: box.y + box.height * (options.ay ?? 0.5) }
+    }
+    const inView = (point: { x: number; y: number }) =>
+      point.x >= 0 && point.y >= 0 && point.x < this.viewport.width && point.y < this.viewport.height
+    if (!('x' in target)) await this.visible(target)
+    await this.hover(source, options.grab)
+    await this.wait(160)
+    let point = await place()
+    // The page re-renders all along a drag; pace it as planned however long that takes.
+    await this.animate(async () => {
+      const begin = this.now()
+      await this.page.mouse.down()
+      await this.wait(140)
+      let planned = 140 + pause
+      if (!inView(point) && !('x' in target)) {
+        await this.reveal(target)
+        planned += (this.now() - begin) * 1000 - 140
+        point = await place()
+      }
+      if (!inView(point))
+        throw new Error(`dragTo: the drop point (${point.x.toFixed()}, ${point.y.toFixed()}) is out of view`)
+      this.keepInShot(point)
+      planned += await this.moveTo(point.x, point.y, options.ms ?? 900)
+      await this.wait(pause)
+      await this.page.mouse.up()
+      return planned / 1000
+    })
+    await this.putDown()
+  }
+
+  /**
+   * Drops files from the desktop on `target`: the cursor leaves the page by its nearer side and comes back with
+   * them, shown as a chip with the first file's name. `files` are paths, from the folder evertake runs in; the page
+   * gets the real files.
+   */
+  async dropFiles(
+    target: Locator,
+    files: string | string[],
+    options: { ax?: number; ay?: number; ms?: number; pause?: number } = {}
+  ) {
+    const paths = [files].flat().map(file => resolve(file))
+    if (!paths.length) throw new Error('dropFiles: no files')
+    for (const path of paths) if (!existsSync(path)) throw new Error(`dropFiles: no file at ${path}`)
+    const point = await this.center(target, options.ax, options.ay)
+    const outside = this.x < this.viewport.width / 2 ? -FILE_CHIP_WIDTH : this.viewport.width + 24
+    await this.moveTo(outside, (this.y + point.y) / 2, 600)
+    await this.page.evaluate(
+      names => (window as unknown as { __demoCarry: CarryControl }).__demoCarry.files(names),
+      paths.map(path => basename(path))
+    )
+    this.files = { paths, entered: false }
+    this.keepInShot(point)
+    const pause = options.pause ?? 260
+    await this.animate(async () => {
+      const ms = await this.moveTo(point.x, point.y, options.ms ?? 1000)
+      await this.wait(pause)
+      return (ms + pause) / 1000
+    })
+    await this.dragFiles('drop')
+    this.files = undefined
+    await this.putDown()
+    await this.page.mouse.move(this.x, this.y)
+  }
+
+  /** Takes the dragged picture away, for a page that swallowed the events that end a drag. */
+  private putDown() {
+    return this.page.evaluate(() =>
+      (window as unknown as { __demoCarry?: CarryControl }).__demoCarry?.drop()
+    )
   }
 
   /** The slider with that accessible name (its label). */
@@ -1196,6 +1368,18 @@ export class Director {
         file: caption.file!,
       }))
     const band = cues.length ? heightsAt(contentWidth).band : 0
+    // Keycaps go over the picture and its captions, but clear of the words in a lower third.
+    const keys = keyCues(
+      this.keys.map(({ caps, start, down, up }) => ({
+        caps,
+        start: warp(start),
+        down: warp(shown(down)),
+        up: warp(shown(up)),
+      })),
+      end
+    )
+    const format = layout ? 'rgba' : 'yuv420p'
+    const output = layout ? '[content]' : '[v]'
     const overlay = captionFilter({
       source: '[base]',
       size,
@@ -1205,11 +1389,28 @@ export class Director {
       bg: CAPTION_THEMES[this.captionTheme].bg,
       end,
       fps: FPS,
-      output: layout ? '[content]' : '[v]',
-      format: layout ? 'rgba' : 'yuv420p',
+      output: keys.length ? '[carded]' : output,
+      format,
     })
     const chains = [`[0:v]${base}[base]`, ...overlay.chains]
     const inputs = overlay.inputs
+    if (keys.length) {
+      const lowerThird = cues.length > 0 && !band
+      const caps = keyFilter({
+        source: '[carded]',
+        size,
+        cues: keys,
+        files: await renderKeyCaps(this.page.context(), keys, { dir: this.frameDir, size }),
+        firstInput: 1 + cues.length,
+        bottom:
+          size.height * 0.03 +
+          (lowerThird ? (OVERLAY_TEXT_HEIGHT * size.width) / this.viewport.width : 0),
+        fps: FPS,
+        output: '[keyed]',
+      })
+      chains.push(...caps.chains, `[keyed]format=${format}${output}`)
+      inputs.push(...caps.inputs)
+    }
     if (frame && layout) {
       const files = await renderFrame(
         this.page.context(),
@@ -1221,7 +1422,7 @@ export class Director {
         source: '[content]',
         layout,
         files,
-        firstInput: 1 + cues.length,
+        firstInput: 1 + inputs.filter(arg => arg === '-i').length,
         end,
         fps: FPS,
         output: '[v]',

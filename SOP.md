@@ -280,8 +280,11 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | Call | What it does |
 | --- | --- |
 | `click(locator, { ax, ay, dwell })` | Moves the cursor in an arc, wheel-scrolls the target into view if needed, clicks. |
-| `type(locator, text, delay)` | Clicks the field, selects all, types one character at a time (CJK works). |
+| `type(locator, text, delay)` | Clicks the field, selects all, types one character at a time (CJK works). `{ delay, click: false }` types without the cursor, into a field a shortcut just opened. |
 | `drag(slider, stops, { msPerStop, pause })` | Drags a slider thumb through positions 0..1 along its track. |
+| `dragTo(source, target, { grab, ax, ay, ms, pause })` | Picks up an element and drops it on another, or on a viewport point: cards, sortable rows, canvas nodes. Native drag and drop and pointer-event drags both work. `grab: { ax, ay }` is where it takes hold, `ax`, `ay` where it lets go (0..1, default the middle). |
+| `dropFiles(target, files, { ax, ay, ms, pause })` | Drags real files in from outside the page and drops them on the target. Paths start at the folder you run evertake in. |
+| `key(combo, { show })` | Presses `Enter`, `Meta+K`, `Ctrl+Shift+P`, … and shows it as keycaps. `show` puts other keys on the caps, `false` none. See "Shortcuts" below. |
 | `select(triggerId, value)` | Opens a custom select by its trigger id and clicks the option. Native `<select>`: use `click` + `page.selectOption`. |
 | `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
 | `hover(locator)` / `press()` / `moveTo(x, y, ms)` | The parts of a click, and a bare cursor move. |
@@ -294,6 +297,19 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
 | `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. In a band under the video, or a lower third (`captions.place`). Rendered by the browser, so any script works. Two lines at most. |
 | `mark(locator, label, { guides })` / `unmark()` | Spec marks on a control, and fading them out. |
+
+### Shortcuts
+
+`d.key('Meta+K')` shows the caps, presses them as the page gets the keys and leaves them up for a second; the next
+`key()` replaces them, and the same key again presses the same caps. They sit at the bottom of the picture in screen
+space, so the camera doesn't zoom them and a modal can't cover them.
+
+- **Names.** Playwright's (`Enter`, `ArrowDown`, `Meta`, `Control`, `Alt`, `Shift`), plus `Cmd`, `Ctrl`, `Option`,
+  `Esc`. A combination with ⌘ shows a Mac's symbols (⌘ ⇧ P), any other shows words (Ctrl Shift P).
+- **An app that checks the platform.** `Mod+K` presses ⌘ on a Mac and Ctrl elsewhere. To record on Linux and show a
+  Mac's keys: `d.key('Mod+K', { show: 'Meta+K' })`.
+- **Browser and system shortcuts** (a new tab, the app switcher) do nothing: only the page gets the keys.
+- With the click sound on, keys stay silent: it follows mouse presses. `dropFiles` has no press, so it is silent too.
 
 ### UI adapter
 
@@ -316,6 +332,9 @@ ui: {
   and `mousedown`. Playwright's mouse drives the UI, so what the cursor does is what happened, drags included.
   The cursor is a solid near-black arrow with a white outline (`cursorColor` for your brand colour) and,
   if you set `cursorLabel`, a name tag at its lower right like a multiplayer cursor (default: none).
+- **Things in hand:** a native drag's picture is drawn by the operating system, not the page, so no screenshot holds
+  it. An init script draws it instead: a copy of the dragged element (or what the page gave `setDragImage`) under the
+  cursor. It works for `page.mouse` too. A drag inside an `<iframe>` shows without it.
 - **Frame by frame (default, `clock: 'frames'`):** while filming, the page's clock stands still. An init script
   takes over `Date`, `performance.now()`, timers and animation frames, and CDP freezes the document timeline. For
   each frame the director moves the clock on 1 / fps (timers fire in order, every running CSS transition and Web
@@ -362,6 +381,7 @@ ui: {
 | A scene fails with a timeout | Open `demos/<scene>.failed.png`; usually a renamed label or id. |
 | `slider has no box` | The adapter can't find the thumb or track: set `ui.sliderThumb` / `ui.sliderTrack`. |
 | The control being changed is out of shot | Lower the zoom, or `focus` on it before the action. |
+| `dragTo` moves but nothing lands | The page wants another drop point: set `ax` / `ay`, or `grab` for a drag handle. A list that waits for a long press needs `hover`, `page.mouse.down()`, `hold`, `moveTo`, `page.mouse.up()`. |
 | Video too long | Drop a beat (rule 2), then shorten `hold()`s; stalls are already cut. |
 | Animation hard to see | Change a structural setting end to end (rule 5). |
 | Spec marks in the wrong place | The element moved without scrolling (a popover opened): `unmark()` before, or mark after. |

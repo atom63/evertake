@@ -14,6 +14,7 @@ const out = join(example, 'demos/preview')
 const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: example, stdio: 'inherit' })
 const manifest = join(example, 'demos/manifest.json')
 run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
+run(['--preview', '--click-sound', 'board', 'palette']) // each fails if the page did not get its drag, file or keys
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
 const browserOut = join(example, 'demos/browser')
@@ -93,6 +94,8 @@ const expected = [
   { file: 'rings.mp4', width: 960, min: 8, max: 30, srt: true },
   { file: 'rings.spec.mp4', width: 960, min: 8, max: 30, srt: true },
   { file: 'rings.vertical.mp4', width: 540, height: 960, min: 8, max: 30, srt: true, gif: true },
+  { file: 'board.mp4', width: 960, min: 6, max: 20, srt: true },
+  { file: 'palette.mp4', width: 960, min: 4, max: 20, srt: true },
   { file: 'divider.mp4', width: 960, min: 4, max: 30, srt: false },
   { file: 'details.mp4', width: 960, min: 6, max: 40, srt: true },
 ]

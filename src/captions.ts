@@ -42,6 +42,9 @@ export function bandHeight(pageHeight: number) {
   return Math.round(Math.max(88, pageHeight * 0.12))
 }
 
+/** How far up from the bottom an overlay card's words can reach (two lines), in CSS pixels. */
+export const OVERLAY_TEXT_HEIGHT = 136
+
 // A rule of thumb, not a standard: about 15 characters a second in English, 6 in Chinese, 1.5 s at least.
 const CJK = /[　-鿿가-힯＀-￯]/g
 
