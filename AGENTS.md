@@ -39,7 +39,8 @@ pull request could run code on that machine.
 
 Merging a pull request that raises `version` in `package.json` stages it on npm (`.github/workflows/publish.yml`). It
 is public once YZ approves it with 2FA under Staged Packages on npmjs.com. To prepare one, run `pnpm changeset version`
-and commit the result. Don't add a token that can publish directly.
+and commit the result. Until the `NPM_STAGE_TOKEN` secret is set, the
+workflow skips. Don't add a token that can publish directly.
 
 ## Rules
 

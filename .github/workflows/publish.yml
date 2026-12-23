@@ -3,7 +3,8 @@
 # Staged Packages, which works from a phone (https://docs.npmjs.com/staged-publishing).
 #
 # The NPM_STAGE_TOKEN secret is a granular token for evertake alone, "Read and write (stage only)", so it can't
-# publish by itself. It expires: when this fails with a 401, make a new one and replace the secret.
+# publish by itself. Without the secret the run skips and stays green. The token expires: when this fails with a 401,
+# make a new one and replace the secret.
 #
 # This runs on YZ's Mac mini like ci.yml. npm's Trusted Publishing needs no token or approval but only accepts
 # GitHub-hosted runners, which don't start for this account. BEFORE the repo goes public (launch 2027-01-12), move
@@ -36,7 +37,14 @@ jobs:
           node-version: 24
       - name: Decide what to stage
         id: release
-        run: node scripts/release-tag.mjs >> "$GITHUB_OUTPUT"
+        env:
+          HAS_TOKEN: ${{ secrets.NPM_STAGE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = true ]; then
+            node scripts/release-tag.mjs >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing staged: the NPM_STAGE_TOKEN secret is not set."
+          fi
       - if: steps.release.outputs.tag
         run: pnpm install --frozen-lockfile
       - if: steps.release.outputs.tag
@@ -52,7 +60,6 @@ jobs:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
         run: |
-          [ -n "$NODE_AUTH_TOKEN" ] || { echo "::error::The NPM_STAGE_TOKEN secret is missing."; exit 1; }
           echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
           npx --yes npm@12.2.3 stage publish ./*.tgz --ignore-scripts --access public --tag "$TAG"
           echo "Staged. Approve it on npmjs.com under Staged Packages." >> "$GITHUB_STEP_SUMMARY"
