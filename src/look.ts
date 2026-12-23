@@ -93,6 +93,11 @@ export interface LookOptions {
   name: string
   /** The product's brand colour (any CSS colour): the look builds its ground and highlights from it. */
   accent?: string
+  /**
+   * The page's width in CSS pixels, over the look's: a narrower page makes the app's UI larger in the same window. One
+   * number for every format, or one for each (`wide` 16:9, `square` 1:1, `tall` 9:16).
+   */
+  page?: number | Partial<Record<Format, number>>
 }
 
 /** A look picked and coloured: what `Director.encode` draws. */
@@ -113,7 +118,23 @@ export function resolveLook(
   const look = Object.hasOwn(looks, options.name) ? looks[options.name] : undefined
   if (!look)
     throw new Error(`unknown look "${options.name}": use ${Object.keys(looks).join(', ')}`)
-  return { name: options.name, look, accent: options.accent ?? look.accent, format }
+  return { name: options.name, look: withPage(look, options.page), accent: options.accent ?? look.accent, format }
+}
+
+/** The look with other page widths. */
+function withPage(look: Look, page: LookOptions['page']): Look {
+  if (page === undefined) return look
+  const formats = { ...look.formats }
+  const widths = typeof page === 'number' ? { wide: page, square: page, tall: page } : page
+  for (const [format, width] of Object.entries(widths)) {
+    if (!Object.hasOwn(formats, format))
+      throw new Error(`look page: unknown format "${format}"; use ${Object.keys(formats).join(', ')}`)
+    if (width === undefined) continue
+    if (!(Number.isInteger(width) && width >= 280 && width <= 3000))
+      throw new Error(`look page: ${width} is not a page width in CSS pixels, a whole number from 280 to 3000`)
+    formats[format as Format] = { ...formats[format as Format], page: width }
+  }
+  return { ...look, formats }
 }
 
 /** The format nearest a page's shape. */
