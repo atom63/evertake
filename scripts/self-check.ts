@@ -11,6 +11,7 @@ import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
+import { keepCursorIn } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
@@ -214,6 +215,23 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   })
   if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
+}
+// The cursor stays in a moving shot: held at its edge with room for the arrow, but never pushed off its target.
+{
+  const wide = { left: 0, top: 0, right: 1000, bottom: 600 }
+  const close = { left: 100, top: 100, right: 600, bottom: 400 }
+  const at = { x: 500, y: 300 }
+  const keep = (x: number, y: number, target = at, last = at) => {
+    const p = keepCursorIn({ x, y }, close, { shot: wide, at: last }, { shot: close, at: target })
+    return `${p.x},${p.y}`
+  }
+  const cases = [
+    [keep(300, 200), '300,200'],
+    [keep(900, 50), '574,100'],
+    [keep(20, 500), '100,374'],
+    [keep(595, 200, { x: 595, y: 200 }), '595,200'],
+  ]
+  for (const [got, want] of cases) if (got !== want) failures.push(`keepCursorIn: ${got}, want ${want}`)
 }
 // Shortcuts: what the page gets, what the caps say, and how long they stay.
 {

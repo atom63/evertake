@@ -76,6 +76,42 @@ export function cameraAt(
   return shot
 }
 
+/** The part of the page a shot shows, in page pixels. */
+export function shotRect(shot: Shot, viewport: { width: number; height: number }) {
+  const width = viewport.width / shot.zoom
+  const height = viewport.height / shot.zoom
+  return {
+    left: shot.cx * viewport.width - width / 2,
+    top: shot.cy * viewport.height - height / 2,
+    right: shot.cx * viewport.width + width / 2,
+    bottom: shot.cy * viewport.height + height / 2,
+  }
+}
+
+type Rect = ReturnType<typeof shotRect>
+
+/** Room for the cursor's arrow, which hangs right of and below its point, in page pixels. */
+const ARROW = 26
+
+/**
+ * Where the cursor goes while the camera moves: `point`, or the nearest place in the shot. The whole arrow stays in
+ * view, except as far as it already hung over an edge of the last frame's shot (`from`, with the cursor at `last`),
+ * or will at the place it is going (`target`, in the shot the camera is moving to): so it never jumps.
+ */
+export function keepCursorIn(
+  point: { x: number; y: number },
+  shot: Rect,
+  from: { shot: Rect; at: { x: number; y: number } },
+  to: { shot: Rect; at: { x: number; y: number } }
+) {
+  const room = (edge: 'right' | 'bottom', axis: 'x' | 'y') =>
+    Math.max(0, Math.min(ARROW, from.shot[edge] - from.at[axis], to.shot[edge] - to.at[axis]))
+  return {
+    x: Math.max(shot.left, Math.min(point.x, shot.right - room('right', 'x'))),
+    y: Math.max(shot.top, Math.min(point.y, shot.bottom - room('bottom', 'y'))),
+  }
+}
+
 /**
  * Lays camera moves out in video time: each leg starts where the camera is, lasts exactly `motion.seconds` and
  * begins no earlier than the previous leg lands (point to point, never blended). A move to where the camera
