@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bandHeight, frameLayout } from '../dist/index.js'
+import { checkCursorInShot } from './e2e-cursor.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const example = join(root, 'examples/basic')
@@ -12,6 +13,7 @@ const bin = join(root, 'bin/evertake.mjs')
 const out = join(example, 'demos/preview')
 
 const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: example, stdio: 'inherit' })
+await checkCursorInShot()
 const manifest = join(example, 'demos/manifest.json')
 run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 // Each scene fails if the page did not get its drag, file or keys, and the cursor may never leave the shot.

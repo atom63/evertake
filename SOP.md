@@ -496,8 +496,9 @@ ui: {
   it. An init script draws it instead: a copy of the dragged element (or what the page gave `setDragImage`) under the
   cursor. It works for `page.mouse` too. A drag inside an `<iframe>` shows without it.
 - **Cursor in shot:** the cursor never leaves the picture. A move to a point out of shot re-aims the camera, and while
-  the camera moves the cursor is held at the edge of the shot until its target comes into view. The encode warns if a
-  scene that drives `page.mouse` itself loses it.
+  the camera moves the cursor is held at the edge of the shot until its target comes into view. A cursor at rest goes
+  along with the camera, and the arc of a move stays inside the shot. The encode warns if a scene that drives
+  `page.mouse` itself loses it.
 - **Frame by frame (default, `clock: 'frames'`):** while filming, the page's clock stands still. An init script
   takes over `Date`, `performance.now()`, timers and animation frames, and CDP freezes the document timeline. For
   each frame the director moves the clock on 1 / fps (timers fire in order, every running CSS transition and Web
