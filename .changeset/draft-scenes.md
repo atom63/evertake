@@ -11,3 +11,4 @@
   waits and the run says by how much; before, it was only a warning.
 - The agent skill drafts until the scene is right and then records once.
 - `focus()` takes a selector, as `frame()` does.
+- `evertake sheet` works with an ffmpeg built without FreeType, such as Homebrew's.

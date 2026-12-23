@@ -1,4 +1,9 @@
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { Browser } from 'playwright'
 import { PHONE_WIDTH, storyboardGrid, storyboardTimes } from './draft.ts'
 
 /**
@@ -13,8 +18,11 @@ export function sheetGrid(seconds: number, portrait: boolean) {
   return { step, columns, rows: Math.ceil(tiles / columns), width: portrait ? 240 : 384 }
 }
 
-/** Writes a video's contact sheet: a tile at even steps or, with `beats`, a storyboard of those moments. */
-export function makeSheet(video: string, out: string, beats?: number[]) {
+/**
+ * Writes a video's contact sheet: a tile at even steps or, with `beats`, a storyboard of those moments. The browser lays it
+ * out, because an ffmpeg without FreeType (Homebrew's) can't write the times.
+ */
+export async function makeSheet(browser: Browser, video: string, out: string, beats?: number[]) {
   const info = execFileSync(
     'ffprobe',
     ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate:format=duration', '-of', 'json', video],
@@ -24,32 +32,44 @@ export function makeSheet(video: string, out: string, beats?: number[]) {
     streams: { width: number; height: number; r_frame_rate: string }[]
     format: { duration: string }
   }
-  const { width = 1, height = 1, r_frame_rate = '60/1' } = streams[0] ?? {}
+  const { width: across, height: down, r_frame_rate: rate } = streams[0]
   const seconds = Number(format.duration)
-  let grid = sheetGrid(seconds, height > width)
-  let pick = `fps=1/${grid.step}`
+  let { columns, width, step } = sheetGrid(seconds, down > across)
+  let pick = `fps=1/${step}`
+  let timeOf = (tile: number) => tile * step
   if (beats) {
-    const { columns, most } = storyboardGrid(height > width, height === width)
-    const [frames, per] = r_frame_rate.split('/').map(Number)
-    const times = storyboardTimes(beats, seconds, most)
+    const grid = storyboardGrid(down > across, down === across)
+    const [frames, per] = rate.split('/').map(Number)
+    const times = storyboardTimes(beats, seconds, grid.most)
     const shown = [...new Set(times.map(time => Math.round((time * frames) / per)))]
-    grid = { step: 0, columns, rows: Math.ceil(shown.length / columns), width: PHONE_WIDTH }
+    columns = grid.columns
+    width = PHONE_WIDTH
     pick = `select='${shown.map(n => `eq(n,${n})`).join('+')}'`
+    timeOf = tile => (shown[tile] * per) / frames
   }
-  execFileSync(
-    'ffmpeg',
-    [
-      '-v',
-      'error',
-      '-y',
-      '-i',
-      video,
-      '-vf',
-      `${pick},scale=${grid.width}:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=${grid.columns}x${grid.rows}`,
-      '-frames:v',
-      '1',
-      out,
-    ],
-    { stdio: 'inherit' }
-  )
+  const dir = mkdtempSync(join(tmpdir(), 'evertake-sheet-'))
+  const page = await browser.newPage()
+  try {
+    execFileSync(
+      'ffmpeg',
+      ['-v', 'error', '-i', video, '-vf', `${pick},setpts=N/FRAME_RATE/TB,scale=${width}:-1`, '-q:v', '2', join(dir, '%03d.jpg')],
+      { stdio: 'inherit' }
+    )
+    const tiles = readdirSync(dir).sort()
+    writeFileSync(
+      join(dir, 'sheet.html'),
+      `<!doctype html><style>
+        body { margin: 0; display: grid; grid-template-columns: repeat(${columns}, ${width}px); background: #000; }
+        div { position: relative; }
+        img { display: block; }
+        b { position: absolute; left: 4px; top: 4px; padding: 1px 6px; background: #000; color: #ff0; font: 600 16px/22px system-ui, sans-serif; }
+      </style>${tiles.map((tile, i) => `<div><img src="${tile}"><b>${timeOf(i).toFixed(1)} s</b></div>`).join('')}`
+    )
+    await page.setViewportSize({ width: columns * width, height: 100 })
+    await page.goto(pathToFileURL(join(dir, 'sheet.html')).href)
+    await page.screenshot({ path: out, type: 'jpeg', quality: 88, fullPage: true })
+  } finally {
+    await page.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 }

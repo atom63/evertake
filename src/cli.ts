@@ -43,6 +43,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createJiti } from 'jiti'
+import type { Browser } from 'playwright'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
@@ -228,7 +229,8 @@ if (positionals[0] === 'sheet') {
   if (!existsSync(video)) throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
   const out = positionals[2] ?? video.replace(/\.mp4$/, '.sheet.jpg')
   if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
-  makeSheet(video, out)
+  const browser = await launchChromium()
+  await makeSheet(browser, video, out).finally(() => browser.close())
   console.log(`✓ ${out}`)
   process.exit(0)
 }
@@ -384,9 +386,9 @@ const fileOf =
 
 const sheetOf = (file: string) => file.replace(/\.mp4$/, '.sheet.jpg')
 /** A draft's storyboard, its beats and what to fix. */
-function report(director: Director, file: string, end: number) {
+async function report(browser: Browser, director: Director, file: string, end: number) {
   const beats = [...director.beats].sort((a, b) => a.time - b.time)
-  makeSheet(file, sheetOf(file), beats.map(beat => beat.time))
+  await makeSheet(browser, file, sheetOf(file), beats.map(beat => beat.time))
   for (const { time, what } of beats) console.log(`  ${time.toFixed(1).padStart(5)} s  ${what}`)
   const { still, pressed, sideways } = director
   const phone = style.format ? style.format !== 'wide' : viewport.width / viewport.height < 1.2
@@ -437,7 +439,7 @@ try {
           captionPlace,
         })
         recorded.push(file)
-        if (flags.draft) makeSheet(file, sheetOf(file))
+        if (flags.draft) await makeSheet(browser, file, sheetOf(file))
         note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'ok', file, seconds: length })
         console.log(
           `✓ ${scene.id}: ${length.toFixed(1)} s comparison (${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
@@ -515,7 +517,7 @@ try {
         `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
       )
       for (const held of director.held) console.log(`  ${held}`)
-      if (flags.draft) report(director, file, length)
+      if (flags.draft) await report(browser, director, file, length)
       if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
       for (const url of lostFonts) console.warn(`! ${scene.id}: a font did not load, so its text is in another: ${url}`)
     } catch (error) {

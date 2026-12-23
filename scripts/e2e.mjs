@@ -45,6 +45,7 @@ export default { ...base, scenes: [rings, { ...rings, id: 'hurried', run, styles
   if (result.status !== 0) process.exit(1)
   const draft = join(example, 'demos/draft/rings.mp4')
   if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
+  run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
   if (!existsSync(draft.replace('.mp4', '.sheet.jpg'))) throw new Error('the draft has no storyboard')
   if (!/ s  click /.test(result.stdout)) throw new Error('the draft names no beats')
   if (!/"Read me before I go" stays up \d\.\d s longer/.test(result.stdout) || /to read/.test(result.stderr)) throw new Error('a hurried caption was not held')
