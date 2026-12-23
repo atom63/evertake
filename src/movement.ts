@@ -3,13 +3,13 @@
  * `glide`, …), and every number behind them comes from the token tables here. To add a style: an entry in
  * `MOVEMENTS`, built from tokens; `pnpm test` checks it.
  */
-import { type CameraMotion, type CurveToken, EASE_GLIDE, EASE_IN_OUT, EASE_SPRING } from './motion.ts'
+import { type CameraMotion, type CurveToken, EASE_BRISK, EASE_GLIDE, EASE_IN_OUT, EASE_SPRING } from './motion.ts'
 
 /** Zooms: each step is 1.2 times the one before, so one step looks as big anywhere on the ladder. */
 export const ZOOM = { x1: 1.2, x2: 1.44, x3: 1.73, x4: 2.07, x5: 2.49 } as const
 
 /** How long a move lasts, in seconds. */
-export const MOVE = { quick: 0.6, normal: 0.8, slow: 1.2 } as const
+export const MOVE = { quick: 0.7, normal: 0.8, slow: 1.2 } as const
 
 /** How long the camera stays on a shot, at least, before it leaves for the next, in seconds. */
 export const DWELL = { short: 0.2, normal: 0.4, long: 0.8 } as const
@@ -69,8 +69,8 @@ export const MOVEMENTS: Record<string, Movement> = {
   },
   follow: {
     about: 'pans along: once pushed in, the camera centres on each thing the cursor goes to',
-    ease: EASE_IN_OUT,
-    seconds: MOVE.normal,
+    ease: EASE_BRISK,
+    seconds: MOVE.quick,
     shots: { medium: ZOOM.x2, close: ZOOM.x3, detail: ZOOM.x4 },
     dwell: DWELL.short,
     pad: PAD.normal,

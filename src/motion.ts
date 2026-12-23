@@ -47,6 +47,14 @@ export const EASE_GLIDE: CurveToken = {
   css: 'cubic-bezier(0.42, -0.08, 0.59, 1.09)',
 }
 
+/** `EASE_IN_OUT` with its fast part earlier: sets off sooner and takes longer to land. For a camera that keeps up. */
+export const EASE_BRISK: CurveToken = {
+  id: 'brisk',
+  at: t => (1 - Math.cos(Math.PI * (1 - (1 - clamp01(t)) ** 1.25))) / 2,
+  expr: x => `(1-cos(PI*(1-pow(1-${x},1.25))))/2`,
+  css: 'cubic-bezier(0.35, 0.04, 0.48, 1.02)',
+}
+
 /** How stiff `EASE_SPRING` is, and what scales its end to exactly 1. */
 const SPRING = 9
 const SPRING_END = 1 - (1 + SPRING) * Math.exp(-SPRING)
