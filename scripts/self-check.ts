@@ -6,7 +6,7 @@ import { revealDelta, revealMargin, wheelMoved } from '../src/reveal.ts'
 import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
 import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
-import { captureScale } from '../src/director.ts'
+import { captureScale, Director } from '../src/director.ts'
 import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
@@ -87,6 +87,18 @@ try {
   // expected: before / after cards need mode: 'sequential'
 }
 // Capture scale: the output width over the viewport, times the zoom; between 1 and the cap; never above the budget.
+// until(): work outside the page's clock (a file read, a request) films no frames, however slow the machine is; a page
+// that needs its clock still gets its frames.
+{
+  const director = new Director({ viewportSize: () => ({ width: 100, height: 100 }) } as never, '/nowhere')
+  let filmed = 0
+  Object.assign(director, { step: async () => void (filmed += 1) })
+  const begun = performance.now()
+  await director.until(async () => performance.now() - begun > 60, 'late')
+  if (filmed) failures.push(`until() filmed ${filmed} frames while a file was read`)
+  await director.until(async () => filmed >= 5, 'late')
+  if (filmed !== 5) failures.push(`until() filmed ${filmed} frames for a page that needed 5`)
+}
 if (captureScale({ width: 1920, viewport: 1440, zoom: 1, maxScale: 3 }) !== 1920 / 1440)
   failures.push('captureScale no longer fills the output width on a wide shot')
 if (captureScale({ width: 2400, viewport: 1200, zoom: 2.6, maxScale: 3 }) !== 3)

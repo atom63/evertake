@@ -301,6 +301,9 @@ type Caption = { start: number; end?: number; title: string; detail?: string; fi
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+/** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
+const REAL_WORK_MS = 1000
+
 /**
  * Device pixels per CSS pixel for a frame: the output width over the viewport, times the camera's zoom, so the
  * shot fills the output without upscaling. Between 1 and `maxScale`, and no more than `budget` (lowered while
@@ -423,9 +426,14 @@ export class Director {
 
   /**
    * Waits until `ready` holds, filming frames meanwhile, so a page that needs its (stopped) clock to get there
-   * can. Up to `ms` of scene time; throws `message` past that.
+   * can. Up to `ms` of scene time; throws `message` past that. Work outside the page's clock (reading a dropped file,
+   * a request) gets up to a second first, with nothing filmed: how long it takes depends on the machine, and each
+   * frame filmed meanwhile would move the rest of the video.
    */
   async until(ready: () => Promise<boolean>, message: string, ms = 10_000) {
+    if (this.stepped)
+      for (const start = performance.now(); performance.now() - start < REAL_WORK_MS; await sleep(10))
+        if (await ready()) return
     for (let waited = 0; ; waited += 1000 / this.fps) {
       if (await ready()) return
       if (waited > ms) throw new Error(message)
