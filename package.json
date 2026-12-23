@@ -58,7 +58,6 @@
     "test": "node --experimental-strip-types --no-warnings scripts/self-check.ts",
     "example": "pnpm build && cd examples/shortlist && node ../../bin/evertake.mjs --preview",
     "changeset": "changeset",
-    "release": "pnpm build && changeset publish",
     "prepack": "pnpm build"
   },
   "dependencies": {
