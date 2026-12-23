@@ -13,10 +13,12 @@ import {
   annotationScript,
 } from './annotate.ts'
 import {
+  ARROW,
   type CameraMove,
   cameraAt,
   cameraFilter,
   cameraLegs,
+  inRect,
   keepCursorIn,
   settle,
   shotRect,
@@ -314,6 +316,9 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 /** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
 const REAL_WORK_MS = 1000
 
+/** About how long a frame filmed in real time stays up, in seconds of video. */
+const REAL_FRAME = 0.04
+
 /**
  * Device pixels per CSS pixel for a frame: the output width over the viewport, times the camera's zoom, so the
  * shot fills the output without upscaling. Between 1 and `maxScale`, and no more than `budget` (lowered while
@@ -458,18 +463,26 @@ export class Director {
     }
   }
 
+  /** A resting cursor goes along with a camera that would leave it behind, but not with something in its hand. */
+  private async goAlong() {
+    if (this.moving || this.down || this.cameraLeft() <= 0) return
+    // Where it ends up: as near as the shot goes, with room for the whole arrow.
+    const shot = shotRect(this.camera, this.viewport)
+    const rest = {
+      x: Math.max(shot.left, Math.min(this.x, shot.right - ARROW)),
+      y: Math.max(shot.top, Math.min(this.y, shot.bottom - ARROW)),
+    }
+    const { x, y } = this.inShot({ x: this.x, y: this.y }, rest)
+    if (x === this.x && y === this.y) return
+    this.x = x
+    this.y = y
+    await this.point()
+  }
+
   /** The stepped clock: moves the page on one frame, then films it. */
   private async step(ms = 1000 / this.fps) {
     const t0 = performance.now()
-    // A resting cursor goes along with a camera that would leave it behind, but not with something in its hand.
-    if (ms > 0 && !this.moving && !this.down) {
-      const { x, y } = this.inShot({ x: this.x, y: this.y })
-      if (x !== this.x || y !== this.y) {
-        this.x = x
-        this.y = y
-        await this.point()
-      }
-    }
+    if (ms > 0) await this.goAlong()
     const advance = () => this.page.evaluate(
       ([ms, x, y]) => {
         const w = window as unknown as {
@@ -656,7 +669,12 @@ export class Director {
     while (!this.stopping) {
       const scale = this.captureScale()
       const requested = this.now()
+      this.trail.push({ time: requested, x: this.x, y: this.y })
       try {
+        if (this.cameraLeft() > 0) {
+          this.down = await this.page.evaluate(() => Boolean(document.querySelector('#demo-cursor[data-down]')))
+          await this.goAlong()
+        }
         const { cssVisualViewport: v } = await cdp.send('Page.getLayoutMetrics')
         const { data } = await cdp.send('Page.captureScreenshot', {
           format: 'jpeg',
@@ -693,11 +711,21 @@ export class Director {
     await this.page.mouse.move(this.x, this.y)
   }
 
+  /**
+   * Keeps a stretch at full length in the video. It counts from its start, so that the camera's place in the video is
+   * known while it lasts.
+   */
+  private async timed(run: () => Promise<unknown>) {
+    const segment = { start: this.now(), end: Infinity, scale: 1 }
+    this.segments.push(segment)
+    await run()
+    segment.end = this.now()
+    return segment
+  }
+
   /** An intentional pause: kept at full length in the video. Every other frozen stretch is squeezed. */
   async hold(ms: number) {
-    const start = this.now()
-    await this.wait(ms)
-    this.segments.push({ start, end: this.now(), scale: 1 })
+    await this.timed(() => this.wait(ms))
   }
 
   /**
@@ -706,22 +734,44 @@ export class Director {
    * length, so a tool that renders slower than real time still plays at its true speed in the video.
    */
   async animate(run: () => Promise<number>) {
-    const start = this.now()
-    const seconds = await run()
-    const end = this.now()
+    let seconds = 0
+    const segment = await this.timed(async () => {
+      seconds = await run()
+    })
+    const { start, end } = segment
     // On the stepped clock the stretch already lasts as long as the page's own time did.
-    if (!this.stepped && end > start && seconds > 0)
-      this.segments.push({ start, end, scale: seconds / (end - start) })
+    if (!this.stepped && end > start && seconds > 0) segment.scale = seconds / (end - start)
     if (process.env.DEMO_DEBUG)
       console.log(`animate ${start.toFixed(2)}–${end.toFixed(2)} s -> ${seconds.toFixed(2)} s`)
   }
 
   // ---------- Cursor ----------
 
+  /** The camera as the video will show it: its legs, and what time it is now, in video time. */
+  private cameraNow() {
+    const now = this.now()
+    // In real time, a stretch where nothing changes is squeezed, and the camera then moves on later than the clock says.
+    const warp = this.stepped ? (t: number) => t : this.timewarp([...this.frames, { time: now }])
+    return { legs: cameraLegs(this.moves, warp, this.motion), now: warp(now) }
+  }
+
   /** Seconds until the camera lands. */
-  private cameraLeft() {
-    const last = this.moves[this.moves.length - 1]
-    return last ? last.start + this.motion.seconds - this.now() : 0
+  private cameraLeft({ legs, now } = this.cameraNow()) {
+    const last = legs[legs.length - 1]
+    return last ? last.start + last.duration - now : 0
+  }
+
+  /** The part of the page the next frame shows. In real time, what is in shot until the frame after it comes. */
+  private nextShot(at: (t: number) => ReturnType<typeof shotRect>, now: number) {
+    if (this.stepped) return at(now + 1 / this.fps)
+    const [a, b] = [at(now), at(now + REAL_FRAME)]
+    const shot = {
+      left: Math.max(a.left, b.left),
+      top: Math.max(a.top, b.top),
+      right: Math.min(a.right, b.right),
+      bottom: Math.min(a.bottom, b.bottom),
+    }
+    return shot.right - shot.left > ARROW && shot.bottom - shot.top > ARROW ? shot : b
   }
 
   /** Films until the camera lands, so nothing is pressed while the picture is still moving. */
@@ -730,15 +780,21 @@ export class Director {
     if (left > 1e-3) await this.hold(left * 1000)
   }
 
-  /** `point`, or the nearest place in the shot of the next frame while the camera is moving (`keepCursorIn`). */
+  /** `point`, or the nearest place in the shot of the next frame (`keepCursorIn`). */
   private inShot(point: { x: number; y: number }, target = point) {
-    if (this.cameraLeft() <= 0) return point
-    const legs = cameraLegs(this.moves, t => t, this.motion)
-    const at = (t: number) => shotRect(cameraAt(legs, t, this.motion), this.viewport)
-    const now = this.now()
+    const camera = this.cameraNow()
+    if (this.cameraLeft(camera) <= 0) {
+      // The camera rests: only the arc of a move within the shot can stray. One that starts or ends off it is meant.
+      const shot = shotRect(this.camera, this.viewport)
+      const at = { x: this.x, y: this.y }
+      if (!inRect(at, shot) || !inRect(target, shot)) return point
+      return keepCursorIn(point, shot, { shot, at }, { shot, at: target })
+    }
+    const at = (t: number) => shotRect(cameraAt(camera.legs, t, this.motion), this.viewport)
+    const { now } = camera
     return keepCursorIn(
       point,
-      at(now + 1 / this.fps),
+      this.nextShot(at, now),
       { shot: at(now), at: { x: this.x, y: this.y } },
       { shot: shotRect(this.camera, this.viewport), at: target }
     )
@@ -793,15 +849,20 @@ export class Director {
     }
     // Held back at the edge of the shot: go on with the camera until it lands.
     let late = 0
-    while ((this.x !== x || this.y !== y) && this.cameraLeft() > 0) {
-      const next = this.inShot({ x, y })
-      this.x = next.x
-      this.y = next.y
-      await this.point()
-      if (this.stepped) await this.step()
-      else await this.wait(16)
-      late += this.stepped ? 1000 / this.fps : 16
+    const follow = async () => {
+      while ((this.x !== x || this.y !== y) && this.cameraLeft() > 0) {
+        const next = this.inShot({ x, y })
+        this.x = next.x
+        this.y = next.y
+        await this.point()
+        if (this.stepped) await this.step()
+        else await this.wait(16)
+        late += this.stepped ? 1000 / this.fps : 16
+      }
     }
+    // The picture can stand still while the cursor waits; that time is the camera's, not a stall to squeeze.
+    if (this.segments.at(-1)?.end === Infinity) await follow()
+    else await this.timed(follow)
     if (this.x !== x || this.y !== y) {
       this.x = x
       this.y = y
@@ -887,7 +948,7 @@ export class Director {
     }, delta)
   }
 
-  /** If the camera is pushed in and `point` is outside the shot, re-aims the camera so it is in view. */
+  /** If the camera is pushed in and `point`, or the arrow at it, is outside the shot, re-aims the camera so it is in view. */
   private keepInShot(point: { x: number; y: number }, edge = this.movement.reaim) {
     const { zoom, cx, cy } = this.camera
     if (zoom <= 1.001) return
@@ -895,14 +956,12 @@ export class Director {
     const margin = edge / zoom
     const px = point.x / this.viewport.width
     const py = point.y / this.viewport.height
-    const inside =
-      px > cx - half + margin &&
-      px < cx + half - margin &&
-      py > cy - half + margin &&
-      py < cy + half - margin
-    if (inside) return
-    const nextX = px < cx - half + margin || px > cx + half - margin ? px : cx
-    const nextY = py < cy - half + margin || py > cy + half - margin ? py : cy
+    // The arrow hangs right of and below its point, and has to be seen too.
+    const outX = px < cx - half + margin || px > cx + half - Math.max(margin, ARROW / this.viewport.width)
+    const outY = py < cy - half + margin || py > cy + half - Math.max(margin, ARROW / this.viewport.height)
+    if (!outX && !outY) return
+    const nextX = outX ? px : cx
+    const nextY = outY ? py : cy
     this.cameraTo(zoom, nextX, nextY, 0)
   }
 

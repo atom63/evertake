@@ -91,10 +91,13 @@ export function shotRect(shot: Shot, viewport: { width: number; height: number }
 type Rect = ReturnType<typeof shotRect>
 
 /** Room for the cursor's arrow, which hangs right of and below its point, in page pixels. */
-const ARROW = 26
+export const ARROW = 26
+
+export const inRect = (point: { x: number; y: number }, rect: Rect) =>
+  point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
 
 /**
- * Where the cursor goes while the camera moves: `point`, or the nearest place in the shot. The whole arrow stays in
+ * Where the cursor goes on its way through a shot: `point`, or the nearest place in the shot. The whole arrow stays in
  * view, except as far as it already hung over an edge of the last frame's shot (`from`, with the cursor at `last`),
  * or will at the place it is going (`target`, in the shot the camera is moving to): so it never jumps.
  */
