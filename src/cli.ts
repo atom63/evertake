@@ -49,6 +49,7 @@ import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { loadClickSound } from './sound.ts'
+import { sheetGrid } from './sheet.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -127,7 +128,7 @@ if (positionals[0] === 'init') {
   const pkg = readPackageJson(dir)
   if (!pkg) throw new Error("no package.json here; run `evertake init` in your app's folder")
   const manager = packageManagerOf(dir)
-  const app = guessApp(pkg, manager)
+  const app = guessApp(pkg, manager, existsSync(join(dir, 'index.html')))
   const deps = { ...pkg.dependencies, ...pkg.devDependencies }
 
   // 1. evertake and playwright as dev dependencies, with the project's own package manager.
@@ -212,8 +213,17 @@ if (positionals[0] === 'movements') {
 if (positionals[0] === 'sheet') {
   const video = positionals[1]
   if (!video) throw new Error('usage: evertake sheet <video.mp4> [out.jpg]')
+  if (!existsSync(video)) throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
   const out = positionals[2] ?? video.replace(/\.mp4$/, '.sheet.jpg')
   if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
+  const info = execFileSync(
+    'ffprobe',
+    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', video],
+    { encoding: 'utf8' }
+  )
+  const { streams, format } = JSON.parse(info) as { streams: { width: number; height: number }[]; format: { duration: string } }
+  const portrait = (streams[0]?.height ?? 0) > (streams[0]?.width ?? 0)
+  const { step, columns, rows, width } = sheetGrid(Number(format.duration), portrait)
   execFileSync(
     'ffmpeg',
     [
@@ -223,7 +233,7 @@ if (positionals[0] === 'sheet') {
       '-i',
       video,
       '-vf',
-      "fps=1,scale=384:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=5x5",
+      `fps=1/${step},scale=${width}:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=${columns}x${rows}`,
       '-frames:v',
       '1',
       out,
@@ -467,6 +477,7 @@ try {
         maxStall: config.maxStall,
         clickSound,
         cursor: scene.cursor,
+        mobile: style.context?.isMobile ?? config.context?.isMobile,
         captions: { place: captionPlace, theme: captionTheme },
         // As sharp as the page is large in the video.
         capture: {

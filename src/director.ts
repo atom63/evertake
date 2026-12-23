@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import type { CDPSession, Locator, Page } from 'playwright'
+import type { CDPSession, Frame, Locator, Page } from 'playwright'
 import {
   ANNOTATION_SIZES,
   type AnnotationEdge,
@@ -56,7 +56,8 @@ import {
 } from './keys.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
-import { revealDelta, wheelMoved } from './reveal.ts'
+import { listScript, NATIVE_LIST } from './native-select.ts'
+import { revealDelta, revealTarget, wheelMoved } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
 
 /**
@@ -117,6 +118,8 @@ export interface DirectorOptions {
   captions?: CaptionOptions | false
   /** A sound on each mouse press: `true`, a sound file, or `ClickSoundOptions`. Default off, with no audio track. */
   clickSound?: ClickSound
+  /** The page is in a context with Playwright's `isMobile`. */
+  mobile?: boolean
 }
 
 /**
@@ -300,6 +303,8 @@ const specScript = (ease: string) => `
 /** A caption card for one beat, on the screencast clock. */
 type Caption = { start: number; end?: number; title: string; detail?: string; file?: string }
 
+type ScreenshotOptions = { format: 'jpeg'; quality: number; optimizeForSpeed: boolean; clip: { x: number; y: number; width: number; height: number; scale: number } }
+
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
@@ -363,6 +368,9 @@ export class Director {
   private stepped: boolean
   /** Frames filmed so far on the stepped clock: the scene time is `frameIndex / fps`. */
   private frameIndex = 0
+  /** The page's own device pixel ratio, which a screenshot's scale multiplies. */
+  private pixelRatio = 1
+  private mobile: boolean
   /** The stepped scene clock in exact milliseconds; the frame count follows it. */
   private elapsed = 0
   private lastHash = ''
@@ -381,6 +389,7 @@ export class Director {
     this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
     this.pointer = options.pointer
     this.maxStall = options.maxStall ?? 0.12
+    this.mobile = options.mobile ?? false
     this.movement = options.movement ?? resolveMovement()
     this.motion = options.motion ?? this.movement
     this.ui = { ...DEFAULT_UI, ...options.ui }
@@ -448,7 +457,7 @@ export class Director {
         await this.point()
       }
     }
-    const { offset, pressed, down } = await this.page.evaluate(
+    const advance = () => this.page.evaluate(
       ([ms, x, y]) => {
         const w = window as unknown as {
           __demoClock: ClockControl
@@ -464,6 +473,12 @@ export class Director {
       },
       [ms, this.x, this.y] as const
     )
+    // A click that opens another page can take this one away mid-step: the frame is then the new page's.
+    const { offset, pressed, down } = await advance().catch(async (error: unknown) => {
+      if (!/context was destroyed|navigation|Cannot find context/i.test(String(error))) throw error
+      await this.page.waitForLoadState('domcontentloaded')
+      return advance()
+    })
     this.down = down
     if (ms > 0) {
       this.frameIndex += 1
@@ -489,11 +504,17 @@ export class Director {
     const t = performance.now()
     const capture = async () =>
       (
-        await this.cdp!.send('Page.captureScreenshot', {
+        await this.screenshot({
           format: 'jpeg',
           quality: 92,
           optimizeForSpeed: true,
-          clip: { x: offset.x, y: offset.y, width: this.viewport.width, height: this.viewport.height, scale },
+          clip: {
+            x: offset.x,
+            y: offset.y,
+            width: this.viewport.width,
+            height: this.viewport.height,
+            scale: scale / this.pixelRatio,
+          },
         })
       ).data
     let data = await capture()
@@ -517,6 +538,35 @@ export class Director {
     this.writes.push(writeFile(file, Buffer.from(data, 'base64')))
   }
 
+  /**
+   * A screenshot asked for while the page changes to another may never be answered. Once a new page has come, one that
+   * takes over two seconds more is asked for again.
+   */
+  private async screenshot(options: ScreenshotOptions): Promise<{ data: string }> {
+    for (let tries = 0; ; tries += 1) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let giveUp = () => {}
+      const lost = new Promise<undefined>(done => (giveUp = () => done(undefined)))
+      const onPage = (frame: Frame) => {
+        if (frame === this.page.mainFrame() && !timer) timer = setTimeout(giveUp, 2000)
+      }
+      this.page.on('framenavigated', onPage)
+      // One lost for another reason. A heavy page can take many seconds, so this one is patient.
+      const late = setTimeout(giveUp, 60_000)
+      try {
+        const shot = this.cdp!.send('Page.captureScreenshot', options)
+        shot.catch(() => undefined)
+        const got = await Promise.race([shot, lost])
+        if (got) return got
+        if (tries >= 3) throw new Error('the page stopped answering screenshots')
+      } finally {
+        this.page.off('framenavigated', onPage)
+        clearTimeout(timer)
+        clearTimeout(late)
+      }
+    }
+  }
+
   async start() {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
@@ -527,14 +577,25 @@ export class Director {
     this.presses = []
     await this.takePresses() // the clicks `setup` made
     this.cdp = await this.page.context().newCDPSession(this.page)
+    // A screenshot drops the pixel ratio that another session set (Playwright's), so a canvas drew at 1x from the first
+    // frame on. Set by the session that takes the screenshots, it stays.
+    this.pixelRatio = await this.page.evaluate(() => window.devicePixelRatio)
+    await this.cdp.send('Emulation.setDeviceMetricsOverride', {
+      ...this.viewport,
+      deviceScaleFactor: this.pixelRatio,
+      mobile: this.mobile,
+    })
     await this.cdp.send('Animation.enable')
     if (this.stepped) {
       await this.page.evaluate(clockScript)
       // Freeze the document timeline; `advance()` moves each animation on itself.
       await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
-      await this.page.evaluate(() =>
-        (window as unknown as { __demoClock: ClockControl }).__demoClock.pause()
-      )
+      const pause = () => {
+        if (window === window.top) (window as unknown as { __demoClock: ClockControl }).__demoClock.pause()
+      }
+      // And in every page the scene goes on to, from its first moment.
+      await this.page.addInitScript(pause)
+      await this.page.evaluate(pause)
       this.frameIndex = 0
       this.elapsed = 0
       this.lastHash = ''
@@ -592,7 +653,7 @@ export class Director {
             y: v.pageY,
             width: this.viewport.width,
             height: this.viewport.height,
-            scale,
+            scale: scale / this.pixelRatio,
           },
         })
         const done = this.now()
@@ -755,7 +816,7 @@ export class Director {
 
   private async center(target: Locator, ax = 0.5, ay = 0.5) {
     await this.visible(target)
-    await this.reveal(target)
+    await this.reveal(target, ay)
     const box = await target.boundingBox()
     if (!box) throw new Error(`no box for ${target}`)
     return { x: box.x + box.width * ax, y: box.y + box.height * ay, box }
@@ -764,14 +825,19 @@ export class Director {
   /**
    * Scrolls a target into view with the wheel under the cursor, the way a person would. The edge margin
    * follows the viewport's height, and it stops as soon as a wheel moves nothing (a page or panel that can't
-   * scroll), so a control near the bottom of a short panel is clicked at once.
+   * scroll), so a control near the bottom of a short panel is clicked at once. A target already in the viewport is
+   * left where it is when nothing around it scrolls: a wheel there would pan a canvas or a map. `ay` is the height in
+   * the target that matters when all of it can't be in view.
    */
-  async reveal(target: Locator) {
+  async reveal(target: Locator, ay = 0.5) {
     for (let attempt = 0; attempt < 30; attempt += 1) {
       const box = await target.boundingBox()
       if (!box) return
-      const delta = revealDelta(box, this.viewport.height)
+      const part = revealTarget(box, this.viewport.height, ay)
+      const delta = revealDelta(part, this.viewport.height)
       if (delta === 0) return
+      const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
+      if (inView && !(await this.scrolls(target, delta))) return
       const hoverX = Math.min(Math.max(box.x + box.width / 2, 8), this.viewport.width - 8)
       // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
       const shot = shotRect(this.camera, this.viewport)
@@ -789,6 +855,22 @@ export class Director {
       const after = await target.boundingBox()
       if (!after || !wheelMoved(box, after)) return
     }
+  }
+
+  /** Whether the page, or a panel the target sits in, can still scroll that way. */
+  private scrolls(target: Locator, delta: number) {
+    return target.evaluate((element, delta) => {
+      const room = (el: Element) => (delta > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop) > 1
+      const root = document.scrollingElement
+      for (let el = element.parentElement; el; el = el.parentElement) {
+        if (el === root || el === document.body) continue
+        if (/auto|scroll|overlay/.test(getComputedStyle(el).overflowY) && room(el)) return true
+      }
+      const locked = [document.documentElement, document.body].some(el =>
+        /hidden|clip/.test(getComputedStyle(el).overflowY)
+      )
+      return Boolean(root) && !locked && room(root!)
+    }, delta)
   }
 
   /** If the camera is pushed in and `point` is outside the shot, re-aims the camera so it is in view. */
@@ -893,14 +975,52 @@ export class Director {
     )
   }
 
-  /** Opens a custom select by its trigger id and picks the option with `value` (see `UiAdapter`). */
-  async select(id: string, value: string) {
-    await this.click(this.ui.selectTrigger(this.page, id))
+  /**
+   * Opens a select and picks the option with `value`. `target` is a native `<select>`, or a custom one by its trigger
+   * or its trigger's id (see `UiAdapter`). The browser draws a native select's list outside the page, where no frame
+   * can show it, so evertake draws one in its place; the page gets the choice as usual.
+   */
+  async select(target: string | Locator, value: string) {
+    const trigger = typeof target === 'string' ? this.ui.selectTrigger(this.page, target) : target
+    await this.visible(trigger)
+    if (await trigger.evaluate(el => el instanceof HTMLSelectElement && !el.multiple && el.size <= 1))
+      return this.selectNative(trigger, value)
+    await this.click(trigger)
     const option = this.ui.option(this.page, value)
     await this.visible(option)
     await this.wait(220)
     await this.click(option)
     await this.until(async () => (await option.count()) === 0, '', 2000).catch(() => undefined)
+  }
+
+  private async selectNative(select: Locator, value: string) {
+    if (!(await select.evaluate((el, value) => [...(el as HTMLSelectElement).options].some(o => o.value === value), value)))
+      throw new Error(`${select} has no option with the value ${JSON.stringify(value)}`)
+    await this.hover(select)
+    await select.evaluate(listScript)
+    await this.wait(140)
+    await this.landed()
+    await this.press()
+    const option = this.page.locator(`${NATIVE_LIST} [data-value=${JSON.stringify(value)}]`)
+    // A long list shows the part with the option.
+    await option.evaluate(row => {
+      const list = row.parentElement!
+      list.scrollTop = (row as HTMLElement).offsetTop - list.clientHeight / 2
+    })
+    await this.wait(260)
+    // Not `click()`: the list is fixed to the viewport, so scrolling the page would not bring it nearer.
+    const box = await option.boundingBox()
+    if (!box) throw new Error(`the list of ${select} did not open`)
+    const point = { x: box.x + Math.min(box.width / 2, 60), y: box.y + box.height / 2 }
+    this.keepInShot(point)
+    await this.moveTo(point.x, point.y)
+    await this.wait(140)
+    await this.landed()
+    await this.press()
+    // Close first, so the frame that shows the new value has no list over it.
+    await this.page.evaluate(list => document.querySelector(list)?.remove(), NATIVE_LIST)
+    await select.selectOption(value)
+    await this.wait(200)
   }
 
   /**
@@ -978,7 +1098,7 @@ export class Director {
       await this.wait(140)
       let planned = 140 + pause
       if (!inView(point) && !('x' in target)) {
-        await this.reveal(target)
+        await this.reveal(target, options.ay)
         planned += (this.now() - begin) * 1000 - 140
         point = await place()
       }
@@ -1203,6 +1323,7 @@ export class Director {
     let area = { width: 0, height: 0 }
     if ('x' in target) point = target
     else {
+      await this.visible(target)
       const box = await target.boundingBox()
       if (!box) throw new Error('camera target has no box')
       point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -1228,11 +1349,19 @@ export class Director {
       x1 = -Infinity,
       y0 = Infinity,
       y1 = -Infinity
-    for (const raw of parts) {
+    const regions = parts.map(raw => {
       const part = typeof raw === 'string' ? { at: raw } : raw
-      const target = this.page.locator(part.at).first()
-      const box = (await target.count()) ? await target.boundingBox() : null
-      if (!box) continue
+      return { ...part, target: this.page.locator(part.at).first() }
+    })
+    // Right after a click the page the parts are on may not be there yet.
+    const there = async () => (await Promise.all(regions.map(({ target }) => target.isVisible()))).some(Boolean)
+    await this.until(there, `frame: none of ${regions.map(({ at }) => at).join(', ')} is on the page`)
+    for (const part of regions) {
+      const box = (await part.target.isVisible()) ? await part.target.boundingBox() : null
+      if (!box) {
+        console.warn(`! frame: ${part.at} is not on the page, left out of the shot`)
+        continue
+      }
       if (part.axis !== 'y') {
         x0 = Math.min(x0, box.x)
         x1 = Math.max(x1, box.x + box.width)

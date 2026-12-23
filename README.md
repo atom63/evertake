@@ -119,7 +119,7 @@ import { scenes } from './demo/scenes'
 
 export default defineConfig({
   scenes,
-  server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
+  server: 'http://localhost:5173',             // or () => serve('npm run dev'), or serveFolder('.')
   movement: 'steady',                          // optional: how the camera moves: 'glide', 'snap', 'follow', 'still'
   motion: { ease: EASE_IN_OUT_STRONG, seconds: 0.8 }, // optional: your app's own curve and length, over the movement's
   look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', or one of your `looks`

@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Two plain pages joined by a form: what a server-rendered app does to a recording. The canvas pans on a wheel and
+     draws at the page's pixel ratio, as whiteboards and maps do. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Orders</title>
+    <style>
+      body { margin: 0; height: 100vh; overflow: hidden; font: 16px/1.5 system-ui, sans-serif; background: #f6f6f4; color: #1d1d1b }
+      form, .toast { position: absolute; left: 50%; top: 50%; width: 360px; translate: -50% -50%; background: #fff; border-radius: 14px; padding: 28px; box-shadow: 0 8px 30px #0001 }
+      form { display: grid; gap: 14px }
+      select, button { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid #ddd; background: #fff }
+      button { background: #1d1d1b; color: #fff }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+      .toast { top: 90px; animation: in 0.4s both; text-align: center }
+      @keyframes in { from { opacity: 0; transform: translateY(-12px) } }
+    </style>
+  </head>
+  <body>
+    <script>
+      const query = new URLSearchParams(location.search)
+      if (query.has('size')) {
+        document.body.innerHTML = '<canvas></canvas><div class="toast" role="status"></div>'
+        const canvas = document.querySelector('canvas')
+        const toast = document.querySelector('.toast')
+        toast.textContent = `Ordered: ${query.get('size')}`
+        window.seen = { panned: 0, ratios: [], toastFor: 0 }
+        const shown = performance.now()
+        setTimeout(() => (toast.remove(), (window.seen.toastFor = performance.now() - shown)), 1200)
+        addEventListener('wheel', event => (window.seen.panned += event.deltaY))
+        let at
+        canvas.onclick = event => (at = event)
+        const draw = time => {
+          const ratio = devicePixelRatio
+          if (!window.seen.ratios.includes(ratio)) window.seen.ratios.push(ratio)
+          canvas.width = innerWidth * ratio
+          canvas.height = innerHeight * ratio
+          const pen = canvas.getContext('2d')
+          pen.scale(ratio, ratio)
+          pen.lineWidth = 2
+          for (let i = 0; at && i < 6; i += 1) {
+            pen.beginPath()
+            pen.arc(at.clientX, at.clientY, 30 + i * 24 + Math.sin(time / 300 + i) * 8, 0, 7)
+            pen.stroke()
+          }
+          requestAnimationFrame(draw)
+        }
+        requestAnimationFrame(draw)
+      } else
+        document.body.innerHTML = `<form><b>New order</b><label for="size">Size</label>
+          <select id="size" name="size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
+          <button>Order</button></form>`
+    </script>
+  </body>
+</html>

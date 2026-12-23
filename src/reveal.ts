@@ -16,6 +16,15 @@ export function revealDelta(box: { y: number; height: number }, viewportHeight: 
   return below > 0 ? Math.min(below, 240) : -Math.min(above, 240)
 }
 
+/**
+ * The part of a target that has to be in view: all of it, or, when it is taller than the comfortable band (a canvas, a
+ * whole column), only the point the cursor goes to.
+ */
+export function revealTarget(box: { y: number; height: number }, viewportHeight: number, ay = 0.5) {
+  const band = viewportHeight - 2 * revealMargin(viewportHeight)
+  return box.height <= band ? box : { y: box.y + box.height * ay, height: 0 }
+}
+
 /** Whether a wheel gesture moved the target at all; when it did not, nothing under the cursor can scroll it. */
 export function wheelMoved(before: { y: number }, after: { y: number }): boolean {
   return Math.abs(after.y - before.y) >= 1

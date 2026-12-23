@@ -6,14 +6,16 @@ import { verifyMotion } from '../src/verify.ts'
 import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
 import { DEFAULT_MOVEMENT, DWELL, MOVE, MOVEMENTS, PAD, REAIM, resolveMovement, type ShotName, shotZoom, ZOOM } from '../src/movement.ts'
 import { filterFileOption } from '../src/ffmpeg.ts'
-import { revealDelta, revealMargin, wheelMoved } from '../src/reveal.ts'
+import { revealDelta, revealMargin, revealTarget, wheelMoved } from '../src/reveal.ts'
 import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
 import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
 import { captureScale } from '../src/director.ts'
 import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
-import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
+import { addDevCommand, configWithServer, guessApp, launchOptions } from '../src/setup.ts'
+import { urlIn } from '../src/serve.ts'
+import { sheetGrid } from '../src/sheet.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
 import { keepCursorIn } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
@@ -97,6 +99,27 @@ if (revealDelta({ y: 760, height: 36 }, 900) <= 0)
   failures.push('reveal no longer scrolls a target inside the bottom margin of a full-size page')
 if (revealDelta({ y: -300, height: 36 }, 900) !== -240)
   failures.push('reveal no longer scrolls up, 240px at most, to a target above the viewport')
+// A target taller than the band (a canvas, a long column) only needs the point the cursor goes to in view.
+{
+  const canvas = { y: 0, height: 900 }
+  if (revealDelta(revealTarget(canvas, 900), 900) !== 0) failures.push('reveal scrolls a full-page canvas')
+  if (revealDelta(revealTarget({ y: 0, height: 2000 }, 900, 0.9), 900) <= 0)
+    failures.push('reveal leaves the bottom of a long column out of view')
+}
+// The address in a dev command's output, and the contact sheet's grid.
+{
+  const cases: [string, string | undefined][] = [
+    ['  \u001b[32m➜\u001b[39m  Local:   \u001b[36mhttp://localhost:\u001b[1m5173\u001b[22m/\u001b[39m\n', 'http://localhost:5173/'],
+    ['Listening on http://0.0.0.0:8000.\n', 'http://localhost:8000'],
+    ['see https://example.com/docs\n', undefined],
+    ['http://localhost:30', undefined], // still being written
+  ]
+  for (const [output, want] of cases) if (urlIn(output) !== want) failures.push(`urlIn(${output}): ${urlIn(output)}`)
+  const short = sheetGrid(13, false)
+  if (short.step !== 0.5 || short.columns * short.rows < 26) failures.push('a 13 s sheet has no tile every half second')
+  const long = sheetGrid(60, false)
+  if (long.step * long.columns * long.rows < 60) failures.push('a 60 s sheet stops before the end')
+}
 // reveal stops when a wheel moved nothing (a page or panel that cannot scroll).
 if (wheelMoved({ y: 430 }, { y: 430.4 }))
   failures.push('wheelMoved read sub-pixel noise as a scroll')
@@ -267,11 +290,15 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
     [guessApp({ scripts: dev, dependencies: { next: '15' } }, 'pnpm'), 'Next.js', "server: () => serve('pnpm dev', 'http://localhost:3000'),"],
     [guessApp({ scripts: { start: 'x' }, devDependencies: { astro: '5' } }, 'npm'), 'Astro', "server: () => serve('npm run start', 'http://localhost:4321'),"],
     [guessApp({ scripts: dev, devDependencies: { vite: '7' } }, 'npm'), 'Vite', undefined],
+    [guessApp({ scripts: { start: 'node server.js' } }, 'npm'), 'the "start" script', "server: () => serve('npm run start'), // records the first local URL it prints"],
+    [guessApp({}, 'npm', true), 'a plain index.html', "server: () => serveFolder('.'),"],
     [guessApp({ devDependencies: { next: '15' } }, 'npm'), 'no dev server', "server: 'http://localhost:3000', // your app's URL"],
   ]
   cases.forEach(([got, name, server], i) => {
     if (got.name !== name || got.server !== server) failures.push(`guessApp case ${i}: ${JSON.stringify(got)}`)
   })
+  if (!configWithServer("server: () => serveFolder('.'),").startsWith("import { defineConfig, serveFolder } from"))
+    failures.push('configWithServer does not import the helper it uses')
   if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
 }

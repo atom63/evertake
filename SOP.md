@@ -23,7 +23,9 @@ Then:
 
 1. Check `server` in `demo.config.ts`. `init` guesses it from the dependencies: Vite is started in process;
    Next.js, Nuxt, Astro, Angular and other apps with a `dev` or `start` script go through
-   `serve(command, url)`, which runs the command and waits for the URL. Or give a URL that is already running.
+   `serve(command, url)`, which runs the command and waits for the URL; without a `url` it is the first local address
+   the command prints. `serveFolder('.')` serves plain files (an `index.html`, a built app). Or give a URL that is
+   already running.
 2. Pick a camera movement style (`movement`, see "Camera movement" below), and pass the project's motion token as
    `motion` (`{ ease, seconds }`, section 3, rule 3) if the app has one.
 3. If the app's sliders or selects are custom components, set `ui` (see "UI adapter" below).
@@ -32,8 +34,9 @@ Then:
 If the app has a login, read "An app with a login and data" below before the first scene.
 
 Needs ffmpeg on PATH; evertake never installs system packages, so `init` and `doctor` print the command for
-this OS. If Chromium was not downloaded, the first recording downloads it. In a cloud container with a preinstalled browser, set `CHROMIUM_PATH` (Claude Code
-cloud: `/opt/pw-browsers/chromium`).
+this OS. If Chromium was not downloaded, the first recording downloads it. Where that can't be downloaded (a cloud
+container), a Chromium in `PLAYWRIGHT_BROWSERS_PATH` is used whatever its revision (Claude Code cloud has one), and
+`CHROMIUM_PATH` names any other.
 
 ### An app with a login and data
 
@@ -110,7 +113,8 @@ npx evertake --click-sound <scene>     # a click sound on every mouse press (bel
 ```
 
 `--style vertical` records every scene again on a phone-width page (about 430 CSS px in a look, 405 without one) and
-encodes 1080×1920; `--style square` does the same at 1440×1440 on a page about 1040 px wide. They reuse the scene's `run`, so the page must lay
+encodes 1080×1920; `--style square` does the same at 1440×1440 on a page about 1040 px wide, so its UI is about a third
+larger than 16:9 in a feed (X, LinkedIn). They reuse the scene's `run`, so the page must lay
 out at phone width; a scene with its own `styles.vertical` uses that instead. `--gif` makes a 720 px,
 12 fps GIF with a palette per clip; keep GIF scenes short, since a GIF is many times the size of the MP4.
 
@@ -403,20 +407,20 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 
 | Call | What it does |
 | --- | --- |
-| `click(locator, { ax, ay, dwell })` | Moves the cursor in an arc, wheel-scrolls the target into view if needed, clicks. |
+| `click(locator, { ax, ay, dwell })` | Moves the cursor in an arc, wheel-scrolls the target into view if needed, clicks. A target in view on a page that doesn't scroll is never wheeled, so a canvas or a map stays put. |
 | `type(locator, text, delay)` | Clicks the field, selects all, types one character at a time (CJK works). `{ delay, click: false }` types without the cursor, into a field a shortcut just opened. |
 | `drag(slider, stops, { msPerStop, pause })` | Drags a slider thumb through positions 0..1 along its track. |
-| `dragTo(source, target, { grab, ax, ay, ms, pause })` | Picks up an element and drops it on another, or on a viewport point: cards, sortable rows, canvas nodes. Native drag and drop and pointer-event drags both work. `grab: { ax, ay }` is where it takes hold, `ax`, `ay` where it lets go (0..1, default the middle). |
+| `dragTo(source, target, { grab, ax, ay, ms, pause })` | Picks up an element and drops it on another, or on a viewport point: cards, sortable rows, canvas nodes, a shape drawn on a canvas, a rotary dial. Native drag and drop and pointer-event drags both work. `grab: { ax, ay }` is where it takes hold, `ax`, `ay` where it lets go (0..1, default the middle). |
 | `dropFiles(target, files, { ax, ay, ms, pause })` | Files slide in from the side of the shot to the cursor, which carries them to the target and drops them. The page gets the real files. Paths start at the folder you run evertake in. |
 | `key(combo, { show })` | Presses `Enter`, `Meta+K`, `Ctrl+Shift+P`, … and shows it as keycaps. `show` puts other keys on the caps, `false` none. See "Shortcuts" below. |
-| `select(triggerId, value)` | Opens a custom select by its trigger id and clicks the option. Native `<select>`: use `click` + `page.selectOption`. |
+| `select(select, value)` | Opens a select and clicks the option with that value: a native `<select>` by its locator, or a custom one by its trigger or the trigger's id. The browser's own list can't be filmed, so evertake draws one in its place. |
 | `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
 | `hover(locator)` / `press()` / `moveTo(x, y, ms)` | The parts of a click, and a bare cursor move. |
 | `reveal(locator)` | Wheel-scrolls until the target is in view. `click`, `type` and `drag` do this. |
 | `hold(ms)` | An intentional pause, kept at full length in the video. |
 | `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
 | `focus(locator or {x, y}, shot)` | Camera move to a target: `medium`, `close` (default) or `detail`, wider when the target is too big for it. See "Camera movement". |
-| `frame(parts, shot)` | Camera move that fits the union of some regions, measured live, no closer than `shot` (default `medium`). A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
+| `frame(parts, shot)` | Camera move that fits the union of some regions, measured live, no closer than `shot` (default `medium`). It waits for a part to show; with none, the scene fails. A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
 | `wide()` | Camera back to the full frame. |
 | `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
 | `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. The look sets it. Rendered by the browser, so any script works. Keep it to a few words. |
@@ -470,6 +474,8 @@ ui: {
   scene waits on the page in `run`, time stands still: a wait on something a timer or animation brings (a menu
   that fades in) must film while it waits, with `await d.until(() => locator.isVisible(), 'menu never opened')`.
   Director calls do this for you. `page.waitForTimeout()` films nothing and moves no time: use `hold()`.
+- **From page to page:** a link or a form that loads another page needs nothing special. The new page's clock stands
+  still from its first moment, and a screenshot the change of page swallowed is taken again.
 - **Slow motion (`clock: 'slowmo'`):** the engine before frame stepping. The page plays `slowmo` times slower than
   real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
   can't drive (one that animates on a worker, a video element, or waits on real time in the page).
@@ -509,6 +515,7 @@ ui: {
 | --- | --- |
 | `Executable doesn't exist` | Set `CHROMIUM_PATH`, or `npx playwright install chromium`. |
 | A scene fails with a timeout | Open `demos/<scene>.failed.png`; usually a renamed label or id. |
+| A chart, a map or a canvas is soft or drawn at the wrong size | It reads `devicePixelRatio`: 1 in a preview, 2 in a final. Look at a frame of the final. |
 | `slider has no box` | The adapter can't find the thumb or track: set `ui.sliderThumb` / `ui.sliderTrack`. |
 | The control being changed is out of shot | `focus` on it before the action, or name a wider shot (`medium`). |
 | `dragTo` moves but nothing lands | The page wants another drop point: set `ax` / `ay`, or `grab` for a drag handle. A list that waits for a long press needs `hover`, `page.mouse.down()`, `hold`, `moveTo`, `page.mouse.up()`. |

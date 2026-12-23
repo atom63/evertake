@@ -3,7 +3,7 @@
  * Chromium launch that installs the browser on first use.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -105,8 +105,8 @@ const DEV_PORTS: [string, string, number][] = [
   ['@vue/cli-service', 'Vue CLI', 8080],
 ]
 
-/** Which app this is and how demo.config.ts should start it. */
-export function guessApp(pkg: PackageJson | undefined, manager: PackageManager): AppGuess {
+/** Which app this is and how demo.config.ts should start it. `page`: the folder has an index.html. */
+export function guessApp(pkg: PackageJson | undefined, manager: PackageManager, page = false): AppGuess {
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
   const run = (script: string) => (manager === 'npm' ? `npm run ${script}` : `${manager} ${script}`)
   const script = pkg?.scripts?.dev ? 'dev' : pkg?.scripts?.start ? 'start' : undefined
@@ -118,20 +118,24 @@ export function guessApp(pkg: PackageJson | undefined, manager: PackageManager):
   if (script)
     return {
       name: `the "${script}" script`,
-      server: `server: () => serve('${run(script)}', 'http://localhost:3000'), // the URL it prints`,
+      server: `server: () => serve('${run(script)}'), // records the first local URL it prints`,
     }
+  if (page) return { name: 'a plain index.html', server: `server: () => serveFolder('.'),` }
   return { name: 'no dev server', server: `server: 'http://localhost:3000', // your app's URL` }
 }
 
 /** demo.config.ts for an app that serve() starts with its own dev command. */
 export function configWithServer(server: string): string {
-  return `import { defineConfig, serve } from 'evertake'
+  const helper = /\b(serve\w*)\(/.exec(server)?.[1]
+  return `import { defineConfig${helper ? `, ${helper}` : ''} } from 'evertake'
 import { scenes } from './demo/scenes'
 
 export default defineConfig({
   scenes,
   // The app to record, started once per run. Or a URL that is already running: server: 'http://localhost:3000'
   ${server}
+  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps' or 'night', in your brand colour.
+  //   look: { name: 'aura', accent: '#5b5bd6' },
   // How the camera moves: 'steady' (default), 'glide', 'snap', 'follow' or 'still'.
   //   movement: 'glide',
   // The token your UI animates with, over the movement's curve and length, so videos and product move alike:
@@ -176,6 +180,29 @@ function playwrightCli(dir: string): string | undefined {
   }
 }
 
+/**
+ * A Chromium already on this machine in Playwright's browser folder (`PLAYWRIGHT_BROWSERS_PATH`), whatever its
+ * revision: a cloud container often has one, and no way to download the one this Playwright asks for.
+ */
+export function installedChromium(env: Record<string, string | undefined> = process.env): string | undefined {
+  const root = env.PLAYWRIGHT_BROWSERS_PATH
+  if (!root || !existsSync(root)) return undefined
+  const revisions = readdirSync(root)
+    .filter(name => /^chromium-\d+$/.test(name))
+    .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+  for (const name of revisions)
+    for (const path of [
+      'chrome-linux64/chrome',
+      'chrome-linux/chrome',
+      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+      'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+      'chrome-win64/chrome.exe',
+      'chrome-win/chrome.exe',
+    ])
+      if (existsSync(join(root, name, path))) return join(root, name, path)
+  return undefined
+}
+
 export async function chromiumStatus(dir: string): Promise<{ ok: boolean; detail: string }> {
   if (process.env.CHROMIUM_PATH)
     return existsSync(process.env.CHROMIUM_PATH)
@@ -191,17 +218,23 @@ export async function chromiumStatus(dir: string): Promise<{ ok: boolean; detail
     // Playwright is CommonJS: its exports sit on `default` when Node cannot name them.
     const { chromium } = 'default' in loaded ? loaded.default : loaded
     const path = chromium.executablePath()
-    return existsSync(path) ? { ok: true, detail: path } : { ok: false, detail: 'not downloaded yet' }
+    if (existsSync(path)) return { ok: true, detail: path }
+    const other = installedChromium()
+    return other ? { ok: true, detail: `${other} (already on this machine)` } : { ok: false, detail: 'not downloaded yet' }
   } catch (error) {
     return { ok: false, detail: String(error) }
   }
 }
 
+const OWN_CHROMIUM = 'If this machine has a Chrome or Chromium, set CHROMIUM_PATH to its executable'
+
 /** Download Playwright's Chromium with the project's Playwright (or the given CLI). Returns whether it worked. */
 export function installChromium(dir: string, cli = playwrightCli(dir)): boolean {
   if (!cli) return false
   console.log('… downloading Chromium for Playwright (once per machine)')
-  return spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' }).status === 0
+  const ok = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' }).status === 0
+  if (!ok) console.error(`✗ Chromium did not download. ${OWN_CHROMIUM}`)
+  return ok
 }
 
 /**
@@ -226,7 +259,9 @@ export function launchOptions(env: Record<string, string | undefined> = process.
  */
 export async function launchChromium(): Promise<Browser> {
   const { chromium } = await import('playwright')
-  const launch = () => chromium.launch(launchOptions())
+  const own = chromium.executablePath()
+  const found = process.env.CHROMIUM_PATH || existsSync(own) ? undefined : installedChromium()
+  const launch = () => chromium.launch(launchOptions(found ? { ...process.env, CHROMIUM_PATH: found } : process.env))
   try {
     return await launch()
   } catch (error) {
@@ -282,7 +317,7 @@ export async function doctor(dir: string, configFile: string): Promise<Check[]> 
       name: 'Chromium',
       ok: chromium.ok,
       detail: chromium.detail,
-      fix: 'npx playwright install chromium (evertake also does this on its first run)',
+      fix: `npx playwright install chromium (evertake also does this on its first run). ${OWN_CHROMIUM}`,
     },
     {
       name: 'config',
