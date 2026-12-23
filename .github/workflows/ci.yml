@@ -32,28 +32,53 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
-  # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves.
+  # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves. Files that
+  # passed once are not filmed again: a merge leaves main with what its pull request tested, and docs change no video.
   e2e:
     runs-on: [self-hosted, macOS, evertake]
     steps:
       - uses: actions/checkout@v4
+      # The mark is on the runner's disk, which pull requests and main share (`actions/cache` keeps them apart). On a
+      # GitHub-hosted runner there is never one, so everything runs.
+      - id: seen
+        run: |
+          mark="$HOME/Library/Caches/evertake-ci/e2e-$(git ls-files -s src scripts bin examples fonts package.json pnpm-lock.yaml tsconfig*.json .github/workflows/ci.yml | git hash-object --stdin)"
+          echo "mark=$mark" >> "$GITHUB_OUTPUT"
+          if [[ -f "$mark" ]]; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::These files passed in $(cat "$mark"), so nothing is filmed."
+          fi
       - uses: pnpm/action-setup@v4
+        if: steps.seen.outputs.hit != 'true'
       - uses: actions/setup-node@v4
+        if: steps.seen.outputs.hit != 'true'
         with:
           node-version: 22
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - if: steps.seen.outputs.hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.seen.outputs.hit != 'true'
+        run: pnpm build
       # The runner is the Mac mini: ffmpeg is installed once by hand, never by CI.
       - name: Check ffmpeg
+        if: steps.seen.outputs.hit != 'true'
         run: |
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           command -v ffmpeg >/dev/null || { echo "::error::ffmpeg is missing on the runner. Run: brew install ffmpeg"; exit 1; }
           dirname "$(command -v ffmpeg)" >> "$GITHUB_PATH"
           ffmpeg -hide_banner -version | head -1
       # Chromium stays in ~/Library/Caches/ms-playwright between runs, so this is quick after the first time.
-      - run: pnpm exec playwright install chromium
-      - run: node scripts/e2e.mjs
-      - if: always()
+      - if: steps.seen.outputs.hit != 'true'
+        run: pnpm exec playwright install chromium
+      - if: steps.seen.outputs.hit != 'true'
+        run: node scripts/e2e.mjs
+      - if: steps.seen.outputs.hit != 'true'
+        run: |
+          mkdir -p "$(dirname "$MARK")"
+          echo "$RUN" > "$MARK"
+        env:
+          MARK: ${{ steps.seen.outputs.mark }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - if: always() && steps.seen.outputs.hit != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-videos

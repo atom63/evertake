@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { verifyMotion } from '../src/verify.ts'
 import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
 import { DEFAULT_MOVEMENT, DWELL, MOVE, MOVEMENTS, PAD, REAIM, resolveMovement, type ShotName, shotZoom, ZOOM } from '../src/movement.ts'
-import { filterFileOption } from '../src/ffmpeg.ts'
+import { filterFileOption, held } from '../src/ffmpeg.ts'
 import { revealDelta, revealMargin, revealTarget, wheelMoved } from '../src/reveal.ts'
 import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
 import { comparisonCues } from '../src/compare.ts'
@@ -18,7 +18,7 @@ import { urlIn } from '../src/serve.ts'
 import { sheetGrid } from '../src/sheet.ts'
 import { draftProblems, stillStretches, storyboardTimes } from '../src/draft.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
-import { keepCursorIn } from '../src/camera.ts'
+import { keepCursorIn, onPixels, shotRect } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
 import { CLICK_EFFECTS, CURSOR_STYLES, cursorScript, resolveCursor } from '../src/cursor.ts'
 import { captionState, formatOf, lookLayout, lookPage, resolveLook, STAGES, type Box, type Format } from '../src/look.ts'
@@ -433,6 +433,20 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   }
   if (frame !== 108) failures.push(`framesFor drifted: 100 × 18 ms filmed ${frame} frames, not 108`)
 }
+// A resting shot is rendered by itself: on whole pixels of the video, less than one from where it was, inside the page.
+for (const zoom of [1, 1.2, 1.44, 1.73, 2.6])
+  for (const [cx, cy] of [[0.5, 0.5], [0.31, 0.77], [0, 0], [1, 1]] as const) {
+    const view = { width: 1440, height: 900 }
+    const inside = (c: number) => Math.min(1 - 0.5 / zoom, Math.max(0.5 / zoom, c))
+    const shot = onPixels({ zoom, cx: inside(cx), cy: inside(cy) }, 960, view)
+    const { left, top, right, bottom } = shotRect(shot, view)
+    const px = (value: number) => (value * zoom * 960) / 1440
+    const off = Math.max(...[px(left), px(top)].map(value => Math.abs(value - Math.round(value))))
+    const moved = Math.max(Math.abs(shot.cx - inside(cx)) * 960, Math.abs(shot.cy - inside(cy)) * 600) * zoom
+    if (off > 1e-6 || moved > 1 || left < -1e-6 || top < -1e-6 || right > 1440 + 1e-6 || bottom > 900 + 1e-6)
+      failures.push(`onPixels: zoom ${zoom} at ${cx}, ${cy} is ${off.toFixed(3)} px off, moved ${moved.toFixed(2)} px`)
+  }
+if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:')) failures.push('held: a still ends early')
 // The page clock, against a fake window: paused, only advance() moves it, timers fire in order at their own
 // moment, intervals repeat, animation frames get the frame's time and running animations move on with it.
 {
@@ -468,6 +482,16 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   if (clock.now() !== 1064) failures.push(`paused clock read ${clock.now()} after 64 ms, not 1064`)
   if (animation.currentTime !== 128) failures.push('clock did not move a running animation on at its rate')
   if (offset.y !== 40) failures.push('clock.advance lost the page offset')
+  // A page at rest isn't filmed again, so whatever may change its look has to count.
+  if (!offset.busy) failures.push('clock.advance called a page at rest while its timers fired')
+  animation.playState = 'finished'
+  if (clock.advance(16).busy) failures.push('clock.advance found something going on in a page at rest')
+  win.setTimeout(() => undefined, 5)
+  if (!clock.advance(16).busy || clock.advance(16).busy) failures.push('clock.advance: a timer makes one frame busy')
+  win.requestAnimationFrame(() => undefined)
+  if (!clock.advance(16).busy) failures.push('clock.advance: an animation frame makes a frame busy')
+  animation.playState = 'running'
+  if (!clock.advance(16).busy) failures.push('clock.advance: a running animation makes a frame busy')
   for (const fire of realTimers) fire()
   if (log.length !== 5) failures.push('a real timer fired while the clock was paused')
 }
@@ -477,6 +501,9 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
   if (!options.args.includes('--disable-gpu'))
     failures.push('launchOptions turned the GPU back on (frames differ run to run on a busy Mac)')
+  // The slowed clock films in real time, which a page that draws as fast as it can would starve.
+  if (!options.args.includes('--disable-frame-rate-limit') || launchOptions({}, true).args.includes('--disable-frame-rate-limit'))
+    failures.push('launchOptions: only the stepped clock goes without a frame rate limit')
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }

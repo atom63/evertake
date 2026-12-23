@@ -12,7 +12,7 @@ import {
   writeSrt,
 } from './captions.ts'
 import { Director, type DirectorOptions } from './director.ts'
-import { installedFilterFileOption } from './ffmpeg.ts'
+import { held, installedFilterFileOption, stillInput } from './ffmpeg.ts'
 import { formatOf, lookCaptionFilter, renderLook, type ResolvedLook, STAGES } from './look.ts'
 import { dressPair, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
@@ -153,7 +153,7 @@ function eased(from: number, steps: { at: number; to: number }[], motion: Camera
   let expr = from.toFixed(3)
   for (const step of steps) {
     if (step.to === value) continue
-    const x = `clip((T-${step.at.toFixed(3)})/${motion.seconds},0,1)`
+    const x = `clip((t-${step.at.toFixed(3)})/${motion.seconds},0,1)`
     expr += `+(${(step.to - value).toFixed(3)})*${motion.ease.expr(x)}`
     value = step.to
   }
@@ -541,46 +541,54 @@ async function composite(
   const fps = (options.director?.fps ?? 60) / (options.director?.every ?? 1)
   const bg = `0x${theme.bg.slice(1)}`
   const len = total.toFixed(3)
+  /** `[a]` fading into `[b]` by `amount`, an expression of `t`, out to `output`. Both are `size`. */
+  const mix = (a: string, b: string, amount: string, size: { width: number; height: number }, output: string) => [
+    `color=white:s=${size.width}x${size.height}:r=${fps}:d=${len},format=gray,` +
+      `eq=contrast=0:brightness='(${amount})-0.5':eval=frame[level_${output}]`,
+    `[${b}][level_${output}]alphamerge[over_${output}]`,
+    `[${a}][over_${output}]overlay=format=yuv444[${output}]`,
+  ]
   const chains: string[] = [
     '[3:v]split[mask0][mask1]',
-    `[0:v]scale=${out.width}:${out.height},trim=duration=${len},format=gbrp${look && sequential ? ',split=3[s0][back0][back1]' : '[s0]'}`,
+    `${held(0, total, fps, `scale=${out.width}:${out.height},format=yuv444p`)}${look && sequential ? ',split=3[s0][back0][back1]' : '[s0]'}`,
   ]
   clips.forEach((_clip, i) => {
     const box = boxes[i]
     chains.push(
       `[${i + 1}:v]fps=${fps},scale=${box.width}:${box.height}:flags=lanczos,` +
         `tpad=start_duration=${starts[i].toFixed(3)}:start_mode=clone:stop_duration=${len}:stop_mode=clone,` +
-        `trim=duration=${len},setpts=PTS-STARTPTS,format=gbrp[r${i}]`,
+        `trim=duration=${len},setpts=PTS-STARTPTS,format=yuva444p[r${i}]`,
       ...(sequential
         ? [
             look
               ? `[back${i}]crop=${box.width}:${box.height}:${box.x}:${box.y}[c${i}]`
-              : `color=c=${bg}:s=${box.width}x${box.height}:r=${fps}:d=${len},format=gbrp[c${i}]`,
-            `[r${i}][c${i}]blend=all_expr='A+(B-A)*(${dims[i]})',format=rgba[p${i}]`,
+              : `color=c=${bg}:s=${box.width}x${box.height}:r=${fps}:d=${len},format=yuv444p[c${i}]`,
+            ...mix(`c${i}`, `r${i}`, `1-(${dims[i]})`, box, `p${i}`),
           ]
-        : [`[r${i}]format=rgba[p${i}]`]),
-      `[mask${i}]crop=${box.width}:${box.height}:${box.x}:${box.y},format=gray,trim=duration=${len}[m${i}]`,
-      `[p${i}][m${i}]alphamerge[q${i}]`
+        : [`[r${i}]null[p${i}]`]),
+      `[mask${i}]crop=${box.width}:${box.height}:${box.x}:${box.y},format=gray,loop=loop=${Math.ceil(total * fps)}:size=1,setpts=N/(${fps}*TB)[m${i}]`,
+      `[p${i}]format=yuva444p[a${i}]`,
+      `[a${i}][m${i}]alphamerge[q${i}]`
     )
   })
   // The panels rise into place as the frame fades in from the stage colour; before leads after by a beat.
   const rise = (i: number) =>
     look ? `${boxes[i].y}` : `${boxes[i].y}+${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
   chains.push(
-    `[s0][q0]overlay=x=${boxes[0].x}:y='${rise(0)}':eval=frame:format=gbrp[s1]`,
-    `[s1][q1]overlay=x=${boxes[1].x}:y='${rise(1)}':eval=frame:format=gbrp${look ? '[staged]' : '[s2]'}`
+    `[s0][q0]overlay=x=${boxes[0].x}:y='${rise(0)}':eval=frame:format=yuv444[s1]`,
+    `[s1][q1]overlay=x=${boxes[1].x}:y='${rise(1)}':eval=frame:format=yuv444${look ? '[staged]' : '[s2]'}`
   )
   if (!look)
     chains.push(
-    `color=c=${bg}:s=${out.width}x${out.height}:r=${fps}:d=${len},format=gbrp[bg]`,
-    `[s2][bg]blend=all_expr='A+(B-A)*(${eased(
+    `color=c=${bg}:s=${out.width}x${out.height}:r=${fps}:d=${len},format=yuva444p[bg]`,
+    ...mix('s2', 'bg', eased(
       1,
       [
         { at: 0, to: 0 },
         { at: fadeOut, to: 1 },
       ],
       motion
-    )})':` + `enable='lt(t,${S})+gte(t,${fadeOut.toFixed(3)})'[staged]`
+    ), out, 'staged')
   )
   // 5. The captions: the look's own, or cards in a band under the stage (its colours) or over its bottom.
   const cueTexts = comparisonCues(scene.captions ?? {}, {
@@ -658,28 +666,18 @@ async function composite(
   )
   const filterFile = join(options.workDir, 'filter.txt')
   writeFileSync(filterFile, chains.join(';\n'))
-  const still = (file: string) => [
-    '-framerate',
-    String(fps),
-    '-loop',
-    '1',
-    '-t',
-    total.toFixed(3),
-    '-i',
-    file,
-  ]
   execFileSync(
     'ffmpeg',
     [
       '-y',
       '-loglevel',
       'error',
-      ...still(stagePng),
+      ...stillInput(stagePng, fps),
       '-i',
       before.file,
       '-i',
       after.file,
-      ...still(maskPng),
+      ...stillInput(maskPng, fps),
       ...captioned.inputs,
       ...audio.inputs,
       installedFilterFileOption(),

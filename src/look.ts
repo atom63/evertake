@@ -476,8 +476,6 @@ export async function renderLook(
     await settled()
     const stageFile = join(options.dir, 'look-stage.png')
     await page.screenshot({ path: stageFile, scale: 'css' })
-    await page.evaluate(() => document.querySelector<HTMLElement>('.captions')!.style.removeProperty('visibility'))
-
     let captionList: string | undefined
     if (cues.length && layout.captions) {
       const lines: string[] = []
@@ -486,6 +484,24 @@ export async function renderLook(
       let file = ''
       let held = 0
       let scroll = 0
+      const { x, y, width, height } = layout.captions
+      // The captions go over a picture of the ground there: drawing the whole ground again takes ten times as long.
+      const ground = await page.screenshot({ scale: 'css', clip: { x, y, width, height } })
+      await page.evaluate(
+        async ([png, place]) => {
+          const main = document.querySelector('main')!
+          const captions = main.querySelector<HTMLElement>('.captions')!
+          const image = new Image()
+          image.src = `data:image/png;base64,${png}`
+          image.style.cssText = `position:absolute;${place}`
+          await image.decode()
+          main.replaceChildren(image, captions)
+          main.style.background = 'none'
+          captions.style.removeProperty('visibility')
+        },
+        [ground.toString('base64'), px(onStage(layout.captions))] as const
+      )
+      const cdp = await context.newCDPSession(page)
       const flush = () => {
         if (held)
           lines.push(`file '${file}'`, 'option framerate 6000', `duration ${(held / options.fps).toFixed(6)}`)
@@ -505,8 +521,9 @@ export async function renderLook(
           held = 0
           file = join(options.dir, `look-caption-${String(i).padStart(5, '0')}.png`)
           await show(state, scroll)
-          const { x, y, width, height } = layout.captions
-          await page.screenshot({ path: file, scale: 'css', clip: { x, y, width, height } })
+          const clip = { x, y, width, height, scale: 1 }
+          const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip })
+          writeFileSync(file, data, 'base64')
         }
         held += 1
       }

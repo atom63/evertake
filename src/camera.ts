@@ -61,6 +61,23 @@ export function shotBetween(a: Shot, b: Shot, e: number): Shot {
   return { zoom, cx: px + (from.cx - px) * k, cy: py + (from.cy - py) * k }
 }
 
+/**
+ * A shot whose top left corner is on a whole pixel of a video `width` wide (it moves less than one). A page rendered
+ * for just that shot is then, pixel for pixel, a cut out of the whole page rendered at the same scale.
+ */
+export function onPixels(shot: Shot, width: number, viewport: { width: number; height: number }): Shot {
+  const align = (c: number, pixels: number) => {
+    const size = pixels * shot.zoom
+    const start = Math.min(Math.round((c - 0.5 / shot.zoom) * size), Math.floor(size - pixels + 1e-6))
+    return (Math.max(0, start) + pixels / 2) / size
+  }
+  return {
+    zoom: shot.zoom,
+    cx: align(shot.cx, width),
+    cy: align(shot.cy, (width * viewport.height) / viewport.width),
+  }
+}
+
 /** The camera at video time `t`. */
 export function cameraAt(
   legs: CameraLeg[],
@@ -147,10 +164,10 @@ export function cameraLegs(
  * The camera as an ffmpeg `perspective` filter: per frame (time = input frame / fps after the `fps` filter), the
  * shot's four corners in source pixels, from the same maths as `shotBetween`, so zoom and pan come from one
  * eased value and land on sub-pixel corners. (`zoompan` rounds the crop's position and size to whole pixels
- * separately, so zoom and pan step out of sync and shimmer.)
+ * separately, so zoom and pan step out of sync and shimmer.) `first` is the video frame its input starts at.
  */
-export function cameraFilter(legs: CameraLeg[], fps: number, motion: CameraMotion) {
-  const T = `(in/${fps})`
+export function cameraFilter(legs: CameraLeg[], fps: number, motion: CameraMotion, first = 0) {
+  const T = first ? `((in+${first})/${fps})` : `(in/${fps})`
   const num = (n: number) => String(Number(n.toPrecision(15)))
   const shotExpr = (leg: CameraLeg) => {
     const x = `clip((${T}-${num(leg.start)})/${num(leg.duration)},0,1)`

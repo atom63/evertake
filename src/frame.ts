@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
+import { held, stillInput } from './ffmpeg.ts'
 
 /**
  * The frame around a recording: the page drawn as a window on a background, the way launch videos show a product.
@@ -243,26 +244,19 @@ export function frameFilter(options: {
   output: string
 }) {
   const { content } = options
-  const still = (file: string) => [
-    '-framerate',
-    String(options.fps),
-    '-loop',
-    '1',
-    '-t',
-    options.end.toFixed(3),
-    '-i',
-    file,
-  ]
+  const hold = (input: number, prepare: string) => held(input, options.end, options.fps, prepare)
+  // An overlay with half-size colour planes only lands on even pixels.
+  const yuv = content.x % 2 || content.y % 2 ? '444' : '420'
   const s = options.firstInput
   const m = options.firstInput + 1
   return {
-    inputs: [...still(options.files.stage), ...still(options.files.mask)],
+    inputs: [...stillInput(options.files.stage, options.fps), ...stillInput(options.files.mask, options.fps)],
     chains: [
-      `[${m}:v]crop=${content.width}:${content.height}:${content.x}:${content.y},format=gray[fmask]`,
-      `${options.source}format=rgba[fsrc]`,
+      `${hold(m, `crop=${content.width}:${content.height}:${content.x}:${content.y},format=gray`)}[fmask]`,
+      `${options.source}format=yuva${yuv}p[fsrc]`,
       `[fsrc][fmask]alphamerge[fcut]`,
-      `[${s}:v]format=rgba[fstage]`,
-      `[fstage][fcut]overlay=${content.x}:${content.y}:shortest=1:format=auto,format=yuv420p${options.output}`,
+      `${hold(s, `format=yuv${yuv}p`)}[fstage]`,
+      `[fstage][fcut]overlay=${content.x}:${content.y}:shortest=1:format=yuv${yuv},format=yuv420p${options.output}`,
     ],
   }
 }

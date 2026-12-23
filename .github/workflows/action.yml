@@ -22,13 +22,27 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # A pull request that changes nothing a video is made from (docs, tests) has nothing to show.
+      - id: same
+        run: |
+          films=(src bin examples fonts package.json pnpm-lock.yaml action action.yml .github/workflows/action.yml)
+          git fetch -q --depth=1 origin "$BASE"
+          if git diff --quiet "$BASE" HEAD -- "${films[@]}"; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing the videos are made from has changed, so nothing is filmed."
+          fi
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
       - uses: pnpm/action-setup@v4
+        if: steps.same.outputs.hit != 'true'
       - uses: actions/setup-node@v4
+        if: steps.same.outputs.hit != 'true'
         with:
           node-version: 22
           # No `cache: pnpm`: the runner keeps its pnpm store on disk, and that cache is the whole store (800 MB), whose
           # download can stall for longer than this job may take.
       - uses: ./
+        if: steps.same.outputs.hit != 'true'
         with:
           working-directory: examples/basic
           # The example records with this checkout's own build, linked in as its `evertake` dependency.
