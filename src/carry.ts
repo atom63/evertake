@@ -46,7 +46,7 @@ export const carryScript = `
     el.className = 'demo-carry'
     el.dataset.kind = kind
     el.append(...content)
-    document.body.appendChild(el)
+    window.__demoLayer().appendChild(el)
     carried = { el, dx, dy }
     place()
   }

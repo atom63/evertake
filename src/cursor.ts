@@ -215,7 +215,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       if (o.name) tag.append(o.name)
       body.appendChild(tag)
     }
-    document.body.appendChild(cursor)
+    window.__demoLayer().appendChild(cursor)
     // A fingertip leaves the glass when it rests.
     let rest
     const stir = () => {
@@ -259,7 +259,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
           width: radius * 2 + 'px', height: radius * 2 + 'px' })
         mark.appendChild(ink)
       } else Object.assign(mark.style, { left: x + 'px', top: y + 'px' })
-      document.body.appendChild(mark)
+      window.__demoLayer().appendChild(mark)
       setTimeout(() => mark.remove(), 750)
     }
     window.addEventListener('mousedown', (e) => {

@@ -10,6 +10,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/director.ts` | the `Director` a scene's `run` gets: cursor, clicks, drags, typing, camera calls, frame capture |
 | `src/camera.ts`, `src/motion.ts` | the one camera move and its curve, and the ffmpeg filter that renders it |
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
+| `src/layer.ts` | the top-layer element that holds everything evertake draws in the page |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
 | `src/look.ts` | looks: the `Look` contract, layout per format, drawing the ground and captions, caption timing |

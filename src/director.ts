@@ -36,6 +36,7 @@ import {
   writeSrt,
 } from './captions.ts'
 import { installedFilterFileOption } from './ffmpeg.ts'
+import { layerScript } from './layer.ts'
 import {
   type FrameOptions,
   type FrameStyle,
@@ -281,7 +282,7 @@ const specScript = (ease: string) => `
       right: part('demo-spec__vguide'), box: part('demo-spec__box'), label: part('demo-spec__label') }
     if (!guides) for (const el of [mark.top, mark.bottom, mark.left, mark.right]) el.style.display = 'none'
     mark.label.textContent = text
-    document.body.appendChild(root)
+    window.__demoLayer().appendChild(root)
     marks.set(id, mark)
   }
   window.__demoSpecClear = () => {
@@ -401,6 +402,7 @@ export class Director {
   ) {
     await page.addInitScript(timeScript)
     await page.addInitScript(clockScript)
+    await page.addInitScript(layerScript)
     await page.addInitScript(cursorScript(motion.ease.css, pointer))
     await page.addInitScript(carryScript)
   }
@@ -517,6 +519,7 @@ export class Director {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
     await this.page.evaluate(timeScript)
+    await this.page.evaluate(layerScript)
     await this.page.evaluate(cursorScript(this.motion.ease.css, this.pointer))
     await this.page.evaluate(carryScript)
     await this.page.mouse.move(this.x, this.y)
