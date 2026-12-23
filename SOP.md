@@ -28,9 +28,68 @@ Then:
 3. If the app's sliders or selects are custom components, set `ui` (see "UI adapter" below).
 4. Add the motion check to CI (section 6).
 
+If the app has a login, read "An app with a login and data" below before the first scene.
+
 Needs ffmpeg on PATH; evertake never installs system packages, so `init` and `doctor` print the command for
 this OS. If Chromium was not downloaded, the first recording downloads it. In a cloud container with a preinstalled browser, set `CHROMIUM_PATH` (Claude Code
 cloud: `/opt/pw-browsers/chromium`).
+
+### An app with a login and data
+
+Most products open on a sign-in page and an empty account. Neither belongs in the video: sign in and load the data in
+`setup`, which is not filmed. `examples/shortlist` in the evertake repository does all of this.
+
+**Signing in.** Each scene records in a new browser context, so it starts signed out. Use a test user, never your own
+account, and pick the first way your app allows:
+
+1. **The app has a password login or a test-only login route.** Call it from `setup`. `page.request` shares its cookies
+   with the page, so the login page never opens:
+
+   ```ts
+   const signedIn = (path: string) => async (page: Director['page'], baseUrl: string) => {
+     const login = await page.request.post(new URL('/api/login', baseUrl).href, {
+       data: { email: process.env.DEMO_EMAIL, password: process.env.DEMO_PASSWORD },
+     })
+     if (!login.ok()) throw new Error(`login answered ${login.status()}`)
+     await page.goto(new URL(path, baseUrl).href)
+     await page.getByRole('navigation').waitFor()   // something only a signed-in page has
+   }
+
+   { id: 'roadmap', title: 'Roadmap', setup: signedIn('/roadmap'), async run(d) { /* … */ } }
+   ```
+
+2. **The login is a form and nothing else** (a framework's server action, say). Fill it in in `setup` with
+   `page.getByLabel(…).fill(…)` and wait for the page after it. Slower, but not filmed either.
+
+3. **Google, GitHub, a magic link or a passkey.** Sign in once by hand and save the browser's state:
+
+   ```bash
+   npx playwright open --save-storage=demo/auth.json http://localhost:3000   # sign in, then close the window
+   echo demo/auth.json >> .gitignore                                         # it holds a live session
+   ```
+
+   ```ts
+   export default defineConfig({ context: { storageState: 'demo/auth.json' }, /* … */ })
+   ```
+
+   Every scene, comparisons included, then starts signed in. The state holds cookies and `localStorage` for the address
+   you signed in at, so `server` must use the same host and port each time. It expires with the session: when scenes fail on the
+   login page, save it again. In CI, write the file from a secret before the run. Where you can, add a test-only login
+   route and use the first way instead: nothing expires.
+
+**Data.** What is on the page is half of the video.
+
+- **Write a seed for the demo**, not lorem ipsum and not a copy of production: ten or so rows, names and numbers a
+  customer would recognise, some of each state. Never film real customers' data.
+- **Put it back before every scene.** A scene that moves a card changes what the next one finds, and a second run would
+  start from the first one's leftovers. Reset in `setup`, through a route or a script that only exists in test
+  (`await page.request.post('/api/test/reset')`), or give each scene its own account.
+- **Count times back from now** (`now - 2 * HOUR`), so "2h ago" reads the same in every recording. A date that changes
+  each day makes the pull request comment report a change that isn't one.
+- **Record against a local or test server**, never production: a scene clicks real buttons.
+
+**Check that it worked.** End a beat by checking what the app did, so a broken flow fails the run rather than filming
+nothing: `await d.until(() => card.isVisible(), 'the card did not move')`.
 
 ## 1. Record
 

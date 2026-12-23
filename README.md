@@ -72,28 +72,34 @@ missing piece of the machine with the command that fixes it.
 
 ## A scene
 
+This one is cut down from [examples/shortlist](./examples/shortlist), a feedback board with a login:
+
 ```ts
 import type { Scene } from 'evertake'
 
 export const scenes: Scene[] = [{
-  id: 'rings',
-  title: 'Rings',
-  async setup(page, baseUrl) {            // not filmed
-    await page.goto(baseUrl)
-    await page.waitForSelector('canvas')
+  id: 'roadmap',
+  title: 'Drag it to shipped',
+  async setup(page, baseUrl) {            // not filmed: sign in, then open the page
+    await page.request.post(`${baseUrl}api/login`, { data: TEST_USER })
+    await page.goto(`${baseUrl}roadmap`)
+    await page.waitForSelector('.card')
   },
   async run(d) {                          // filmed
+    const card = (title: string) => d.page.locator('.card', { hasText: title })
+    d.caption('Ship it, and everyone who asked hears')
     await d.hold(500)
-    await d.focus(d.page.locator('#word'), 1.8)          // cause: push in on the control
-    await d.type(d.page.locator('#word'), 'loop', 140)
-    await d.frame(['canvas', { at: 'aside', axis: 'x' }]) // effect: control and result in one shot
-    await d.drag(d.slider('Rings'), [1, 0.15, 0.8])      // a structural setting, end to end
-    await d.click(d.page.getByRole('button', { name: 'Play' }))
-    d.wide()
-    await d.hold(2500)                                   // end on motion
+    // push in on the two columns
+    await d.frame(['[data-column=building] .cards', '[data-column=shipped] .cards'])
+    await d.dragTo(card('Google Calendar sync'), card('Text reminders'))
+    d.wide()                              // pull back to the result
+    await d.hold(2500)                    // end on motion
   },
 }]
 ```
+
+Your app needs a login and data worth filming: [SOP.md, "An app with a login"](./SOP.md#an-app-with-a-login-and-data)
+has the recipe.
 
 Cards, files and shortcuts take one line each:
 
@@ -184,14 +190,16 @@ evertake records web UIs only: anything Playwright can open. Native apps are not
 
 - **[SOP.md](./SOP.md)**: the procedure and the rules, for people and agents alike. Start here.
 - **[skills/record-ui-demo/SKILL.md](./skills/record-ui-demo/SKILL.md)**: the agent skill `init` installs.
-- **[examples/basic](./examples/basic)**: a one-file app, a scene that uses every feature, and two comparisons.
+- **[examples/shortlist](./examples/shortlist)**: a feedback board with a login, seed data, a form, a roadmap you drag
+  cards on and ⌘K. Three scenes, like the ones you would write for your own product.
+- **[examples/basic](./examples/basic)**: one small page per feature, and two comparisons.
 
 ## Developing
 
 ```bash
 pnpm install
 pnpm typecheck && pnpm build && pnpm test
-pnpm example                                   # records the example's previews (needs Chromium and ffmpeg)
+pnpm example                                   # records examples/shortlist as previews (needs Chromium and ffmpeg)
 ```
 
 Every change to the package carries a changeset (`pnpm changeset`). For its first month evertake takes issues,
