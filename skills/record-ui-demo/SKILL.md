@@ -19,7 +19,7 @@ Use a test user, never the user's own account or production.
 
 ## 2. Plan the video
 
-Decide where it will be seen first; the format, look and camera follow from that. When the user named a look, movement,
+Decide where it will be seen first (when two rows fit, a phone wins); the format, look and camera follow from that. When the user named a look, movement,
 cursor or format, or the config has one, keep it.
 
 | It is for | Record with |
@@ -49,8 +49,8 @@ cursor or format, or the config has one, keep it.
 | Cursor (`cursor: { … }`) | Pick it when |
 | --- | --- |
 | `style: 'arrow'` (default), `'system'`, `'dot'` | a desktop UI |
-| `style: 'touch'` | `--style vertical`, or an app people use by touch |
-| `size: 'large'` | square, vertical, a small embed, or dark buttons, on which a small dark pointer gets lost (aim at the edge too: `click(button, { ax: 0.85, ay: 0.7 })`) |
+| `style: 'touch'` | `--style vertical`, or an app people use by touch; keep it `'medium'`, a large one hides what it taps |
+| `size: 'large'` | square, a small embed, or dark buttons, on which a small dark pointer gets lost (aim at the edge too: `click(button, { ax: 0.85, ay: 0.7 })`) |
 | `click: 'ring'` (default) | almost always; `'ripple'` and `'ink'` cover what is pressed, so only for large light controls |
 | `name`, `avatar` | the user asks for one, or shows two people at work |
 
