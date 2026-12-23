@@ -24,7 +24,8 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/cli.ts` | the CLI; its help is the doc comment at the top |
 | `action.yml`, `action/` | the GitHub Action (composite) that runs `evertake pr` on pull requests |
 | `templates/`, `skills/` | what `init` copies into a project |
-| `examples/basic` | the example app and scenes the e2e test records |
+| `examples/shortlist` | the example people see first: an app with a login, seed data, a board and shortcuts |
+| `examples/basic` | one small page per feature, for the e2e test and the action's own run |
 
 ## Adding to the video's design
 
@@ -40,7 +41,7 @@ Each axis is a table, and `pnpm test` checks every entry in it:
 
 ```bash
 pnpm typecheck && pnpm build && pnpm test   # pure checks, no browser
-node scripts/e2e.mjs                        # records the example for real (Chromium and ffmpeg)
+node scripts/e2e.mjs                        # records the examples for real (Chromium and ffmpeg)
 ```
 
 `pnpm test` (scripts/self-check.ts) covers the maths and text: curves, camera legs, captions, the PR comment, the

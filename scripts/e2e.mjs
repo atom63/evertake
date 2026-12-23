@@ -21,6 +21,14 @@ run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
   if (result.status !== 0) process.exit(1)
   if (result.stderr.includes('out of the shot')) throw new Error('board or palette: the cursor left the shot')
 }
+// The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
+{
+  const cwd = join(root, 'examples/shortlist')
+  const result = spawnSync(process.execPath, [bin, '--preview'], { cwd, encoding: 'utf8' })
+  process.stdout.write(result.stdout + result.stderr)
+  if (result.status !== 0) process.exit(1)
+  if (result.stderr.includes('out of the shot')) throw new Error('shortlist: the cursor left the shot')
+}
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
 run(['--preview', '--style', 'square', '--look', 'steps', 'rings'])

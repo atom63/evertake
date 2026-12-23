@@ -19,6 +19,8 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    you can see at phone size (drag the structural setting end to end, then play).
    Drag things with `d.dragTo(source, target)`, bring files in with `d.dropFiles(target, 'path')` and press shortcuts
    with `d.key('Meta+K')`, which shows them on screen; don't script these with `page.mouse` or `page.keyboard`.
+   An app with a login: sign in and reset the seed data in `setup`, never on film (SOP "An app with a login and data").
+   Ask for a test user if there is none; don't record the user's own account or production.
 2. **Preview.** `npx evertake --preview <scene>`. Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
    plus one full frame mid-drag. Check: control and cursor in shot, the picture visibly changes, no frozen wait,
    each camera move goes straight and settles, the end moves, 12–20 s.

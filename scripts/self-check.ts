@@ -20,7 +20,7 @@ import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
   motion: DEFAULT_MOTION,
-  sceneFiles: ['examples/basic/demo.config.ts', 'templates/scenes.ts'],
+  sceneFiles: ['examples/basic/demo.config.ts', 'examples/shortlist/demo/scenes.ts', 'templates/scenes.ts'],
 })
 // A curve that is not in-out must be caught.
 if (!verifyMotion({ motion: { ease: EASE_OUT, seconds: 0.8 } }).some(f => f.includes('symmetric')))
