@@ -53,7 +53,7 @@ export const night: Look = {
       letter-spacing: -.04em; color: #f6faf8; }
     .caption { display: flex; justify-content: center; text-align: center;
       padding-top: ${GAP[format] - (format === 'wide' ? 20 : 40)}px;
-      ${format === 'wide' ? 'gap: .35em;' : 'flex-direction: column; justify-content: flex-start; gap: 12px;'}
+      ${format === 'wide' ? 'align-items: flex-start; gap: .35em;' : 'flex-direction: column; justify-content: flex-start; gap: 12px;'}
       animation: night-in .6s cubic-bezier(.16, 1, .3, 1) both; }
     .caption em { color: oklch(from var(--accent) .86 calc(min(c, .17) * .7) h); opacity: .8;
       ${format === 'wide' ? '' : 'font-size: .62em; letter-spacing: -.02em;'} }

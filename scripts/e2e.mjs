@@ -6,6 +6,9 @@ import { availableParallelism } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bandHeight, frameLayout } from '../dist/index.js'
+import { lookLayout, lookPage, renderLook, STAGES } from '../dist/look.js'
+import { LOOKS } from '../dist/looks/index.js'
+import { launchChromium } from '../dist/setup.js'
 import { checkCursorInShot } from './e2e-cursor.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -49,16 +52,73 @@ const run = async d => {
   d.caption('Read me before I go')
   await d.click(d.page.locator('#word'))
   d.caption('Next')
+  const before = d.now()
+  await d.mark(d.page.locator('#word'), 'word')
+  if (d.now() - before < 0.1) throw new Error('the mark came up during the caption before its own')
   await d.hold(1500)
 }
-export default { ...base, scenes: [rings, { ...rings, id: 'hurried', run, styles: {} }] }
+// An app that allows no inline styles: what evertake draws keeps its own.
+const strict = async page => {
+  const headers = { 'content-security-policy': "default-src 'self'" }
+  const body = '<!doctype html><button>Press</button>'
+  await page.route('http://strict.test/', route => route.fulfill({ contentType: 'text/html', headers, body }))
+  await page.goto('http://strict.test/')
+}
+const press = async d => {
+  await d.click(d.page.locator('button'))
+  const drawn = await d.page.evaluate(() => getComputedStyle(document.querySelector('#demo-cursor')).position)
+  if (drawn !== 'fixed') throw new Error("the page's policy kept the cursor's styles out")
+}
+export default {
+  ...base,
+  scenes: [
+    rings,
+    { ...rings, id: 'hurried', run, styles: {} },
+    { id: 'strict', title: 'Strict', setup: strict, run: press },
+  ],
+}
 `
   )
-  const { stdout, stderr } = await run(['--draft', '--config', config, 'rings', 'hurried'])
+  const { stdout, stderr } = await run(['--draft', '--config', config, 'rings', 'hurried', 'strict'])
   await run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
   if (!existsSync(draft.replace('.mp4', '.sheet.jpg'))) throw new Error('the draft has no storyboard')
   if (!/ s  click /.test(stdout)) throw new Error('the draft names no beats')
   if (!/"Read me before I go" stays up \d\.\d s longer/.test(stdout) || /to read/.test(stderr)) throw new Error('a hurried caption was not held')
+}
+
+// A caption too long for a look is an error, never a caption with its end cut off. A list scrolls instead.
+const longCaptions = async () => {
+  const dir = join(example, 'demos/long')
+  mkdirSync(dir, { recursive: true })
+  const browser = await launchChromium()
+  try {
+    const context = await browser.newContext()
+    for (const [name, look] of Object.entries(LOOKS).filter(([, look]) => !look.list))
+      for (const format of Object.keys(STAGES)) {
+        const page = lookPage(look, format)
+        const layout = lookLayout(look, page, STAGES[format].width / 2, true, format)
+        const cues = [{ title: 'word '.repeat(100).trim(), start: 0, end: 1 }]
+        const drawn = await renderLook(context, { name, look, accent: look.accent }, layout, { dir, page, cues, end: 1, fps: 1 }).then(
+          () => true,
+          error => {
+            if (!/doesn't fit/.test(error.message)) throw error
+          }
+        )
+        if (drawn) throw new Error(`look ${name} (${format}): 100 words were cut off without a word`)
+      }
+  } finally {
+    await browser.close()
+  }
+  console.log('long captions: refused by every look and format')
+}
+
+// The other clock, through the whole command: a few seconds of page at a time, in real time.
+const slowmoOut = join(example, 'demos/slowmo')
+const slowmo = async () => {
+  const config = join(example, 'demos/slowmo.config.mjs')
+  mkdirSync(dirname(config), { recursive: true })
+  writeFileSync(config, `import base from '../demo.config.ts'\nexport default { ...base, clock: 'slowmo' }\n`)
+  inShot(await run(['--preview', '--click-sound', '--config', config, '--out', slowmoOut, 'rings']))
 }
 
 // The recordings, longest first and as many at a time as the machine has pairs of cores: each keeps about two busy.
@@ -73,11 +133,14 @@ const jobs = [
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
   drafts,
+  longCaptions,
   () => run(['--preview', '--style', 'spec', 'rings']),
   () => run(['--preview', '--look', 'poster', '--accent', '#2453d6', '--cursor', 'touch', '--click', 'ink', '--out', posterOut, 'rings']),
   () => run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings']),
 ]
-await checkCursorInShot(['slowmo']) // by itself: it runs in real time
+// By themselves: they run in real time.
+await checkCursorInShot(['slowmo'])
+await slowmo()
 const lanes = Math.max(1, Math.floor(availableParallelism() / 2))
 await Promise.all(
   Array.from({ length: lanes }, async () => {
@@ -158,6 +221,7 @@ function spawn(command, args) {
 
 const expected = [
   { file: 'rings.mp4', width: 960, height: 540, min: 8, max: 30, srt: true },
+  { file: '../slowmo/rings.mp4', width: 960, height: 540, min: 8, max: 30, srt: true },
   { file: 'rings.spec.mp4', width: 960, height: 960, min: 8, max: 30, srt: true },
   { file: 'rings.square.mp4', width: 960, height: 960, min: 8, max: 30, srt: true },
   { file: 'rings.vertical.mp4', width: 540, height: 960, min: 8, max: 30, srt: true, gif: true },
