@@ -333,6 +333,7 @@ export async function runPr(browser: Browser, options: PrOptions): Promise<PrRow
     } catch (error) {
       row.video = row.gif = row.image = undefined
       row.note = `Could not make this scene's video: ${String(error).split('\n')[0]}`
+      console.warn(String(error)) // the comment has the first line; the log, all of it
     }
     rows.push(row)
     console.log(`${ICON[status]} ${id}: ${status}${row.video ? ` -> ${row.video}` : ''}`)
