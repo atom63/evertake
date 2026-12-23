@@ -33,9 +33,16 @@ node scripts/e2e.mjs                        # records the example for real (Chro
 app guess. Add a case there for any pure function you change. The e2e test runs in CI.
 
 Until launch, CI runs on a self-hosted runner on YZ's Mac mini (labels `self-hosted`, `macOS`, `evertake`), because
-GitHub-hosted runners don't start for this account. Before the repo goes public, switch both
-`.github/workflows/ci.yml` and `.github/workflows/action.yml` back to `ubuntu-latest`: on a public repo a fork's pull
-request could run code on that machine.
+GitHub-hosted runners don't start for this account. Before the repo goes public, switch
+`ci.yml`, `action.yml` and `publish.yml` in `.github/workflows/` back to `ubuntu-latest`: on a public repo a fork's
+pull request could run code on that machine.
+
+## Releases
+
+Merging a pull request that raises `version` in `package.json` stages it on npm (`.github/workflows/publish.yml`). It
+is public once YZ approves it with 2FA under Staged Packages on npmjs.com. To prepare one, run `pnpm changeset version`
+and commit the result. Until the `NPM_STAGE_TOKEN` secret is set, the
+workflow skips. Don't add a token that can publish directly.
 
 ## Rules
 
