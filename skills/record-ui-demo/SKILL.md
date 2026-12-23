@@ -17,6 +17,8 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    one idea per beat, 12–20 s, one video per feature, no compilation. Every camera move is the one standard
    move: `focus(target, zoom)`, `frame(parts)` or `wide()`, never with a duration or curve. End on motion
    you can see at phone size (drag the structural setting end to end, then play).
+   Drag things with `d.dragTo(source, target)`, bring files in with `d.dropFiles(target, 'path')` and press shortcuts
+   with `d.key('Meta+K')`, which shows them on screen; don't script these with `page.mouse` or `page.keyboard`.
 2. **Preview.** `npx evertake --preview <scene>`. Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
    plus one full frame mid-drag. Check: control and cursor in shot, the picture visibly changes, no frozen wait,
    each camera move goes straight and settles, the end moves, 12–20 s.

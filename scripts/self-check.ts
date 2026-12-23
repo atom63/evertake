@@ -11,6 +11,8 @@ import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
+import { keepCursorIn } from '../src/camera.ts'
+import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -214,6 +216,54 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
 }
+// The cursor stays in a moving shot: held at its edge with room for the arrow, but never pushed off its target.
+{
+  const wide = { left: 0, top: 0, right: 1000, bottom: 600 }
+  const close = { left: 100, top: 100, right: 600, bottom: 400 }
+  const at = { x: 500, y: 300 }
+  const keep = (x: number, y: number, target = at, last = at) => {
+    const p = keepCursorIn({ x, y }, close, { shot: wide, at: last }, { shot: close, at: target })
+    return `${p.x},${p.y}`
+  }
+  const cases = [
+    [keep(300, 200), '300,200'],
+    [keep(900, 50), '574,100'],
+    [keep(20, 500), '100,374'],
+    [keep(595, 200, { x: 595, y: 200 }), '595,200'],
+  ]
+  for (const [got, want] of cases) if (got !== want) failures.push(`keepCursorIn: ${got}, want ${want}`)
+}
+// Shortcuts: what the page gets, what the caps say, and how long they stay.
+{
+  const combos: [string, string, string][] = [
+    // combination, keys pressed, caps shown
+    ['Meta+K', 'Meta k', '⌘ K'],
+    ['cmd+shift+p', 'Meta Shift p', '⌘ ⇧ P'],
+    ['Ctrl+Shift+P', 'Control Shift p', 'Ctrl Shift P'],
+    ['Mod+Enter', 'Control Enter', 'Ctrl Enter'],
+    ['Meta++', 'Meta +', '⌘ +'],
+    ['+', '+', '+'],
+    ['Esc', 'Escape', 'Esc'],
+    ['ArrowDown', 'ArrowDown', '↓'],
+    ['?', '?', '?'],
+  ]
+  for (const [combo, keys, caps] of combos) {
+    const got = parseKeys(combo, 'linux')
+    if (got.join(' ') !== keys) failures.push(`parseKeys(${combo}) = ${got.join(' ')}, want ${keys}`)
+    if (keyCaps(got).join(' ') !== caps) failures.push(`keyCaps(${combo}) = ${keyCaps(got).join(' ')}, want ${caps}`)
+  }
+  if (parseKeys('Mod+K', 'darwin')[0] !== 'Meta') failures.push('parseKeys: Mod is not Meta on a Mac')
+  try {
+    parseKeys('Meta+')
+    failures.push('parseKeys accepts "Meta+"')
+  } catch {}
+  const press = (cap: string, start: number) => ({ caps: [cap], start, down: start + 0.3, up: start + 0.4 })
+  const cues = keyCues([press('A', 0), press('A', 1), press('B', 2), press('B', 5)], 6)
+  const got = cues.map(c => `${c.caps} ${c.start}-${c.end.toFixed(1)} x${c.presses.length}`).join(', ')
+  if (got !== 'A 0-2.0 x2, B 2-3.4 x1, B 5-6.0 x1') failures.push(`keyCues: ${got}`)
+  if (keyStripHeight({ width: 1920, height: 1200 }) !== 144 || keyStripHeight({ width: 853, height: 481 }) % 2)
+    failures.push('keyStripHeight')
+}
 // Frames: the window fits the stage inside the padding, centred, the content keeps its aspect and even size.
 {
   const even = (n: number) => Math.round(n / 2) * 2
@@ -355,5 +405,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound`
 )

@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Board</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f7f6;
+      --card: #fff;
+      --text: #1c1c1e;
+      --muted: #7a7a80;
+      --line: #e6e6e4;
+      --hot: #2c7fff;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font:
+        15px/1.4 Inter,
+        system-ui,
+        sans-serif;
+      display: grid;
+      grid-template: auto 1fr / 1fr 340px;
+    }
+    header {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--line);
+      background: var(--card);
+    }
+    h1,
+    h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    h2 {
+      font-size: 14px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    header button {
+      font: inherit;
+      font-size: 14px;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 7px 12px;
+      width: 240px;
+      text-align: start;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      padding: 24px 28px;
+      align-items: start;
+    }
+    .column {
+      display: grid;
+      gap: 10px;
+      padding: 14px;
+      min-height: 420px;
+      align-content: start;
+      border-radius: 16px;
+      background: #efefed;
+      transition: background 0.2s;
+    }
+    .column[data-over] {
+      background: #e3ecfb;
+    }
+    .card,
+    .row {
+      padding: 14px 16px;
+      border-radius: 11px;
+      background: var(--card);
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 1px 2px rgb(0 0 0 / 0.04);
+      user-select: none;
+    }
+    .card {
+      transition:
+        opacity 0.2s,
+        box-shadow 0.2s;
+    }
+    .card[data-held] {
+      opacity: 0.3;
+    }
+    .card[data-over] {
+      box-shadow: 0 0 0 2px var(--hot);
+    }
+    .card small {
+      display: block;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .card .file {
+      color: var(--hot);
+    }
+    aside {
+      border-inline-start: 1px solid var(--line);
+      background: var(--card);
+      padding: 24px;
+      display: grid;
+      gap: 12px;
+      align-content: start;
+    }
+    .row {
+      touch-action: none;
+      position: relative;
+      transition: translate 0.25s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .row[data-held] {
+      transition: none;
+      z-index: 1;
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 10px 24px rgb(0 0 0 / 0.16);
+    }
+    dialog {
+      width: 560px;
+      margin: 150px auto auto;
+      padding: 0;
+      border: 0;
+      border-radius: 16px;
+      box-shadow:
+        0 0 0 1px var(--line),
+        0 24px 60px rgb(0 0 0 / 0.22);
+      animation: open 0.2s cubic-bezier(0.2, 0, 0, 1);
+    }
+    dialog::backdrop {
+      background: rgb(20 20 24 / 0.18);
+      animation: fade 0.2s;
+    }
+    @keyframes open {
+      from {
+        opacity: 0;
+        scale: 0.97;
+      }
+    }
+    @keyframes fade {
+      from {
+        opacity: 0;
+      }
+    }
+    dialog input {
+      width: 100%;
+      font: inherit;
+      font-size: 18px;
+      padding: 18px 20px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      outline: 0;
+      color: var(--text);
+      background: none;
+    }
+    dialog ul {
+      list-style: none;
+      margin: 0;
+      padding: 8px;
+    }
+    dialog li {
+      padding: 11px 14px;
+      border-radius: 9px;
+    }
+    dialog li[aria-selected='true'] {
+      background: #eef3fd;
+    }
+    @media (max-width: 600px) {
+      body {
+        grid-template: auto 1fr / 1fr;
+      }
+      aside,
+      header button {
+        display: none;
+      }
+      main {
+        gap: 8px;
+        padding: 12px 8px;
+      }
+      .column {
+        padding: 8px;
+      }
+      .card {
+        padding: 10px;
+        font-size: 13px;
+      }
+      dialog {
+        width: 370px;
+      }
+    }
+  </style>
+  <header>
+    <h1>Spring release</h1>
+    <button>Search or run a command</button>
+  </header>
+  <main>
+    <section class="column" id="todo" aria-label="To do">
+      <h2>To do <span></span></h2>
+      <div class="card" draggable="true">Write the changelog<small>Docs</small></div>
+      <div class="card" draggable="true">Record the demo<small>Launch</small></div>
+      <div class="card" draggable="true">Check mobile layout<small>Design</small></div>
+    </section>
+    <section class="column" id="doing" aria-label="In progress">
+      <h2>In progress <span></span></h2>
+      <div class="card" draggable="true">New icon set<small>Design</small></div>
+      <div class="card" draggable="true">Faster search<small>Core</small></div>
+    </section>
+    <section class="column" id="done" aria-label="Done">
+      <h2>Done <span></span></h2>
+      <div class="card" draggable="true">Dark theme<small>Design</small></div>
+    </section>
+  </main>
+  <aside>
+    <h2>Today</h2>
+    <div class="row">Reply to issues</div>
+    <div class="row">Review pull requests</div>
+    <div class="row">Plan next week</div>
+    <div class="row">Tag the release</div>
+  </aside>
+  <dialog aria-label="Commands">
+    <input placeholder="Type a command" aria-label="Command" />
+    <ul role="listbox"></ul>
+  </dialog>
+  <script>
+    const all = (selector, root = document) => [...root.querySelectorAll(selector)]
+    const count = () => {
+      for (const column of all('.column')) column.querySelector('h2 span').textContent = all('.card', column).length
+    }
+    count()
+
+    // Cards: native drag and drop between columns; files from the desktop land on a card.
+    let held
+    /** Runs `change` and slides every card from where it was. */
+    const slide = change => {
+      const was = new Map(all('.card').map(card => [card, card.getBoundingClientRect()]))
+      change()
+      for (const [card, from] of was) {
+        const to = card.getBoundingClientRect()
+        if (card !== held && (from.x !== to.x || from.y !== to.y))
+          card.animate([{ translate: `${from.x - to.x}px ${from.y - to.y}px` }, { translate: '0 0' }], {
+            duration: 220,
+            easing: 'cubic-bezier(.2,0,0,1)',
+          })
+      }
+    }
+    const over = target => {
+      for (const el of all('[data-over]')) if (el !== target) el.removeAttribute('data-over')
+      target?.setAttribute('data-over', '')
+    }
+    addEventListener('dragstart', e => {
+      held = e.target
+      e.dataTransfer.effectAllowed = 'move'
+      setTimeout(() => held?.setAttribute('data-held', ''), 0)
+    })
+    addEventListener('dragover', e => {
+      e.preventDefault()
+      if (e.dataTransfer.types.includes('Files')) return over(e.target.closest('.card'))
+      const column = e.target.closest('.column')
+      over(column)
+      if (!column || !held) return
+      const next = all('.card', column).find(card => {
+        const box = card.getBoundingClientRect()
+        return card !== held && e.clientY < box.y + box.height / 2
+      })
+      if (held.parentElement !== column || (next ?? null) !== held.nextElementSibling)
+        slide(() => column.insertBefore(held, next ?? null))
+    })
+    addEventListener('drop', async e => {
+      e.preventDefault()
+      const card = e.target.closest('.card')
+      const [file] = e.dataTransfer.files
+      over()
+      if (file && card) {
+        const line = document.createElement('small')
+        line.className = 'file'
+        line.textContent = `${file.name} · ${Math.max(1, Math.round((await file.arrayBuffer()).byteLength / 1024))} KB`
+        card.append(line)
+      }
+    })
+    addEventListener('dragend', () => {
+      held?.removeAttribute('data-held')
+      held = undefined
+      over()
+      count()
+    })
+
+    // Today: a list sorted with pointer events.
+    for (const row of all('.row'))
+      row.addEventListener('pointerdown', e => {
+        row.setPointerCapture(e.pointerId)
+        row.setAttribute('data-held', '')
+        const rows = all('.row')
+        const from = rows.indexOf(row)
+        const pitch = rows[1].offsetTop - rows[0].offsetTop
+        let to = from
+        const move = m => {
+          const dy = m.clientY - e.clientY
+          row.style.translate = `0 ${dy}px`
+          to = Math.min(rows.length - 1, Math.max(0, from + Math.round(dy / pitch)))
+          rows.forEach((other, i) => {
+            if (other === row) return
+            const shift = from < i && i <= to ? -1 : to <= i && i < from ? 1 : 0
+            other.style.translate = `0 ${shift * pitch}px`
+          })
+        }
+        row.addEventListener('pointermove', move)
+        row.addEventListener(
+          'pointerup',
+          () => {
+            row.removeEventListener('pointermove', move)
+            row.removeAttribute('data-held')
+            row.style.translate = `0 ${(to - from) * pitch}px`
+            setTimeout(() => {
+              for (const other of rows) {
+                other.style.transition = 'none'
+                other.style.translate = ''
+              }
+              rows.splice(to, 0, ...rows.splice(from, 1))
+              document.querySelector('aside').append(...rows)
+              document.body.offsetHeight
+              for (const other of rows) other.style.transition = ''
+            }, 260)
+          },
+          { once: true }
+        )
+      })
+
+    // Commands: Cmd or Ctrl K, arrows, Enter.
+    const dialog = document.querySelector('dialog')
+    const input = dialog.querySelector('input')
+    const list = dialog.querySelector('ul')
+    const move = (title, to) => () =>
+      slide(() => {
+        document.getElementById(to).append(all('.card').find(card => card.textContent.startsWith(title)))
+        count()
+      })
+    const commands = [
+      ['Move “Faster search” to Done', move('Faster search', 'done')],
+      ['Move “New icon set” to Done', move('New icon set', 'done')],
+      ['Move “Write the changelog” to In progress', move('Write the changelog', 'doing')],
+      ['New card', () => {}],
+    ]
+    let selected = 0
+    const matches = () => commands.filter(([name]) => name.toLowerCase().includes(input.value.toLowerCase()))
+    const show = () =>
+      list.replaceChildren(
+        ...matches().map(([name], i) => {
+          const item = document.createElement('li')
+          item.setAttribute('role', 'option')
+          item.setAttribute('aria-selected', i === selected)
+          item.textContent = name
+          return item
+        })
+      )
+    addEventListener('keydown', e => {
+      if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault()
+        input.value = ''
+        selected = 0
+        show()
+        dialog.showModal()
+      } else if (dialog.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault()
+        const n = matches().length
+        selected = (selected + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+        show()
+      } else if (dialog.open && e.key === 'Enter') {
+        const command = matches()[selected]
+        dialog.close()
+        command?.[1]()
+      }
+    })
+    input.addEventListener('input', () => {
+      selected = 0
+      show()
+    })
+  </script>
+</html>

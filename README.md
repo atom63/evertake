@@ -8,8 +8,8 @@ the same script records it again: on your machine, or on every pull request.
 
 <!-- The launch video (recorded with evertake) goes here. -->
 
-- **Your real app, not a mock.** Clicks, drags, wheel scrolls and typing happen in the actual UI, and the cursor
-  shows exactly what happened.
+- **Your real app, not a mock.** Clicks, drags, file drops, wheel scrolls and typing happen in the actual UI, and
+  the cursor shows exactly what happened. Shortcuts show on screen as you press them.
 - **Re-recorded on every change.** One command re-records every video. In CI, a scene that no longer runs fails
   the check, so a demo can't silently go out of date.
 - **Before and after.** Record the same input on two versions of the UI and get them side by side, with a
@@ -85,6 +85,14 @@ export const scenes: Scene[] = [{
     await d.hold(2500)                                   // end on motion
   },
 }]
+```
+
+Cards, files and shortcuts take one line each:
+
+```ts
+await d.dragTo(card, d.page.locator('#done'))      // a card, a list row, a node: native or pointer drags
+await d.dropFiles(d.page.locator('.dropzone'), 'demo/report.csv') // the real file, dragged in from outside
+await d.key('Meta+K')                              // pressed in the page, shown as ⌘ K
 ```
 
 ## Config
