@@ -1,4 +1,4 @@
-// Prints `tag=<dist-tag>` for the version in package.json, or `tag=` when npm already has it (publish.yml).
+// Prints `tag=<dist-tag>` for the version in package.json, or `tag=` when it is already public there (publish.yml).
 //
 // `latest` is what a plain `npx evertake` installs. Until there is a stable release it follows the betas; after
 // that, a prerelease goes to `beta`. `changeset publish` can't decide this: npm's own `0.0.0-stage` placeholder
