@@ -1,6 +1,8 @@
 import type { BrowserContextOptions } from 'playwright'
 import type { CaptionOptions, CaptionPlace } from './captions.ts'
 import type { ComparisonScene } from './compare.ts'
+import type { CursorOptions, CursorStyle } from './cursor.ts'
+import type { Format, Look, LookOptions } from './look.ts'
 import type { Scene, UiAdapter } from './director.ts'
 import type { FrameOptions, FrameStyle } from './frame.ts'
 import type { CameraMotion } from './motion.ts'
@@ -16,7 +18,12 @@ export interface RunningServer {
 export interface StyleConfig {
   /** The page the scene runs in, in CSS pixels. */
   viewport: { width: number; height: number }
-  /** Final video width in pixels; the height follows the viewport's aspect ratio. */
+  /**
+   * The shape a look gives this style's videos: 16:9, 1:1 or 9:16. The look then sizes the page to fill its window,
+   * in place of `viewport`. A style without it keeps its `viewport` and takes the nearest shape.
+   */
+  format?: Format
+  /** Final video width in pixels; the height follows the look's format, or the viewport's aspect ratio. */
   width: number
   /** File name for a scene, without the folder. Default `<id>.mp4` for `default`, `<id>.<style>.mp4` otherwise. */
   file?: (sceneId: string) => string
@@ -29,7 +36,11 @@ export interface StyleConfig {
   reusesRun?: boolean
   /** Browser context for this style (a phone's `isMobile`, `hasTouch`, user agent), over the config's. */
   context?: BrowserContextOptions
-  /** This style's frame, over the config's `frame`. */
+  /** This style's cursor, over the config's: `touch` for a phone cut, say. */
+  cursor?: CursorStyle | CursorOptions
+  /** This style's look, over the config's `look` and `frame`. */
+  look?: string | LookOptions
+  /** This style's frame, over the config's `look` and `frame`. */
   frame?: FrameStyle | FrameOptions | false
 }
 
@@ -57,9 +68,18 @@ export interface DemoConfig {
    */
   captions?: CaptionOptions
   /**
-   * The frame around each recording: `studio` (default) a rounded window with a soft shadow on a gradient,
+   * The look of the finished videos: `aura` (default), `poster`, `blueprint`, `steps`, `night`, or one of your
+   * `looks`. Pass `{ name, accent }` to build it from your brand colour. It sets the ground, the window, the page
+   * size, the captions and the keycaps. Comparisons keep their own stage.
+   */
+  look?: string | LookOptions
+  /** Your own looks by name, beside the built-in ones. See `Look`. */
+  looks?: Record<string, Look>
+  /**
+   * A plain frame in place of a look, around a page of the style's own size: `studio` a rounded window with a soft shadow on a gradient,
    * `browser` a window with an address bar, `bare` a hairline on a dark ground, `none` (or `false`) the page edge
    * to edge. Pass options for the theme, the background or the bar's address. Comparisons keep their own stage.
+   * `captions` applies here: a look sets its own.
    */
   frame?: FrameStyle | FrameOptions | false
   /** Styles, added to or replacing the built-in `default` and `spec`. */
@@ -78,9 +98,14 @@ export interface DemoConfig {
   clock?: 'frames' | 'slowmo'
   /** With `clock: 'slowmo'`: how many times slower than real time the page plays. Default 4; 1 is real time. */
   slowmo?: number
-  /** A name tag beside the cursor, like a multiplayer cursor, or `false` for the bare arrow. Default `false`. */
+  /**
+   * The cursor: `arrow` (default), `system`, `dot` or `touch`, or options for its colour, a name and avatar beside
+   * it, and what a press shows (`click`: `ring`, `ripple`, `ink` or `none`).
+   */
+  cursor?: CursorStyle | CursorOptions
+  /** Short for `cursor: { name }`. */
   cursorLabel?: string | false
-  /** The cursor's fill, click ring and name tag colour (any CSS colour). Default a neutral near-black. */
+  /** Short for `cursor: { color }`. */
   cursorColor?: string
   /**
    * A click sound on every mouse press, its first peak on the frame that shows the press. `true` is the built-in
@@ -94,13 +119,16 @@ export interface DemoConfig {
 }
 
 export const BUILT_IN_STYLES: Record<string, StyleConfig> = {
-  // 16:10 workbench demo.
-  default: { viewport: { width: 1440, height: 900 }, width: 1920 },
+  // The workbench demo: 16:9 in a look, 16:10 without one.
+  default: { viewport: { width: 1440, height: 900 }, width: 1920, format: 'wide' },
+  // 1:1 for feeds, running each scene's own run.
+  square: { viewport: { width: 1080, height: 1080 }, width: 1440, format: 'square', reusesRun: true },
   // Square, one tweak per beat, captions and spec marks. A 1200 px square page still fits most desktop layouts.
   spec: { viewport: { width: 1200, height: 1200 }, width: 2160, captions: 'overlay' },
   // 9:16 for Shorts, Reels and TikTok: a phone-width page running each scene's own run, captions over the video.
   vertical: {
     viewport: { width: 405, height: 720 },
+    format: 'tall',
     width: 1080,
     captions: 'overlay',
     reusesRun: true,

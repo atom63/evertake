@@ -9,6 +9,11 @@
  *   evertake --style vertical            # 9:16 for Shorts and Reels (each scene's run on a phone-width page)
  *   evertake --gif                       # also write a GIF next to each video (720 px, 12 fps)
  *   evertake --click-sound               # a click sound on every mouse press (default: no audio)
+ *   evertake --cursor touch              # the cursor: arrow (default), system, dot, touch
+ *   evertake --click ripple              # what a press shows: ring (default), ripple, ink, none
+ *   evertake looks                       # the built-in looks, one line each
+ *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night
+ *   evertake --accent '#5b5bd6'          # the brand colour a look is built from
  *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
@@ -35,6 +40,9 @@ import { createJiti } from 'jiti'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
+import { type ClickEffect, type CursorOptions, cursorScript, type CursorStyle } from './cursor.ts'
+import { lookLayout, lookPage, resolveLook } from './look.ts'
+import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { loadClickSound } from './sound.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
@@ -70,7 +78,11 @@ const { values: flags, positionals } = parseArgs({
     'skip-install': { type: 'boolean', default: false },
     manifest: { type: 'string' },
     gif: { type: 'boolean', default: false },
+    look: { type: 'string' },
+    accent: { type: 'string' },
     frame: { type: 'string' },
+    cursor: { type: 'string' },
+    click: { type: 'string' },
     'click-sound': { type: 'boolean', default: false },
     head: { type: 'string' },
     base: { type: 'string' },
@@ -171,6 +183,14 @@ if (positionals[0] === 'doctor') {
   for (const check of checks)
     console.log(`${check.ok ? '✓' : '✗'} ${check.name}: ${check.detail}${check.ok ? '' : `\n    fix: ${check.fix}`}`)
   process.exit(checks.every((check) => check.ok) ? 0 : 1)
+}
+
+// ---------- looks: what --look can be ----------
+
+if (positionals[0] === 'looks') {
+  for (const [name, look] of Object.entries(LOOKS))
+    console.log(`${name.padEnd(12)}${look.about}${name === DEFAULT_LOOK ? ' (default)' : ''}`)
+  process.exit(0)
 }
 
 // ---------- sheet: contact sheet of a video ----------
@@ -274,12 +294,34 @@ const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
 const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
 const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
 mkdirSync(outDir, { recursive: true })
+// The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
+// than any look turns the look off.
+const chosenLook = (() => {
+  if (flags.look !== undefined && flags.frame !== undefined)
+    throw new Error('--look and --frame: pass one, a frame takes the place of a look')
+  for (const [name, at] of [['style', style], ['config', config]] as const)
+    if (at.look !== undefined && at.frame !== undefined)
+      throw new Error(`the ${name} sets look and frame: keep one, a frame takes the place of a look`)
+  if (flags.frame !== undefined) return undefined
+  const configured = [style, config].find(at => at.look !== undefined || at.frame !== undefined)
+  if (flags.look === undefined && configured?.frame !== undefined) return undefined
+  const own = configured?.look ?? DEFAULT_LOOK
+  const options = typeof own === 'string' ? { name: own } : own
+  return resolveLook(
+    { ...options, name: flags.look ?? options.name, accent: flags.accent ?? options.accent },
+    { ...LOOKS, ...config.looks },
+    style.format
+  )
+})()
+if (flags.accent !== undefined && !chosenLook) throw new Error('--accent colours a look, and this run has a frame')
+/** The page: sized to fill the look's window when the style leaves that to the look. */
+const viewport = chosenLook && style.format ? lookPage(chosenLook.look, style.format) : style.viewport
 const quality = flags.preview
   ? {
       deviceScaleFactor: 1,
       // 960 px wide, or 540 for a portrait style, so a preview is never taller than 960 px.
       encode: {
-        width: style.viewport.width >= style.viewport.height ? 960 : 540,
+        width: viewport.width / viewport.height < 0.8 ? 540 : 960,
         preset: 'veryfast',
         crf: 26,
       },
@@ -289,7 +331,7 @@ const captionPlace = config.captions?.place ?? style.captions ?? 'band'
 const captionTheme =
   config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark')
 // The frame: --frame names the style over the config's and the style's (keeping their theme and background).
-const configured = style.frame ?? config.frame ?? 'studio'
+const configured = style.frame ?? config.frame ?? (chosenLook ? false : 'studio')
 const frame =
   flags.frame === undefined
     ? configured
@@ -297,6 +339,19 @@ const frame =
       ? { ...configured, style: flags.frame as FrameStyle }
       : (flags.frame as FrameStyle)
 resolveFrame(frame) // fails early on an unknown name
+// The cursor: the style's over the config's, over the two short names; --cursor and --click name one axis each.
+const asCursor = (value?: CursorStyle | CursorOptions) =>
+  typeof value === 'string' ? { style: value } : (value ?? {})
+const pointer: CursorOptions = {
+  ...chosenLook?.look.cursor,
+  ...(config.cursorColor ? { color: config.cursorColor } : {}),
+  ...(config.cursorLabel ? { name: config.cursorLabel } : {}),
+  ...asCursor(config.cursor),
+  ...asCursor(style.cursor),
+  ...(flags.cursor === undefined ? {} : { style: flags.cursor as CursorStyle }),
+  ...(flags.click === undefined ? {} : { click: flags.click as ClickEffect }),
+}
+cursorScript('ease', pointer) // fails early on an unknown name or a missing avatar
 // --click-sound turns the sound on, with the config's file and volume when it has them.
 const clickSound = config.clickSound || flags['click-sound']
 loadClickSound(clickSound) // fails early on a missing or unreadable file
@@ -333,8 +388,7 @@ try {
             fps: config.fps,
             slowmo: config.slowmo,
             clock: config.clock,
-            cursorLabel: config.cursorLabel,
-            cursorColor: config.cursorColor,
+            pointer,
             maxStall: config.maxStall,
             clickSound,
           },
@@ -371,7 +425,7 @@ try {
       locale: 'en-US',
       ...config.context,
       ...style.context,
-      viewport: style.viewport,
+      viewport,
       deviceScaleFactor: quality.deviceScaleFactor,
     })
     const page = await context.newPage()
@@ -379,27 +433,31 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     const started = Date.now()
     try {
-      await Director.prepare(page, config.motion, config.cursorLabel, config.cursorColor)
+      await Director.prepare(page, config.motion, pointer)
       await scene.setup(page, server.url)
       const director = new Director(page, join(workRoot, scene.id), {
         motion: config.motion,
         ui: config.ui,
         fps: config.fps,
         slowmo: config.slowmo,
-            clock: config.clock,
-        cursorLabel: config.cursorLabel,
-        cursorColor: config.cursorColor,
+        clock: config.clock,
+        pointer,
         maxStall: config.maxStall,
         clickSound,
         cursor: scene.cursor,
         captions: { place: captionPlace, theme: captionTheme },
-        capture: { width: quality.encode.width },
+        // As sharp as the page is large in the video.
+        capture: {
+          width: chosenLook
+            ? lookLayout(chosenLook.look, viewport, quality.encode.width, true, style.format).content.width
+            : quality.encode.width,
+        },
       })
       await director.start()
       await script(director)
       const end = await director.stop()
       const file = join(outDir, fileOf(scene.id))
-      const length = await director.encode(file, end, { ...quality.encode, frame })
+      const length = await director.encode(file, end, { ...quality.encode, frame, look: chosenLook })
       recorded.push(file)
       note({ id: scene.id, title: scene.title, kind: 'scene', status: 'ok', file, seconds: length })
       console.log(

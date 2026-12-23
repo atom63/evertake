@@ -391,8 +391,7 @@ export async function recordComparison(
       await Director.prepare(
         page,
         options.director?.motion,
-        options.director?.cursorLabel,
-        options.director?.cursorColor
+        options.director?.pointer
       )
       await side.setup(page, options.baseUrl)
       const director = new Director(page, join(options.workDir, `side-${index}`), {

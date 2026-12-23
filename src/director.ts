@@ -14,6 +14,8 @@ import {
 } from './annotate.ts'
 import { type CameraMove, cameraFilter, cameraLegs, settle } from './camera.ts'
 import { type CarryControl, carryScript, FILE_CHIP_WIDTH } from './carry.ts'
+import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
+import { lookCaptionFilter, lookLayout, renderLook, type ResolvedLook } from './look.ts'
 import { type ClockControl, clockScript, framesFor } from './clock.ts'
 import {
   bandHeight,
@@ -88,10 +90,8 @@ export interface DirectorOptions {
   ui?: Partial<UiAdapter>
   /** Where the cursor rests when filming starts, in CSS pixels. Default 62% across, 78% down the viewport. */
   cursor?: { x: number; y: number }
-  /** A name tag beside the cursor, like a multiplayer cursor, or `false` for the bare arrow. Default `false`. */
-  cursorLabel?: string | false
-  /** The cursor's fill, click ring and name tag colour (any CSS colour). Default `DEFAULT_CURSOR_COLOR`. */
-  cursorColor?: string
+  /** The cursor's look: pointer, colour, name, avatar and what a press shows. Default a near-black arrow. */
+  pointer?: CursorStyle | CursorOptions
   /**
    * How sharp the frames are. Each is rendered at `width / viewport width × the camera's zoom` device pixels
    * per CSS pixel, so the shot fills `width` (the output width) without upscaling, up to `maxScale`. A frame that
@@ -185,78 +185,12 @@ export interface EncodeOptions {
    * is scaled into the window. Default none here; the CLI's default is `studio`.
    */
   frame?: FrameStyle | FrameOptions | false
+  /**
+   * Set the page in a look: its ground, window, captions and keycaps, in the format nearest the page's shape. Takes
+   * the place of `frame` and of the caption band. `width` is then the whole picture's.
+   */
+  look?: ResolvedLook
 }
-
-/** The cursor's default colour: a neutral near-black that reads on light and dark UIs with its white outline. */
-export const DEFAULT_CURSOR_COLOR = '#18181b'
-
-/**
- * Cursor + click ring, drawn above everything: a solid arrow (`color`, default near-black) with a white outline and, unless `label` is
- * false, a name tag at its lower right, like a multiplayer cursor.
- */
-const cursorScript = (ease: string, label: string | false, color: string) => `
-(() => {
-  if (window.__demoCursor) return
-  window.__demoCursor = true
-  const install = () => {
-    const style = document.createElement('style')
-    style.textContent = \`
-      #demo-cursor { position: fixed; left: 0; top: 0; width: 26px; height: 26px; z-index: 2147483647;
-        pointer-events: none; transform: translate(-200px, -200px); transition: opacity .2s; will-change: transform; }
-      #demo-cursor > * { transform-origin: 0 0; transition: transform .12s ease-out; }
-      #demo-cursor svg { position: absolute; left: -4px; top: -3.2px; filter: drop-shadow(0 1.5px 3px rgb(0 0 0 / .28)); }
-      #demo-cursor[data-down] > * { transform: scale(.86); }
-      .demo-cursor__label { position: absolute; left: 15px; top: 20px; padding: 3px 7px; border-radius: 999px;
-        background: ${color}; color: #fff; font: 600 11px/1.1 -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
-        letter-spacing: .01em; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
-      .demo-ring { position: fixed; z-index: 2147483646; pointer-events: none; width: 44px; height: 44px; margin: -22px 0 0 -22px;
-        border-radius: 50%; border: 2px solid ${color}; box-shadow: 0 0 0 1px rgb(255 255 255 / .8);
-        animation: demo-ring .5s ${ease} forwards; }
-      @keyframes demo-ring { from { transform: scale(.3); opacity: .95 } to { transform: scale(1.15); opacity: 0 } }
-      * { cursor: none !important; caret-animation: manual; }
-    \`
-    document.head.appendChild(style)
-    const cursor = document.createElement('div')
-    cursor.id = 'demo-cursor'
-    cursor.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M4 3.2 L22 10.4 L13.6 13.6 L10.4 22 Z" fill="${color}" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"/></svg>'
-    const label = ${JSON.stringify(label)}
-    if (label) {
-      const tag = document.createElement('div')
-      tag.className = 'demo-cursor__label'
-      tag.textContent = label
-      cursor.appendChild(tag)
-    }
-    document.body.appendChild(cursor)
-    // On the stepped clock the director places the cursor itself, at sub-pixel positions (mouse events carry whole
-    // pixels, so the end of a slow ease would hold still for frames at a time).
-    let pinned = false
-    const moveTo = (x, y) => { cursor.style.transform = 'translate(' + x + 'px,' + y + 'px)' }
-    window.__demoCursorAt = (x, y) => { pinned = true; moveTo(x, y); window.__demoCarry?.at(x, y) }
-    const place = (e) => { if (!pinned) moveTo(e.clientX, e.clientY) }
-    window.addEventListener('mousemove', place, true)
-    window.addEventListener('pointermove', place, true)
-    // A native drag sends the page drag events instead of mouse events, and may end without a mouseup.
-    window.addEventListener('dragover', place, true)
-    for (const type of ['drop', 'dragend']) window.addEventListener(type, () => cursor.removeAttribute('data-down'), true)
-    window.addEventListener('mousedown', (e) => {
-      place(e)
-      if (pinned) { const box = cursor.getBoundingClientRect(); e = { clientX: box.left, clientY: box.top } }
-      cursor.setAttribute('data-down', '')
-      const ring = document.createElement('div')
-      ring.className = 'demo-ring'
-      ring.style.left = e.clientX + 'px'
-      ring.style.top = e.clientY + 'px'
-      document.body.appendChild(ring)
-      setTimeout(() => ring.remove(), 600)
-      // For the click sound: the director collects these, so a press sounds exactly when it draws a ring.
-      window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
-    }, true)
-    window.addEventListener('mouseup', () => cursor.removeAttribute('data-down'), true)
-  }
-  if (document.body) install()
-  else document.addEventListener('DOMContentLoaded', install)
-})()
-`
 
 /**
  * The page's clock, slowed while filming. `window.__demoTimeScale(k)` makes `Date.now()`, `performance.now()`,
@@ -418,16 +352,14 @@ export class Director {
   private maxStall: number
   private captionOptions: CaptionOptions | false
   private clickSound?: ClickSound
-  private cursorLabel: string | false
-  private cursorColor: string
+  private pointer?: CursorStyle | CursorOptions
 
   constructor(page: Page, workDir: string, options: DirectorOptions = {}) {
     this.page = page
     this.fps = options.fps ?? 60
     this.stepped = (options.clock ?? 'frames') === 'frames'
     this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
-    this.cursorLabel = options.cursorLabel ?? false
-    this.cursorColor = options.cursorColor ?? DEFAULT_CURSOR_COLOR
+    this.pointer = options.pointer
     this.maxStall = options.maxStall ?? 0.12
     this.motion = options.motion ?? DEFAULT_MOTION
     this.ui = { ...DEFAULT_UI, ...options.ui }
@@ -443,17 +375,16 @@ export class Director {
 
   /**
    * Installs the cursor and the slow-motion clock in every document the page opens. Call before the scene's
-   * `setup`, with the same `cursorLabel` and `cursorColor` as the director.
+   * `setup`, with the same `pointer` as the director.
    */
   static async prepare(
     page: Page,
     motion: CameraMotion = DEFAULT_MOTION,
-    cursorLabel: string | false = false,
-    cursorColor: string = DEFAULT_CURSOR_COLOR
+    pointer?: CursorStyle | CursorOptions
   ) {
     await page.addInitScript(timeScript)
     await page.addInitScript(clockScript)
-    await page.addInitScript(cursorScript(motion.ease.css, cursorLabel, cursorColor))
+    await page.addInitScript(cursorScript(motion.ease.css, pointer))
     await page.addInitScript(carryScript)
   }
 
@@ -557,7 +488,7 @@ export class Director {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
     await this.page.evaluate(timeScript)
-    await this.page.evaluate(cursorScript(this.motion.ease.css, this.cursorLabel, this.cursorColor))
+    await this.page.evaluate(cursorScript(this.motion.ease.css, this.pointer))
     await this.page.evaluate(carryScript)
     await this.page.mouse.move(this.x, this.y)
     this.presses = []
@@ -1249,7 +1180,6 @@ export class Director {
     this.caption()
     const open = this.notes[this.notes.length - 1]
     if (open && open.end === undefined) open.end = end
-    await this.renderCaptions()
     return end
   }
 
@@ -1306,6 +1236,9 @@ export class Director {
     const FPS = this.fps
     const even = (n: number) => Math.round(n / 2) * 2
     if (this.frames.length === 0) throw new Error('no frames captured')
+    // A look sets the captions itself, outside the page; without one they are cards on the page's picture.
+    const { look } = options
+    if (!look) await this.renderCaptions()
     const hasBand = this.captionPlace === 'band' && this.captions.some(caption => caption.file)
     // The page's height and its caption band's at a width, each rounded to even pixels.
     const heightsAt = (width: number) => ({
@@ -1313,14 +1246,17 @@ export class Director {
       band: hasBand ? even((bandHeight(this.viewport.height) * width) / this.viewport.width) : 0,
     })
     const outWidth = even(options.width ?? 1920)
-    const frame = resolveFrame(options.frame)
+    const frame = look ? undefined : resolveFrame(options.frame)
+    const set = look
+      ? lookLayout(look.look, this.viewport, outWidth, this.captions.length > 0, look.format)
+      : undefined
     const stage = { width: outWidth, height: heightsAt(outWidth).video + heightsAt(outWidth).band }
     // With a frame the output keeps that size and the page (and its band) shrinks into the window.
     const layout = frame
       ? frameLayout(frame.style, stage, width => heightsAt(width).video + heightsAt(width).band)
       : undefined
-    const contentWidth = layout ? layout.content.width : outWidth
-    const size = { width: contentWidth, height: heightsAt(contentWidth).video }
+    const contentWidth = set ? set.content.width : layout ? layout.content.width : outWidth
+    const size = { width: contentWidth, height: set ? set.content.height : heightsAt(contentWidth).video }
     const frames = [...this.frames].sort((a, b) => a.time - b.time)
     const warp = this.timewarp(frames)
     const times = frames.map(frame => warp(frame.time))
@@ -1358,15 +1294,17 @@ export class Director {
     const canvas = `${even(this.viewport.width * top)}:${even(this.viewport.height * top)}`
     const base = `fps=${FPS},scale=${canvas}:flags=lanczos${camera},scale=${size.width}:${size.height}:flags=lanczos`
     // Captions: each card a looped still input, faded in and out on its own clock, in a band or over the bottom.
-    const cues = this.captions
-      .filter(caption => caption.file)
-      .map(caption => ({
-        start: warp(caption.start),
-        end: Math.min(caption.end === undefined ? end : warp(caption.end), end),
-        title: caption.title,
-        detail: caption.detail,
-        file: caption.file!,
-      }))
+    const timed = this.captions.map(caption => ({
+      start: warp(caption.start),
+      end: Math.min(caption.end === undefined ? end : warp(caption.end), end),
+      title: caption.title,
+      detail: caption.detail,
+      file: caption.file ?? '',
+    }))
+    // The scene's last caption lasts as long as the video, which runs on a little after the script.
+    const last = timed[timed.length - 1]
+    if (look && last && last.end >= warp(endTime) - 0.05) last.end = end
+    const cues = look ? [] : timed.filter(cue => cue.file)
     const band = cues.length ? heightsAt(contentWidth).band : 0
     // Keycaps go over the picture and its captions, but clear of the words in a lower third.
     const keys = keyCues(
@@ -1378,8 +1316,8 @@ export class Director {
       })),
       end
     )
-    const format = layout ? 'rgba' : 'yuv420p'
-    const output = layout ? '[content]' : '[v]'
+    const format = layout || set ? 'rgba' : 'yuv420p'
+    const output = layout || set ? '[content]' : '[v]'
     const overlay = captionFilter({
       source: '[base]',
       size,
@@ -1400,7 +1338,11 @@ export class Director {
         source: '[carded]',
         size,
         cues: keys,
-        files: await renderKeyCaps(this.page.context(), keys, { dir: this.frameDir, size }),
+        files: await renderKeyCaps(this.page.context(), keys, {
+          dir: this.frameDir,
+          size,
+          style: look?.look.keys,
+        }),
         firstInput: 1 + cues.length,
         bottom:
           size.height * 0.03 +
@@ -1420,7 +1362,7 @@ export class Director {
       )
       const framed = frameFilter({
         source: '[content]',
-        layout,
+        content: layout.content,
         files,
         firstInput: 1 + inputs.filter(arg => arg === '-i').length,
         end,
@@ -1430,12 +1372,45 @@ export class Director {
       chains.push(...framed.chains)
       inputs.push(...framed.inputs)
     }
+    if (look && set) {
+      const files = await renderLook(this.page.context(), look, set, {
+        dir: this.frameDir,
+        page: this.viewport,
+        cues: timed,
+        end,
+        fps: FPS,
+      })
+      const nextInput = () => 1 + inputs.filter(arg => arg === '-i').length
+      const framed = frameFilter({
+        source: '[content]',
+        content: set.content,
+        files,
+        firstInput: nextInput(),
+        end,
+        fps: FPS,
+        output: files.captions ? '[set]' : '[v]',
+      })
+      chains.push(...framed.chains)
+      inputs.push(...framed.inputs)
+      if (files.captions && set.captions) {
+        const words = lookCaptionFilter({
+          source: '[set]',
+          list: files.captions,
+          box: set.captions,
+          input: nextInput(),
+          fps: FPS,
+          output: '[v]',
+        })
+        chains.push(...words.chains)
+        inputs.push(...words.inputs)
+      }
+    }
     const noteCues = this.notes.map(note => ({
       start: warp(note.start),
       end: Math.min(note.end === undefined ? end : warp(note.end), end),
       title: note.title,
     }))
-    const spoken = [...cues, ...noteCues].sort((a, b) => a.start - b.start)
+    const spoken = [...timed, ...noteCues].sort((a, b) => a.start - b.start)
     for (const warning of captionWarnings(spoken)) console.warn(`  ${warning}`)
     const audio = clickTrack(
       this.clickSound,
@@ -1486,7 +1461,7 @@ export class Director {
     )
     writeSrt(outFile, spoken)
     const cover = outFile.replace(/\.mp4$/, '.jpg')
-    if ((options.cover ?? true) && (spoken.length || layout))
+    if ((options.cover ?? true) && (spoken.length || layout || set))
       // The cover shows the last card and the frame too, so take it from the video.
       execFileSync(
         'ffmpeg',

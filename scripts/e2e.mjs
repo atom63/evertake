@@ -17,6 +17,9 @@ run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
 run(['--preview', '--click-sound', 'board', 'palette']) // each fails if the page did not get its drag, file or keys
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
+run(['--preview', '--style', 'square', '--look', 'steps', 'rings'])
+const posterOut = join(example, 'demos/poster')
+run(['--preview', '--look', 'poster', '--accent', '#2453d6', '--cursor', 'touch', '--click', 'ink', '--out', posterOut, 'rings'])
 const browserOut = join(example, 'demos/browser')
 run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings'])
 
@@ -91,8 +94,9 @@ function spawn(command, args) {
 }
 
 const expected = [
-  { file: 'rings.mp4', width: 960, min: 8, max: 30, srt: true },
-  { file: 'rings.spec.mp4', width: 960, min: 8, max: 30, srt: true },
+  { file: 'rings.mp4', width: 960, height: 540, min: 8, max: 30, srt: true },
+  { file: 'rings.spec.mp4', width: 960, height: 960, min: 8, max: 30, srt: true },
+  { file: 'rings.square.mp4', width: 960, height: 960, min: 8, max: 30, srt: true },
   { file: 'rings.vertical.mp4', width: 540, height: 960, min: 8, max: 30, srt: true, gif: true },
   { file: 'board.mp4', width: 960, min: 6, max: 20, srt: true },
   { file: 'palette.mp4', width: 960, min: 4, max: 20, srt: true },
@@ -127,10 +131,10 @@ for (const want of expected) {
   )
 }
 
-// Frames: the default (studio) puts the page on a light gradient, --frame browser on a flat #eceef1 ground.
+// Looks: poster's ground is the accent. Frames: --frame browser puts the page on a flat #eceef1 ground.
 {
-  const studio = pixel(join(out, 'rings.mp4'), 1, 3, 3)
-  if (!near(studio, [0xe6, 0xeb, 0xf5], 14)) failures.push(`frame studio: corner ${hex(studio)}, want ~#e6ebf5`)
+  const poster = pixel(join(posterOut, 'rings.mp4'), 1, 3, 3)
+  if (!near(poster, [0x24, 0x53, 0xd6], 8)) failures.push(`look poster: corner ${hex(poster)}, want ~#2453d6`)
   const browserFile = join(browserOut, 'rings.mp4')
   if (!existsSync(browserFile)) failures.push('frame browser: rings.mp4 not written')
   else {
@@ -143,7 +147,7 @@ for (const want of expected) {
     const barColour = pixel(browserFile, 1, Math.round(win.x + win.width / 4), Math.round(win.y + bar / 2))
     if (!near(barColour, [0xf4, 0xf4, 0xf5])) failures.push(`frame browser: bar ${hex(barColour)}, want ~#f4f4f5`)
     if (probe(browserFile).width !== 960) failures.push('frame browser: not 960 px wide')
-    console.log(`frames: studio corner ${hex(studio)}, browser corner ${hex(ground)}`)
+    console.log(`ground: poster ${hex(poster)}, browser frame corner ${hex(ground)}`)
   }
 }
 
