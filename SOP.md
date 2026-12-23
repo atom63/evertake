@@ -332,6 +332,8 @@ ui: {
   and `mousedown`. Playwright's mouse drives the UI, so what the cursor does is what happened, drags included.
   The cursor is a solid near-black arrow with a white outline (`cursorColor` for your brand colour) and,
   if you set `cursorLabel`, a name tag at its lower right like a multiplayer cursor (default: none).
+- **On top:** the cursor, annotations and spec marks sit in the browser's top layer and go back above each modal
+  `<dialog>`, popover or fullscreen element that opens, so none of them covers the cursor.
 - **Things in hand:** a native drag's picture is drawn by the operating system, not the page, so no screenshot holds
   it. An init script draws it instead: a copy of the dragged element (or what the page gave `setDragImage`) under the
   cursor. It works for `page.mouse` too. A drag inside an `<iframe>` shows without it.
