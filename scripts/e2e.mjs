@@ -149,8 +149,9 @@ await Promise.all(
 )
 if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
 
-// Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), broke `divider`
-// and added nothing. `evertake pr` must lay `details` side by side, report `divider` and pass `rings`.
+// Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), recoloured a button in
+// `button` (`rings` again, with a small box drawn on it for a second), broke `divider` and added nothing. `evertake pr`
+// must lay `details` side by side, report `button` and `divider` and pass `rings`.
 const base = JSON.parse(readFileSync(manifest, 'utf8'))
 const head = structuredClone(base)
 const rings = head.scenes.find(scene => scene.id === 'rings')
@@ -160,10 +161,17 @@ Object.assign(head.scenes.find(scene => scene.id === 'divider'), {
   error: 'locator.click: Timeout 5000ms exceeded',
   file: undefined,
 })
+const recoloured = join(example, 'demos/rings.recoloured.mp4')
+const box = "drawbox=x=440:y=250:w=64:h=24:color=#2453d6:t=fill:enable='between(t,3,4)'"
+execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', rings.file, '-vf', box, '-pix_fmt', 'yuv420p', recoloured])
+base.scenes.push({ ...rings, id: 'button' })
+head.scenes.push({ ...rings, id: 'button', file: recoloured })
+const baseManifest = join(example, 'demos/manifest.base.json')
+writeFileSync(baseManifest, JSON.stringify(base))
 const headManifest = join(example, 'demos/manifest.head.json')
 writeFileSync(headManifest, JSON.stringify(head))
 const prOut = join(example, 'demos/pr')
-await run(['pr', '--head', headManifest, '--base', manifest, '--out', prOut, '--media-url', 'https://example.test/pr'])
+await run(['pr', '--head', headManifest, '--base', baseManifest, '--out', prOut, '--media-url', 'https://example.test/pr'])
 
 /** The first video stream's width, height, frame rate and the file's length. */
 function probe(file) {
@@ -301,7 +309,7 @@ for (const want of expected) {
 
 const summary = JSON.parse(readFileSync(join(prOut, 'summary.json'), 'utf8'))
 const statusOf = id => summary.rows.find(row => row.id === id)?.status
-for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['divider', 'broken']])
+for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['button', 'changed'], ['divider', 'broken']])
   if (statusOf(id) !== want) failures.push(`pr: ${id} is ${statusOf(id)}, want ${want}`)
 const compare = join(prOut, 'details.compare.mp4')
 if (!existsSync(compare)) failures.push('pr: no details.compare.mp4')

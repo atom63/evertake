@@ -51,8 +51,11 @@ export interface PrRow {
   baseSeconds?: number
 }
 
-/** A recording that matches its base this closely, frame for frame, counts as unchanged. */
-export const SAME_SSIM = 0.995
+/**
+ * The most any small block of the picture may differ from its base, in levels of 255, for a scene to count as
+ * unchanged. Two recordings of the same code reach 11 through compression alone; a recoloured button starts near 90.
+ */
+export const SAME_DIFFERENCE = 20
 /** And within this many seconds of its length. */
 export const SAME_SECONDS = 0.3
 
@@ -170,15 +173,19 @@ export function prComment(
 
 // ---------- the side effects: ffmpeg and the browser ----------
 
-/** Mean SSIM of the two videos, sampled at 4 fps and 480 px wide, over the shorter one. */
-function videoSsim(a: string, b: string): number {
-  const sample = 'fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p'
-  const graph = `[0:v]${sample}[a];[1:v]${sample}[b];[a][b]ssim=shortest=1`
-  const args = ['-hide_banner', '-i', a, '-i', b, '-lavfi', graph, '-f', 'null', '-']
-  const run = spawnSync('ffmpeg', args, { encoding: 'utf8' })
-  const match = /All:([\d.]+)/.exec(run.stderr)
-  if (!match) throw new Error(`ffmpeg ssim failed: ${run.stderr.slice(-400)}`)
-  return Number(match[1])
+/**
+ * How far apart two videos are where they differ most: the largest mean difference of any 16 px block, in levels of
+ * 255, at 6 fps and 960 px wide, over the shorter one. A mean over the whole picture hides a change as small as a button.
+ */
+export function largestDifference(a: string, b: string): number {
+  const sample = 'fps=6,scale=960:-2:flags=area,format=yuv444p'
+  const blocks = 'scale=iw/16:ih/16:flags=area,signalstats,metadata=print:file=-'
+  const graph = `[0:v]${sample}[a];[1:v]${sample}[b];[a][b]blend=all_mode=difference:shortest=1,${blocks}`
+  const args = ['-v', 'error', '-i', a, '-i', b, '-lavfi', graph, '-f', 'null', '-']
+  const run = spawnSync('ffmpeg', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const peaks = [...(run.stdout ?? '').matchAll(/signalstats\.[YUV]MAX=([\d.]+)/g)].map(match => Number(match[1]))
+  if (run.status !== 0 || !peaks.length) throw new Error(`ffmpeg could not compare the videos: ${run.stderr?.slice(-400)}`)
+  return peaks.reduce((most, peak) => Math.max(most, peak), 0)
 }
 
 /** A GIF preview for the comment: 12 fps, `width` px, one palette for the whole clip. */
@@ -227,7 +234,7 @@ export async function runPr(browser: Browser, options: PrOptions): Promise<PrRow
     if (h?.status === 'ok' && b?.status === 'ok' && h.file && b.file) {
       const lengths = Math.abs((h.seconds ?? 0) - (b.seconds ?? 0))
       try {
-        same = lengths <= SAME_SECONDS && videoSsim(b.file, h.file) >= SAME_SSIM
+        same = lengths <= SAME_SECONDS && largestDifference(b.file, h.file) <= SAME_DIFFERENCE
       } catch {
         same = false // a pair ffmpeg cannot compare is shown as changed, side by side
       }

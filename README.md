@@ -141,7 +141,7 @@ On every pull request, the action records your scenes on the branch and on its b
 - **New** scenes show as they record; **removed** ones are listed.
 - **Broken** scenes (a selector moved, a flow changed) show the error and the page when it failed, and fail the
   check, so a demo can't silently go stale.
-- Scenes that look the same frame for frame are folded away.
+- Scenes with no visible change are folded away. A very faint one, such as a slightly rounder corner, can be missed.
 
 `evertake init` writes this workflow to `.github/workflows/demos.yml`:
 

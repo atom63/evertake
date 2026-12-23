@@ -415,8 +415,9 @@ npx evertake --preview --manifest base.json --out demos/base       # on the base
 npx evertake pr --head head.json --base base.json --out demos/pr   # comparisons, GIFs, comment.md, summary.json
 ```
 
-A scene is unchanged when its two videos match frame for frame (SSIM 0.995 at 4 fps) and their lengths are
-within 0.3 s. A scene that fails on the branch is reported with its error and screenshot, and fails the check.
+A scene is unchanged when no 16 px block of its two videos (at 960 px wide, 6 fps) differs by more than 20 of 255
+levels and their lengths are within 0.3 s. That catches one recoloured button. A fainter change, such as a corner
+radius or a font weight, can fall below what compression alone does, and then counts as unchanged. A scene that fails on the branch is reported with its error and screenshot, and fails the check.
 
 ## 7. Director API
 
