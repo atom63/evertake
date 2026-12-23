@@ -48,7 +48,7 @@ export default defineConfig({
         d.caption('Type a word')
         await d.hold(500)
         const word = d.page.locator('#word')
-        await d.focus(word, 1.8) // cause: push in on the field
+        await d.focus(word) // cause: push in on the field
         await d.type(word, 'loop', 140)
         await d.frame(['canvas', { at: 'aside', axis: 'x' }]) // effect: control and picture in one shot
         await d.hold(600)
@@ -66,7 +66,7 @@ export default defineConfig({
           await d.hold(2500) // long enough to read the card
           d.caption('More rings', 'rings  6 → 20')
           const rings = d.slider('Rings')
-          await d.focus(rings, 2.2)
+          await d.focus(rings, 'detail')
           await d.mark(rings, 'rings  6 → 20')
           await d.drag(rings, [0.85], { msPerStop: 1000 })
           await d.unmark()
@@ -99,7 +99,7 @@ export default defineConfig({
         await d.until(() => card('Record the demo').locator('.file').isVisible(), 'the file did not land')
         await d.hold(900)
         d.caption('Sort a list')
-        await d.frame(['.row >> nth=0', '.row >> nth=3'], { pad: 90, max: 1.8 })
+        await d.frame(['.row >> nth=0', '.row >> nth=3'], 'close')
         await d.dragTo(row('Tag the release'), row('Reply to issues'))
         await d.hold(1300)
         await expectText(d, '.row >> nth=0', 'Tag the release')
@@ -115,7 +115,7 @@ export default defineConfig({
         await d.hold(700)
         await d.key('ControlOrMeta+K', { show: 'Meta+K' })
         const command = d.page.getByLabel('Command', { exact: true })
-        await d.focus(command, 1.5)
+        await d.focus(command)
         await d.hold(900)
         await d.type(command, 'move', { click: false })
         await d.hold(300)

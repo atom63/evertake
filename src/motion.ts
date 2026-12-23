@@ -36,6 +36,29 @@ export const EASE_IN_OUT: CurveToken = {
   css: 'cubic-bezier(0.37, 0, 0.63, 1)',
 }
 
+/** Ease in and out along a quintic: leaves and lands softer than `EASE_IN_OUT`, faster in the middle. For long moves. */
+export const EASE_GLIDE: CurveToken = {
+  id: 'glide',
+  at: t => {
+    const x = clamp01(t)
+    return x ** 3 * (x * (x * 6 - 15) + 10)
+  },
+  expr: x => `(pow(${x},3)*(${x}*(${x}*6-15)+10))`,
+  css: 'cubic-bezier(0.42, -0.08, 0.59, 1.09)',
+}
+
+/** How stiff `EASE_SPRING` is, and what scales its end to exactly 1. */
+const SPRING = 9
+const SPRING_END = 1 - (1 + SPRING) * Math.exp(-SPRING)
+
+/** A critically damped spring: gets going at once, then settles for most of its length, with no overshoot. */
+export const EASE_SPRING: CurveToken = {
+  id: 'spring',
+  at: t => (1 - (1 + SPRING * clamp01(t)) * Math.exp(-SPRING * clamp01(t))) / SPRING_END,
+  expr: x => `((1-(1+${SPRING}*${x})*exp(-${SPRING}*${x}))/${SPRING_END})`,
+  css: 'cubic-bezier(0.29, 0.51, 0.1, 1.05)',
+}
+
 /** Ease out along a cubic: starts at speed and settles. For marks that answer a press. */
 export const EASE_OUT: CurveToken = {
   id: 'ease-out',
@@ -44,5 +67,5 @@ export const EASE_OUT: CurveToken = {
   css: 'cubic-bezier(0.33, 1, 0.68, 1)',
 }
 
-/** One camera move: point to point, ease-in-out, 0.8 s. */
+/** The default camera move, `steady`'s: point to point, ease-in-out, 0.8 s. */
 export const DEFAULT_MOTION: CameraMotion = { ease: EASE_IN_OUT, seconds: 0.8 }

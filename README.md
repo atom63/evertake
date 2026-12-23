@@ -120,7 +120,8 @@ import { scenes } from './demo/scenes'
 export default defineConfig({
   scenes,
   server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
-  motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
+  movement: 'steady',                          // optional: how the camera moves: 'glide', 'snap', 'follow', 'still'
+  motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own curve and length, over the movement's
   look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', or one of your `looks`
   cursor: { style: 'arrow', size: 'large', name: 'Mia', avatar: 'mia.png', click: 'ripple' }, // optional
   clickSound: true,                            // optional: or 'click.wav', or { file, volume } (default: no audio)

@@ -24,7 +24,8 @@ Then:
 1. Check `server` in `demo.config.ts`. `init` guesses it from the dependencies: Vite is started in process;
    Next.js, Nuxt, Astro, Angular and other apps with a `dev` or `start` script go through
    `serve(command, url)`, which runs the command and waits for the URL. Or give a URL that is already running.
-2. Pass the project's motion token as `motion` (`{ ease, seconds }`, see section 3, rule 3) if the app has one.
+2. Pick a camera movement style (`movement`, see "Camera movement" below), and pass the project's motion token as
+   `motion` (`{ ease, seconds }`, section 3, rule 3) if the app has one.
 3. If the app's sliders or selects are custom components, set `ui` (see "UI adapter" below).
 4. Add the motion check to CI (section 6).
 
@@ -188,16 +189,16 @@ A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the
 
 ## 3. Rules that make a demo read well
 
-1. **Cause, then effect.** Push in (1.6 to 1.8x) only while typing or picking; pull back (`frame()` on the
-   control and the result, about 1.3x) before the result re-renders, so the control and what it changed are in
+1. **Cause, then effect.** Push in (`focus()`) only while typing or picking; pull back (`frame()` on the
+   control and the result) before the result re-renders, so the control and what it changed are in
    one shot. While the camera is pushed in, `click`, `type` and `drag` re-aim it if the target is out of shot.
 2. **Short first, one video per feature.** 12 to 20 s: a starting state, one input change, one structural
    change, the result in motion. Cut a beat before adding one. No compilations unless asked (`--reel` exists
    for when one is).
 3. **One camera move: point to point, one curve, one duration, from one token.** Every zoom and pan goes
-   straight from where the camera is to the target, on the motion token's curve and length (default
-   ease-in-out, 0.8 s), one move at a time, zoom and pan as one motion. `focus(target, zoom)`, `wide()` and
-   `frame(parts)` take no duration or curve. The cursor moves on the same curve. Anything that moves at the
+   straight from where the camera is to the target, on the movement style's curve and length (default
+   ease-in-out, 0.8 s), one move at a time, zoom and pan as one motion. `focus(target, 'close')`, `wide()` and
+   `frame(parts)` name a shot and take no zoom, duration or curve. The cursor moves on the same curve. Anything that moves at the
    same time shares one curve and one length; change the feel only in the token, which the app should read too.
 4. **Hold briefly after every change** (`hold(600–900)`) so the result reads on a phone. Only `hold()` and
    `animate()` time is kept: any other stretch where the page is busy (the cursor frozen) is cut to 0.12 s,
@@ -211,6 +212,31 @@ A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the
 8. **A caption card per beat, so it reads with the sound off.** One short line that says what the beat shows
    (see "Caption cards" below). The words go out under the project owner's name: they write them or approve
    them; the recorder only places and times them.
+
+### Camera movement
+
+A scene says what to show and how close; the video's movement style has the numbers. `movement` in `demo.config.ts` sets
+the style, a scene's own `movement` goes over it, and `--movement` over both.
+
+| Style | Feel | Move | `medium` / `close` / `detail` | Stays at least | Room |
+| --- | --- | --- | --- | --- | --- |
+| `steady` (default) | even and plain | 0.8 s, ease-in-out | 1.44 / 1.73 / 2.07 | 0.4 s | 3% |
+| `glide` | slow and soft | 1.2 s, softer ease-in-out | 1.2 / 1.44 / 1.73 | 0.8 s | 6% |
+| `snap` | fast and close | 0.6 s, spring with no overshoot | 1.73 / 2.07 / 2.49 | 0.2 s | 2% |
+| `follow` | centres on each thing the cursor goes to | 0.8 s, ease-in-out | 1.44 / 1.73 / 2.07 | 0.2 s | 3% |
+| `still` | no camera moves | | 1 | | |
+
+- **Shots.** `medium`: a control and its result (`frame()`'s default). `close`: one control or panel (`focus()`'s
+  default). `detail`: something small, a slider or an icon.
+- **Nothing is cut off.** A target too big for its shot gets the next zoom down the ladder (2.49, 2.07, 1.73, 1.44, 1.2)
+  that shows all of it, or the full frame. It is measured once, when the move is asked for: for a panel that grows while
+  you type, `focus()` the field first and the whole panel after.
+- **Presses wait for the camera** to land, in every style.
+- **Your own style.** Put a `Movement` in `movements` and name it in `movement`. Build it from the exported tokens
+  (`ZOOM`, `MOVE`, `DWELL`, `PAD`, `REAIM`).
+- **Your app's curve.** `motion` goes over the style's curve and length; the shots, stays and room stay the style's.
+- **A zoom by hand.** `focus(target, 1.5)` and `frame(parts, { pad, max })` still work, unchecked for fit, and
+  `verifyMotion` flags them. If a video needs its own numbers, give them a name in `movements`.
 
 ### Annotations
 
@@ -264,7 +290,7 @@ styles: {
     await d.hold(900)
     d.caption('More rings', 'rings  6 → 20')                  // title + `param  from → to`
     const rings = d.slider('Rings')
-    await d.focus(rings, 2.2)                                 // push in on the control
+    await d.focus(rings, 'detail')                            // push in on the control
     await d.mark(rings, 'rings  6 → 20')                      // dashed box, guides, label
     await d.drag(rings, [0.85])
     await d.unmark()
@@ -353,10 +379,10 @@ const failures = verifyMotion({ motion: MOTION.camera, sceneFiles: ['demo/scenes
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
 ```
 
-It fails on a per-call camera duration or a home-made easing curve in the scene files, on camera legs that
-differ in length or overlap, on zoom and pan running out of step, on a token whose ffmpeg form and function
-disagree, and on an encoder camera that differs from `cameraAt`. Pass `appBetween` (the app's own camera
-interpolation, if it has a camera track) to check the app and the videos move alike.
+It fails on a zoom, padding or duration given to a camera call, on a home-made easing curve in the scene
+files, on camera legs that differ in length or overlap, on zoom and pan running out of step, on a token whose
+ffmpeg form and function disagree, and on an encoder camera that differs from `cameraAt`. Pass `appBetween`
+(the app's own camera interpolation, if it has a camera track) to check the app and the videos move alike.
 
 ### Re-record on every pull request
 
@@ -389,8 +415,8 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `reveal(locator)` | Wheel-scrolls until the target is in view. `click`, `type` and `drag` do this. |
 | `hold(ms)` | An intentional pause, kept at full length in the video. |
 | `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
-| `focus(locator or {x, y}, zoom)` | Camera move to a target. Zoom 1 is the full frame. One standard move. |
-| `frame(parts, { pad, max })` | Camera move that fits the union of some regions, measured live. A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
+| `focus(locator or {x, y}, shot)` | Camera move to a target: `medium`, `close` (default) or `detail`, wider when the target is too big for it. See "Camera movement". |
+| `frame(parts, shot)` | Camera move that fits the union of some regions, measured live, no closer than `shot` (default `medium`). A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
 | `wide()` | Camera back to the full frame. |
 | `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
 | `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. The look sets it. Rendered by the browser, so any script works. Keep it to a few words. |
@@ -456,7 +482,7 @@ ui: {
 - **Time:** frames keep their real timing, except stalls outside `hold()` and `animate()`, which are squeezed
   to `maxStall`. ffmpeg's concat demuxer turns the variable timing into a constant frame rate.
 - **Camera:** `focus`, `frame` and `wide` queue point-to-point moves; `cameraLegs` lays them out in video time,
-  each `motion.seconds` long and starting no earlier than the last one landed. Within a leg, `shotBetween`
+  each `motion.seconds` long and starting no earlier than the last one landed plus the style's stay. Within a leg, `shotBetween`
   scales the shot about the one point the start and end shots share on screen, with one eased value (zoom in log
   space), so the target travels in step with the zoom. ffmpeg's `perspective` filter cuts each frame through
   that shot with sub-pixel corners (`zoompan` rounds position and size to whole pixels separately, which makes
@@ -484,7 +510,7 @@ ui: {
 | `Executable doesn't exist` | Set `CHROMIUM_PATH`, or `npx playwright install chromium`. |
 | A scene fails with a timeout | Open `demos/<scene>.failed.png`; usually a renamed label or id. |
 | `slider has no box` | The adapter can't find the thumb or track: set `ui.sliderThumb` / `ui.sliderTrack`. |
-| The control being changed is out of shot | Lower the zoom, or `focus` on it before the action. |
+| The control being changed is out of shot | `focus` on it before the action, or name a wider shot (`medium`). |
 | `dragTo` moves but nothing lands | The page wants another drop point: set `ax` / `ay`, or `grab` for a drag handle. A list that waits for a long press needs `hover`, `page.mouse.down()`, `hold`, `moveTo`, `page.mouse.up()`. |
 | Video too long | Drop a beat (rule 2), then shorten `hold()`s; stalls are already cut. |
 | Animation hard to see | Change a structural setting end to end (rule 5). |

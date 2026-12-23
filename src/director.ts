@@ -55,6 +55,7 @@ import {
   renderKeyCaps,
 } from './keys.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
+import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
 import { revealDelta, wheelMoved } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
 
@@ -92,7 +93,9 @@ export interface DirectorOptions {
   slowmo?: number
   /** Longest a stall outside `hold()` may last in the video, in seconds. Default 0.12. */
   maxStall?: number
-  /** The one camera move (curve + length). The cursor moves on the same curve. Default `DEFAULT_MOTION`. */
+  /** How the camera moves and how close its shots get. The cursor moves on the same curve. Default `steady`. */
+  movement?: Movement
+  /** A curve and length over the movement's. */
   motion?: CameraMotion
   /** How to find the parts of the project's controls. Default `DEFAULT_UI`. */
   ui?: Partial<UiAdapter>
@@ -175,6 +178,8 @@ export interface Scene {
   setup: (page: Page, baseUrl: string) => Promise<void>
   run: (director: Director) => Promise<void>
   styles?: Record<string, (director: Director) => Promise<void>>
+  /** This scene's camera movement style, over the config's: `still` for a dense page, say. */
+  movement?: string
   /** Where the cursor rests when filming starts, in CSS pixels: put it near the first thing it clicks. */
   cursor?: { x: number; y: number }
 }
@@ -352,6 +357,7 @@ export class Director {
   readonly page: Page
   readonly viewport: { width: number; height: number }
   readonly motion: CameraMotion
+  readonly movement: Movement
   readonly ui: UiAdapter
   private fps: number
   private stepped: boolean
@@ -375,7 +381,8 @@ export class Director {
     this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
     this.pointer = options.pointer
     this.maxStall = options.maxStall ?? 0.12
-    this.motion = options.motion ?? DEFAULT_MOTION
+    this.movement = options.movement ?? resolveMovement()
+    this.motion = options.motion ?? this.movement
     this.ui = { ...DEFAULT_UI, ...options.ui }
     this.viewport = page.viewportSize() ?? { width: 1440, height: 900 }
     this.frameDir = join(workDir, 'frames')
@@ -642,6 +649,12 @@ export class Director {
     return last ? last.start + this.motion.seconds - this.now() : 0
   }
 
+  /** Films until the camera lands, so nothing is pressed while the picture is still moving. */
+  private async landed() {
+    const left = this.cameraLeft()
+    if (left > 1e-3) await this.hold(left * 1000)
+  }
+
   /** `point`, or the nearest place in the shot of the next frame while the camera is moving (`keepCursorIn`). */
   private inShot(point: { x: number; y: number }, target = point) {
     if (this.cameraLeft() <= 0) return point
@@ -779,7 +792,7 @@ export class Director {
   }
 
   /** If the camera is pushed in and `point` is outside the shot, re-aims the camera so it is in view. */
-  private keepInShot(point: { x: number; y: number }, edge = 0.1) {
+  private keepInShot(point: { x: number; y: number }, edge = this.movement.reaim) {
     const { zoom, cx, cy } = this.camera
     if (zoom <= 1.001) return
     const half = 0.5 / zoom
@@ -794,7 +807,7 @@ export class Director {
     if (inside) return
     const nextX = px < cx - half + margin || px > cx + half - margin ? px : cx
     const nextY = py < cy - half + margin || py > cy + half - margin ? py : cy
-    this.cameraTo(zoom, nextX, nextY)
+    this.cameraTo(zoom, nextX, nextY, 0)
   }
 
   /** Moves the cursor onto a target (scrolling it into view and into shot first). */
@@ -814,6 +827,7 @@ export class Director {
   async click(target: Locator, options: { ax?: number; ay?: number; dwell?: number } = {}) {
     await this.hover(target, options)
     await this.wait(options.dwell ?? 140)
+    await this.landed()
     await this.press()
   }
 
@@ -909,6 +923,7 @@ export class Director {
     this.keepInShot({ x: trackBox.x + trackBox.width / 2, y })
     await this.moveTo(thumbBox.x + thumbBox.width / 2, y)
     await this.wait(160)
+    await this.landed()
     // Every step of a drag re-renders; pace the drag as planned however long the renders take.
     await this.animate(async () => {
       let planned = 0
@@ -954,6 +969,7 @@ export class Director {
     if (!('x' in target)) await this.visible(target)
     await this.hover(source, options.grab)
     await this.wait(160)
+    await this.landed()
     let point = await place()
     // The page re-renders all along a drag; pace it as planned however long that takes.
     await this.animate(async () => {
@@ -1080,9 +1096,7 @@ export class Director {
       return
     }
     // Let the camera land, at full length, so the note is sized for the shot it appears in.
-    const last = this.moves[this.moves.length - 1]
-    const landed = last ? last.start + this.motion.seconds - this.now() : 0
-    if (landed > 0) await this.hold(landed * 1000)
+    await this.landed()
     const box = await target.boundingBox()
     if (!box) throw new Error(`annotate: "${text}" has no target on screen`)
     const k = annotationScale(this.viewport.width, this.camera.zoom)
@@ -1179,15 +1193,22 @@ export class Director {
 
   // ---------- Camera ----------
 
-  /** Moves the camera onto a target (or a viewport point) at `zoom`; zoom 1 is the full frame. One standard move. */
-  async focus(target: Locator | { x: number; y: number }, zoom: number) {
+  /**
+   * Moves the camera onto a target (or a viewport point). `shot` says how close; the movement style has the zoom for
+   * it, and a target too big for that gets a wider shot, so it is never cut off. A number is an exact zoom with no such
+   * check, for a shot no name gives; `verifyMotion` flags it.
+   */
+  async focus(target: Locator | { x: number; y: number }, shot: ShotName | number = 'close') {
     let point: { x: number; y: number }
+    let area = { width: 0, height: 0 }
     if ('x' in target) point = target
     else {
       const box = await target.boundingBox()
       if (!box) throw new Error('camera target has no box')
       point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      area = box
     }
+    const zoom = typeof shot === 'number' ? shot : shotZoom(this.movement, shot, area, this.viewport)
     this.cameraTo(zoom, point.x / this.viewport.width, point.y / this.viewport.height)
   }
 
@@ -1198,11 +1219,11 @@ export class Director {
 
   /**
    * Frames the union of some page regions, measured live so the shot follows the layout. A part counts on both
-   * axes, or only on one (a full-height side panel widens the shot but must not stop the push-in). The zoom is
-   * whatever fits, between 1 and `max` (default 2.4). One standard move.
+   * axes, or only on one (a full-height side panel widens the shot but must not stop the push-in). `shot` is the
+   * closest it gets (default `medium`); regions too big for that get a wider one. With `pad` or `max` in its place, the
+   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that.
    */
-  async frame(parts: (string | FramePart)[], options: { pad?: number; max?: number } = {}) {
-    const pad = options.pad ?? 28
+  async frame(parts: (string | FramePart)[], shot: ShotName | { pad?: number; max?: number } = 'medium') {
     let x0 = Infinity,
       x1 = -Infinity,
       y0 = Infinity,
@@ -1222,24 +1243,33 @@ export class Director {
       }
     }
     if (![x0, x1, y0, y1].every(Number.isFinite)) return this.wide()
+    if (typeof shot === 'string') {
+      const zoom = shotZoom(this.movement, shot, { width: x1 - x0, height: y1 - y0 }, this.viewport)
+      return this.focus({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, zoom)
+    }
+    const pad = shot.pad ?? 28
     x0 = Math.max(0, x0 - pad)
     x1 = Math.min(this.viewport.width, x1 + pad)
     y0 = Math.max(0, y0 - pad)
     y1 = Math.min(this.viewport.height, y1 + pad)
     const zoom = Math.min(
-      options.max ?? 2.4,
+      shot.max ?? 2.4,
       Math.max(1, Math.min(this.viewport.width / (x1 - x0), this.viewport.height / (y1 - y0)))
     )
     if (zoom < 1.04) return this.wide()
     return this.focus({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, zoom)
   }
 
-  private cameraTo(zoom: number, cx: number, cy: number) {
+  /** Queues a move. The camera first stays `dwell` seconds on the shot it is on; a re-aim to follow the cursor doesn't wait. */
+  private cameraTo(zoom: number, cx: number, cy: number, dwell = this.movement.dwell) {
     // Keep the crop inside the frame so the edges never show.
     const shot = settle({ zoom, cx, cy })
+    // Already there (the encoder drops such a move too), so nothing waits for it.
+    if (Math.abs(shot.zoom - this.camera.zoom) + Math.abs(shot.cx - this.camera.cx) + Math.abs(shot.cy - this.camera.cy) < 1e-3)
+      return
     // Point to point: a new move waits for the previous one to land.
     const last = this.moves[this.moves.length - 1]
-    const start = Math.max(this.now(), last ? last.start + this.motion.seconds : 0)
+    const start = Math.max(this.now(), last ? last.start + this.motion.seconds + dwell : 0)
     this.moves.push({ start, ...shot })
     this.camera = shot
   }

@@ -1,12 +1,12 @@
 /**
  * The motion rule, as a check a project runs in CI: things that move together read one curve and one length.
  *
- * 1. Source: scene files may not give the camera a duration or curve (`focus(target, zoom)`, `wide()`,
- *    `frame(parts, { pad, max })` only) and may not define an easing curve of their own.
+ * 1. Source: scene files name their shots (`focus(target, 'close')`, `frame(parts, 'medium')`, `wide()`): no zoom,
+ *    padding, duration or curve on a camera call, and no easing curve of their own.
  * 2. Layout: every camera leg lasts `motion.seconds`, starts where the last one landed and never overlaps it,
  *    however time is warped.
  * 3. Zoom and pan in step: within a leg the frame scales about one fixed point.
- * 4. The curve's ffmpeg form and CSS-free function agree, and it is a symmetric in-out curve.
+ * 4. The curve's ffmpeg form and CSS-free function agree, and it starts and lands at rest without overshooting.
  * 5. The encoder's ffmpeg camera is the same camera as `cameraAt`, frame by frame.
  *
  *   import { verifyMotion } from 'evertake/verify'
@@ -18,7 +18,7 @@ import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 
 export interface VerifyMotionOptions {
   motion?: CameraMotion
-  /** Scene and helper files to scan for per-call camera timing and home-made curves. */
+  /** Scene and helper files to scan for zooms and camera timing by hand and for home-made curves. */
   sceneFiles?: string[]
   /**
    * The app's own camera interpolation, if it has one (a timeline camera track). Checked to land on the same
@@ -47,8 +47,10 @@ export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
           else if (char === ',' && depth === 0) commas += 1
         }
         if (commas > 1)
-          fail(`${at}: focus() takes (target, zoom) only; the move's length is the motion token's`)
+          fail(`${at}: focus() takes (target, shot) only; the move's length is the motion token's`)
       }
+      if (/\.focus\(.*,\s*\d*\.?\d+\s*\)/.test(line) || (/\.frame\(/.test(line) && /\b(pad|max)\s*:/.test(line)))
+        fail(`${at}: name the shot ('medium', 'close', 'detail'); its zoom and padding are the movement style's`)
       if (/\.wide\([^)]/.test(line)) fail(`${at}: wide() takes no arguments`)
       if (/\b(duration|seconds|easing|ease)\s*:/.test(line) && /\.(focus|wide|frame)\(/.test(line))
         fail(`${at}: camera calls take no duration or easing`)
@@ -135,17 +137,25 @@ export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
   const token = motion.ease
   if (
     Math.abs(token.at(0)) > 1e-9 ||
-    Math.abs(token.at(1) - 1) > 1e-9 ||
-    Math.abs(token.at(0.5) - 0.5) > 1e-9
+    Math.abs(token.at(1) - 1) > 1e-9
   )
-    fail(`${token.id} is not a symmetric in-out curve`)
+    fail(`${token.id} does not go from 0 to 1`)
+  const slope = (from: number, to: number) => (token.at(to) - token.at(from)) / (to - from)
+  if (slope(0, 1e-4) > 0.05 || slope(1 - 1e-4, 1) > 0.05)
+    fail(`${token.id} does not start and land at rest`)
+  for (let i = 0; i < 100; i += 1)
+    if (slope(i / 100, (i + 1) / 100) < 0) {
+      fail(`${token.id} turns back at ${i / 100}`)
+      break
+    }
   const viaExpr = (t: number) =>
     Function(
       'cos',
       'PI',
       'pow',
+      'exp',
       `return ${token.expr(String(t))}`
-    )(Math.cos, Math.PI, Math.pow) as number
+    )(Math.cos, Math.PI, Math.pow, Math.exp) as number
   for (const t of [0.1, 0.3, 0.5, 0.7, 0.9])
     if (Math.abs(viaExpr(t) - token.at(t)) > 1e-9)
       fail(`${token.id}: the ffmpeg form disagrees with the function at ${t}`)

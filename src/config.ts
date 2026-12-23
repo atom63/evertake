@@ -6,6 +6,7 @@ import type { Format, Look, LookOptions } from './look.ts'
 import type { Scene, UiAdapter } from './director.ts'
 import type { FrameOptions, FrameStyle } from './frame.ts'
 import type { CameraMotion } from './motion.ts'
+import type { Movement } from './movement.ts'
 import type { ClickSound } from './sound.ts'
 
 /** A running app to record: its URL, and how to stop it when the run is done. */
@@ -53,8 +54,16 @@ export interface DemoConfig {
    */
   server: string | (() => Promise<RunningServer>)
   /**
-   * The one camera move: curve and length shared by every zoom, pan and cursor move. Pass the project's own motion
-   * token (the one its UI animates with) so the videos and the product move alike. Default 0.8 s ease-in-out.
+   * How the camera moves: `steady` (default), `glide`, `snap`, `follow`, `still`, or one of your `movements`. It sets
+   * the curve and length of every move, how close each shot gets, how long the camera stays and the room it leaves.
+   * A scene's own `movement` goes over it. Comparisons take its curve and length only: their camera stays still.
+   */
+  movement?: string
+  /** Your own movement styles by name, beside the built-in ones. See `Movement`. */
+  movements?: Record<string, Movement>
+  /**
+   * Curve and length for every zoom, pan and cursor move, over the movement style's. Pass the project's own motion
+   * token (the one its UI animates with) so the videos and the product move alike. Default: the style's.
    */
   motion?: CameraMotion
   /** Browser context for every scene. Default: dark colour scheme, `en-US`. */
@@ -114,7 +123,7 @@ export interface DemoConfig {
   clickSound?: ClickSound
   /** Longest a page stall outside `hold()` lasts in the video, in seconds. Default 0.12. */
   maxStall?: number
-  /** Files that `verifyMotion` scans for per-call camera timing. Default: none (pass your scene files). */
+  /** Files that `verifyMotion` scans for zooms and camera timing by hand. Default: none (pass your scene files). */
   sceneFiles?: string[]
 }
 
