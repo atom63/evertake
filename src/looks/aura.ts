@@ -33,7 +33,8 @@ export const aura: Look = {
     .light:nth-child(1) { width: 70%; height: 90%; left: -18%; top: -38%;
       background: oklch(from var(--accent) .95 calc(min(c, .13) * .37) calc(h - 37)); }
     .light:nth-child(2) { width: 62%; height: 80%; right: -16%; top: -22%;
-      background: oklch(from var(--accent) .73 calc(min(c, .13) * .78) calc(h + 48)); }
+      /* Lighter where the hue lands on yellow (a red or orange accent): a dark yellow reads as mud. */
+      background: oklch(from var(--accent) calc(.73 + .13 * max(0, cos((h - 42) * 1deg))) calc(min(c, .13) * .78) calc(h + 48)); }
     .light:nth-child(3) { width: 70%; height: 70%; left: -12%; bottom: -34%;
       background: oklch(from var(--accent) .84 calc(min(c, .13) * .66) h); }
     .light:nth-child(4) { width: 58%; height: 66%; right: -10%; bottom: -28%;
