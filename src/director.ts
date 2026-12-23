@@ -12,8 +12,16 @@ import {
   annotationScale,
   annotationScript,
 } from './annotate.ts'
-import { type CameraMove, cameraFilter, cameraLegs, settle } from './camera.ts'
-import { type CarryControl, carryScript, FILE_CHIP_WIDTH } from './carry.ts'
+import {
+  type CameraMove,
+  cameraAt,
+  cameraFilter,
+  cameraLegs,
+  keepCursorIn,
+  settle,
+  shotRect,
+} from './camera.ts'
+import { type CarryControl, carryScript, FILE_SLIDE_MS } from './carry.ts'
 import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
 import { lookCaptionFilter, lookLayout, renderLook, type ResolvedLook } from './look.ts'
 import { type ClockControl, clockScript, framesFor } from './clock.ts'
@@ -317,6 +325,12 @@ export class Director {
   private writes: Promise<void>[] = []
   private frameDir: string
   private t0 = 0
+  /** Where the cursor was in each frame, on the stepped clock. */
+  private trail: { time: number; x: number; y: number }[] = []
+  /** Whether the mouse button was down in the last frame. */
+  private down = false
+  /** Whether `moveTo` is placing the cursor. */
+  private moving = false
   private x = 0
   private y = 0
   private moves: CameraMove[] = []
@@ -418,7 +432,16 @@ export class Director {
   /** The stepped clock: moves the page on one frame, then films it. */
   private async step(ms = 1000 / this.fps) {
     const t0 = performance.now()
-    const { offset, pressed } = await this.page.evaluate(
+    // A resting cursor goes along with a camera that would leave it behind, but not with something in its hand.
+    if (ms > 0 && !this.moving && !this.down) {
+      const { x, y } = this.inShot({ x: this.x, y: this.y })
+      if (x !== this.x || y !== this.y) {
+        this.x = x
+        this.y = y
+        await this.point()
+      }
+    }
+    const { offset, pressed, down } = await this.page.evaluate(
       ([ms, x, y]) => {
         const w = window as unknown as {
           __demoClock: ClockControl
@@ -429,13 +452,16 @@ export class Director {
         const offset = w.__demoClock.advance(ms)
         const pressed = Boolean(w.__demoPresses?.length)
         w.__demoPresses = []
-        return { offset, pressed }
+        const down = Boolean(document.querySelector('#demo-cursor[data-down]'))
+        return { offset, pressed, down }
       },
       [ms, this.x, this.y] as const
     )
+    this.down = down
     if (ms > 0) {
       this.frameIndex += 1
       this.elapsed = Math.max(this.elapsed, (this.frameIndex * 1000) / this.fps)
+      this.trail.push({ time: this.now(), x: this.x, y: this.y })
       // The frame about to be filmed is the first to show the press.
       if (pressed) this.presses.push(this.now())
     }
@@ -610,7 +636,41 @@ export class Director {
 
   // ---------- Cursor ----------
 
+  /** Seconds until the camera lands. */
+  private cameraLeft() {
+    const last = this.moves[this.moves.length - 1]
+    return last ? last.start + this.motion.seconds - this.now() : 0
+  }
+
+  /** `point`, or the nearest place in the shot of the next frame while the camera is moving (`keepCursorIn`). */
+  private inShot(point: { x: number; y: number }, target = point) {
+    if (this.cameraLeft() <= 0) return point
+    const legs = cameraLegs(this.moves, t => t, this.motion)
+    const at = (t: number) => shotRect(cameraAt(legs, t, this.motion), this.viewport)
+    const now = this.now()
+    return keepCursorIn(
+      point,
+      at(now + 1 / this.fps),
+      { shot: at(now), at: { x: this.x, y: this.y } },
+      { shot: shotRect(this.camera, this.viewport), at: target }
+    )
+  }
+
+  /**
+   * Moves the cursor to a point, in an arc. It stays in the shot all the way: the camera is re-aimed when the point
+   * is out of it, and while the camera is moving the cursor waits at the edge for the point to come into view.
+   */
   async moveTo(x: number, y: number, duration = 650) {
+    this.keepInShot({ x, y }, 0)
+    this.moving = true
+    try {
+      return await this.travel(x, y, duration)
+    } finally {
+      this.moving = false
+    }
+  }
+
+  private async travel(x: number, y: number, duration: number) {
     const fromX = this.x
     const fromY = this.y
     const distance = Math.hypot(x - fromX, y - fromY)
@@ -627,8 +687,12 @@ export class Director {
     for (let i = 1; i <= steps; i += 1) {
       const t = this.motion.ease.at(i / steps)
       const arc = Math.sin(Math.PI * t) * bow
-      this.x = fromX + (x - fromX) * t + nx * arc
-      this.y = fromY + (y - fromY) * t + ny * arc
+      const next = this.inShot(
+        { x: fromX + (x - fromX) * t + nx * arc, y: fromY + (y - fromY) * t + ny * arc },
+        { x, y }
+      )
+      this.x = next.x
+      this.y = next.y
       await this.point()
       // Stepped: exactly one frame per step, so the cursor never moves twice in one frame and holds in the next.
       if (this.stepped) {
@@ -639,16 +703,28 @@ export class Director {
       const wait = (due - this.now()) * 1000
       if (wait > 0) await this.wait(wait)
     }
-    this.x = x
-    this.y = y
-    return ms
+    // Held back at the edge of the shot: go on with the camera until it lands.
+    let late = 0
+    while ((this.x !== x || this.y !== y) && this.cameraLeft() > 0) {
+      const next = this.inShot({ x, y })
+      this.x = next.x
+      this.y = next.y
+      await this.point()
+      if (this.stepped) await this.step()
+      else await this.wait(16)
+      late += this.stepped ? 1000 / this.fps : 16
+    }
+    if (this.x !== x || this.y !== y) {
+      this.x = x
+      this.y = y
+      await this.point()
+    }
+    return ms + late
   }
 
   /** Tells the page where the cursor is. */
   private async point() {
     if (!this.files) return this.page.mouse.move(this.x, this.y)
-    const { width, height } = this.viewport
-    if (this.x < 0 || this.y < 0 || this.x >= width || this.y >= height) return
     if (!this.files.entered) await this.dragFiles('dragEnter')
     this.files.entered = true
     await this.dragFiles('dragOver')
@@ -684,7 +760,13 @@ export class Director {
       const delta = revealDelta(box, this.viewport.height)
       if (delta === 0) return
       const hoverX = Math.min(Math.max(box.x + box.width / 2, 8), this.viewport.width - 8)
-      const hoverY = Math.min(Math.max(this.viewport.height / 2, 8), this.viewport.height - 8)
+      // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
+      const shot = shotRect(this.camera, this.viewport)
+      const inset = (shot.bottom - shot.top) * 0.12
+      const hoverY = Math.min(
+        Math.max(this.viewport.height / 2, shot.top + inset),
+        shot.bottom - inset
+      )
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
       for (let i = 0; i < 6; i += 1) {
         await this.page.mouse.wheel(0, delta / 6)
@@ -697,11 +779,11 @@ export class Director {
   }
 
   /** If the camera is pushed in and `point` is outside the shot, re-aims the camera so it is in view. */
-  private keepInShot(point: { x: number; y: number }) {
+  private keepInShot(point: { x: number; y: number }, edge = 0.1) {
     const { zoom, cx, cy } = this.camera
     if (zoom <= 1.001) return
     const half = 0.5 / zoom
-    const margin = 0.1 / zoom
+    const margin = edge / zoom
     const px = point.x / this.viewport.width
     const py = point.y / this.viewport.height
     const inside =
@@ -896,8 +978,8 @@ export class Director {
   }
 
   /**
-   * Drops files from the desktop on `target`: the cursor leaves the page by its nearer side and comes back with
-   * them, shown as a chip with the first file's name. `files` are paths, from the folder evertake runs in; the page
+   * Drops files from the desktop on `target`: the cursor goes to the nearer side of the shot, the files slide in to it
+   * from outside, shown as a chip with the first file's name, and it carries them to the target. `files` are paths, from the folder evertake runs in; the page
    * gets the real files.
    */
   async dropFiles(
@@ -909,14 +991,21 @@ export class Director {
     if (!paths.length) throw new Error('dropFiles: no files')
     for (const path of paths) if (!existsSync(path)) throw new Error(`dropFiles: no file at ${path}`)
     const point = await this.center(target, options.ax, options.ay)
-    const outside = this.x < this.viewport.width / 2 ? -FILE_CHIP_WIDTH : this.viewport.width + 24
-    await this.moveTo(outside, (this.y + point.y) / 2, 600)
-    await this.page.evaluate(
-      names => (window as unknown as { __demoCarry: CarryControl }).__demoCarry.files(names),
-      paths.map(path => basename(path))
-    )
-    this.files = { paths, entered: false }
     this.keepInShot(point)
+    // The side of the shot the camera ends on, the whole arrow in view.
+    const shot = shotRect(this.camera, this.viewport)
+    const side = this.x < (shot.left + shot.right) / 2 ? 'left' : 'right'
+    const inset = (shot.right - shot.left) * 0.04
+    const edge = side === 'left' ? shot.left + inset : shot.right - inset - 20
+    const y = Math.min(Math.max((this.y + point.y) / 2, shot.top + inset), shot.bottom - inset - 20)
+    await this.moveTo(edge, y, 600)
+    await this.page.evaluate(
+      ([names, from]) =>
+        (window as unknown as { __demoCarry: CarryControl }).__demoCarry.files(names, from),
+      [paths.map(path => basename(path)), side] as const
+    )
+    await this.hold(FILE_SLIDE_MS + 60)
+    this.files = { paths, entered: false }
     const pause = options.pause ?? 260
     await this.animate(async () => {
       const ms = await this.moveTo(point.x, point.y, options.ms ?? 1000)
@@ -1287,6 +1376,12 @@ export class Director {
     writeFileSync(list, lines.join('\n'))
 
     const legs = cameraLegs(this.moves, warp, this.motion)
+    const lost = this.trail.filter(({ time, x, y }) => {
+      const shot = shotRect(cameraAt(legs, warp(time), this.motion), this.viewport)
+      return x < shot.left - 1 || x > shot.right + 1 || y < shot.top - 1 || y > shot.bottom + 1
+    })
+    if (lost.length)
+      console.warn(`  the cursor is out of the shot in ${lost.length} frames, first at ${warp(lost[0].time).toFixed(1)} s`)
     const camera = legs.length ? `,${cameraFilter(legs, FPS, this.motion)}` : ''
     // Frames come at the scale each shot needed; bring them to one size, the sharpest captured, before the camera
     // cuts them (filters keep running across the size changes: `-reinit_filter 0`).

@@ -320,7 +320,7 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `type(locator, text, delay)` | Clicks the field, selects all, types one character at a time (CJK works). `{ delay, click: false }` types without the cursor, into a field a shortcut just opened. |
 | `drag(slider, stops, { msPerStop, pause })` | Drags a slider thumb through positions 0..1 along its track. |
 | `dragTo(source, target, { grab, ax, ay, ms, pause })` | Picks up an element and drops it on another, or on a viewport point: cards, sortable rows, canvas nodes. Native drag and drop and pointer-event drags both work. `grab: { ax, ay }` is where it takes hold, `ax`, `ay` where it lets go (0..1, default the middle). |
-| `dropFiles(target, files, { ax, ay, ms, pause })` | Drags real files in from outside the page and drops them on the target. Paths start at the folder you run evertake in. |
+| `dropFiles(target, files, { ax, ay, ms, pause })` | Files slide in from the side of the shot to the cursor, which carries them to the target and drops them. The page gets the real files. Paths start at the folder you run evertake in. |
 | `key(combo, { show })` | Presses `Enter`, `Meta+K`, `Ctrl+Shift+P`, … and shows it as keycaps. `show` puts other keys on the caps, `false` none. See "Shortcuts" below. |
 | `select(triggerId, value)` | Opens a custom select by its trigger id and clicks the option. Native `<select>`: use `click` + `page.selectOption`. |
 | `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
@@ -371,6 +371,9 @@ ui: {
 - **Things in hand:** a native drag's picture is drawn by the operating system, not the page, so no screenshot holds
   it. An init script draws it instead: a copy of the dragged element (or what the page gave `setDragImage`) under the
   cursor. It works for `page.mouse` too. A drag inside an `<iframe>` shows without it.
+- **Cursor in shot:** the cursor never leaves the picture. A move to a point out of shot re-aims the camera, and while
+  the camera moves the cursor is held at the edge of the shot until its target comes into view. The encode warns if a
+  scene that drives `page.mouse` itself loses it.
 - **Frame by frame (default, `clock: 'frames'`):** while filming, the page's clock stands still. An init script
   takes over `Date`, `performance.now()`, timers and animation frames, and CDP freezes the document timeline. For
   each frame the director moves the clock on 1 / fps (timers fire in order, every running CSS transition and Web

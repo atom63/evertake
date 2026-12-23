@@ -14,7 +14,13 @@ const out = join(example, 'demos/preview')
 const run = args => execFileSync(process.execPath, [bin, ...args], { cwd: example, stdio: 'inherit' })
 const manifest = join(example, 'demos/manifest.json')
 run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
-run(['--preview', '--click-sound', 'board', 'palette']) // each fails if the page did not get its drag, file or keys
+// Each scene fails if the page did not get its drag, file or keys, and the cursor may never leave the shot.
+{
+  const result = spawnSync(process.execPath, [bin, '--preview', '--click-sound', 'board', 'palette'], { cwd: example, encoding: 'utf8' })
+  process.stdout.write(result.stdout + result.stderr)
+  if (result.status !== 0) process.exit(1)
+  if (result.stderr.includes('out of the shot')) throw new Error('board or palette: the cursor left the shot')
+}
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
 run(['--preview', '--style', 'square', '--look', 'steps', 'rings'])
