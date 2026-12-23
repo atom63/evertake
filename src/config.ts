@@ -73,13 +73,13 @@ export interface DemoConfig {
   /**
    * Caption cards: `place` a band under the video (default; the `spec` style uses `overlay`) or a lower third
    * over it, `theme` the band's colours (default: the context's colour scheme). A comparison's band takes its
-   * stage's colours.
+   * stage's colours. A look sets its own captions.
    */
   captions?: CaptionOptions
   /**
    * The look of the finished videos: `aura` (default), `poster`, `blueprint`, `steps`, `night`, or one of your
    * `looks`. Pass `{ name, accent }` to build it from your brand colour. It sets the ground, the window, the page
-   * size, the captions and the keycaps. Comparisons keep their own stage.
+   * size, the captions and the keycaps. A comparison takes it too, unless the scene sets a `stage`.
    */
   look?: string | LookOptions
   /** Your own looks by name, beside the built-in ones. See `Look`. */
@@ -87,7 +87,7 @@ export interface DemoConfig {
   /**
    * A plain frame in place of a look, around a page of the style's own size: `studio` a rounded window with a soft shadow on a gradient,
    * `browser` a window with an address bar, `bare` a hairline on a dark ground, `none` (or `false`) the page edge
-   * to edge. Pass options for the theme, the background or the bar's address. Comparisons keep their own stage.
+   * to edge. Pass options for the theme, the background or the bar's address. Comparisons get their plain stage.
    * `captions` applies here: a look sets its own.
    */
   frame?: FrameStyle | FrameOptions | false

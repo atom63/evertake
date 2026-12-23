@@ -145,7 +145,7 @@ export default defineConfig({ looks: { paper }, look: 'paper', /* … */ })
 A **frame** is the plain choice in place of a look: `frame: 'studio'` (a rounded window on a gradient), `browser`
 (with an address bar: `{ style: 'browser', url: 'app.example.com' }`), `bare` (a hairline on a dark ground) or `none`
 (the page edge to edge), or `--frame` for one run. The page keeps the style's `viewport`, and captions go in a band
-under it (`captions`). Comparison videos keep their own stage and take neither.
+under it (`captions`). Comparison videos then get their plain stage (section 5).
 
 The **cursor** has four settings that combine freely, in `cursor` or by flag:
 
@@ -309,8 +309,8 @@ width } }`), each with its own scripts.
 
 ## 5. Comparison videos (before / after)
 
-A second kind of scene for a fix or a design tip: two panels side by side on a plain stage, the same input
-played on a before and an after version of the UI, a headline above and a label under each panel. Put it in
+A second kind of scene for a fix or a design tip: two panels side by side in the project's look, the same input
+played on a before and an after version of the UI, with a headline and a label for each panel. Put it in
 `scenes` like any other scene; `--list` marks it `[compare, …]`.
 
 ```ts
@@ -339,18 +339,22 @@ played on a before and an after version of the UI, a headline above and a label 
   tip). `sequential`: before plays while after waits on its first frame, then after plays while before
   holds its last (a fix, "watch it break, then watch it not"); the side that is not playing sits faded
   toward the stage, like a spotlight that moves across. Both end with a second of the two outcomes side by
-  side (the cover), then fade back to the stage.
-- **Eased throughout.** The frame fades in from the stage colour while the panels rise into place, the
-  spotlight moves and the video fades out, all as one move of the `motion` token (its curve and length), so a
-  comparison moves like the camera and the app. Chapters joined with `--reel` dip through the stage colour
-  instead of cutting.
+  side (the cover).
+- **Eased throughout.** In a look the video opens and ends on the full picture. On the plain stage the frame fades in
+  from the stage colour while the panels rise into place, and fades out at the end. These and the spotlight are one move of the `motion` token (its curve and length), so a
+  comparison moves like the camera and the app. Chapters joined with `--reel` cut in a look, and dip through the
+  stage colour on the plain stage.
 - **Labels.** `label` overrides `Before` / `After`. `verdict: 'bad' | 'good'` turns a label into a verdict
   with a ✕ or ✓ ("The drag selects the page" / "The drag only drags"). `code` adds a code card under it;
   lines starting with `+ ` are drawn in the accent colour.
-- **Stage.** `stage: { width, height, theme }` in CSS px, default 1280 × 720, `light`; the video is the style's
+- **Look.** A comparison takes the project's `look`, accent and cursor like any scene, also in `--style square` and
+  `--style vertical`, where the panels stack when that makes them clearly larger. The headline is set as the look's
+  caption; with `captions`, or as a `prompt`, it gets a line of its own over the panels. Leave code cards out of a
+  vertical cut: they take the panels' room.
+- **Plain stage.** With `frame`, or when the scene sets `stage`, the panels sit on a flat stage instead. `stage: { width, height, theme }` in CSS px, default 1280 × 720, `light`; the video is the style's
   width (1920 final, 960 preview) at the stage's aspect ratio. Use 1200 × 900 for a 4:3 cut.
-- **Captions.** `captions: { intro, before, after, end }`, each a title or `{ title, detail }`, in a band
-  under the stage in its colours. A card starts with its phase and lasts until the next card given: `intro`
+- **Captions.** `captions: { intro, before, after, end }`, each a title or `{ title, detail }`, in the
+  look's type (on the plain stage, in a band under it). A card starts with its phase and lasts until the next card given: `intro`
   at the start, `before` when before starts playing, `after` when it has finished, `end` on the two
   outcomes. `before` and `after` follow the spotlight, so they need `mode: 'sequential'`; `run` can't call
   `caption()`, since it plays once on each side.
