@@ -4,6 +4,8 @@
  *
  *   pnpm build && node bench/run.mjs --label my-laptop            # 2 takes each, about 5 minutes
  *   node bench/run.mjs --label 2-cores --only evertake,webm-60    # some of the recorders
+ *   node bench/run.mjs --tools ../recorders                       # also the other tools installed in that folder:
+ *                                                                # npm i clipwise @mcpware/pagecast playcast playwright@1.66.0
  *
  * Takes run one after another, because a busy machine changes the result. Writes bench/results/<label>.json; the videos
  * stay in --out (default: a temp folder). Needs ffmpeg.
@@ -11,8 +13,8 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { cpus, platform, tmpdir, arch, totalmem, availableParallelism } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 
@@ -21,6 +23,7 @@ const { values: flags } = parseArgs({
     label: { type: 'string', default: `${platform()}-${arch()}` },
     only: { type: 'string' },
     takes: { type: 'string', default: '2' },
+    tools: { type: 'string' },
     out: { type: 'string', default: join(tmpdir(), 'evertake-bench') },
   },
 })
@@ -71,13 +74,65 @@ const RECORDERS = {
   'mp4-60': { what: 'Playwright screencast, MP4, fps 60', file: 'motion.mp4', record: screencast({ fps: 60 }) },
 }
 
+// Other tools, each at the best quality it offers, with its zoom, cursor and background off where it has them.
+const tool = path => join(resolve(flags.tools), 'node_modules', path)
+const load = path => import(pathToFileURL(tool(path)).href)
+const playing = `${page}?play=1000`
+const node = (args, cwd) => execFileSync(process.execPath, args, { cwd, stdio: 'pipe' })
+if (flags.tools)
+  Object.assign(RECORDERS, {
+    clipwise: {
+      what: 'clipwise, fps 30, preset archive', file: 'motion.mp4',
+      record: async (_file, dir) => {
+        const off = { enabled: false }
+        const scenario = {
+          name: 'motion', viewport: size,
+          effects: { zoom: off, cursor: off, background: { type: 'solid', value: '#ffffff', padding: 0, borderRadius: 0, shadow: false } },
+          output: { format: 'mp4', ...size, fps: 30, preset: 'archive', outputDir: dir, filename: 'motion' },
+          // Its video starts after the first step. At fps 60 the frames it could not catch are left out, not held, so the
+          // video runs fast; 30 is its default and plays at the right speed.
+          steps: [
+            { actions: [{ action: 'navigate', url: playing, waitUntil: 'load' }], captureDelay: 0, holdDuration: 0 },
+            { actions: [{ action: 'wait', duration: 12_500 }], captureDelay: 0, holdDuration: 0 },
+          ],
+        }
+        writeFileSync(join(dir, 'motion.yaml'), JSON.stringify(scenario)) // JSON is YAML
+        node([tool('clipwise/dist/cli/index.js'), 'record', join(dir, 'motion.yaml'), '-f', 'mp4', '-o', dir], dir)
+      },
+    },
+    pagecast: {
+      what: 'pagecast', file: 'motion.mp4',
+      record: async (file, dir) => {
+        const { setHeadless, startRecording, stopRecording, cleanup } = await load('@mcpware/pagecast/src/recorder.js')
+        const { convertToMp4 } = await load('@mcpware/pagecast/src/converter.js')
+        setHeadless(true)
+        const { sessionId } = await startRecording(playing, { ...size, outputDir: dir })
+        await sleep(12_500)
+        const { webmPath } = await stopRecording(sessionId)
+        await convertToMp4(webmPath, { outputPath: file })
+        await cleanup()
+      },
+    },
+    playcast: {
+      what: 'playcast', file: 'motion.webm',
+      record: async file => {
+        const { create } = await load('playcast/dist/index.js')
+        await realTime(file, {}, async tab => {
+          const cast = create(tab, { showActions: false })
+          await cast.start(file)
+          return () => cast.stop()
+        })
+      },
+    },
+  })
+
 const ff = args => execFileSync('ffmpeg', ['-v', 'error', ...args], { maxBuffer: 1 << 30 })
 
 /** The page frame shown at every 1/60 s of the video, read from the strip; -1 where there is none. */
 function framesOf(file) {
   const cells = BITS + 4
   // The middle of each cell, away from the blur of the encoder at its edges.
-  const raw = ff(['-i', file, '-vf', `fps=60,crop=${cells * 60}:20:0:1050,scale=${cells * 6}:1:flags=area,format=gray`, '-f', 'rawvideo', '-'])
+  const raw = ff(['-i', file, '-vf', `fps=60,scale=1920:1080,crop=${cells * 60}:20:0:1050,scale=${cells * 6}:1:flags=area,format=gray`, '-f', 'rawvideo', '-'])
   const width = cells * 6
   return Array.from({ length: raw.length / width }, (_, at) => {
     const bit = i => (raw[at * width + i * 6 + 2] + raw[at * width + i * 6 + 3] > 255 ? 1 : 0)
@@ -134,7 +189,7 @@ async function sharpness(file, shown, dir, stills) {
     await stills.screenshot({ path: reference })
     // The page alone: not the strip, nor the corner where evertake's cursor rests.
     const crop = 'crop=1840:1000:0:30,format=gray'
-    const log = execFileSync('sh', ['-c', `ffmpeg -hide_banner -i "$1" -i "$2" -lavfi "[0:v]fps=60,trim=start_frame=${at}:end_frame=${at + 1},${crop}[a];[1:v]${crop}[b];[a][b]ssim" -f null - 2>&1`, 'sh', file, reference]).toString()
+    const log = execFileSync('sh', ['-c', `ffmpeg -hide_banner -i "$1" -i "$2" -lavfi "[0:v]fps=60,trim=start_frame=${at}:end_frame=${at + 1},scale=1920:1080,${crop}[a];[1:v]${crop}[b];[a][b]ssim" -f null - 2>&1`, 'sh', file, reference]).toString()
     scores.push(Number(/All:([\d.]+)/.exec(log)[1]))
   }
   return +(scores.reduce((a, b) => a + b) / scores.length).toFixed(4)

@@ -5,7 +5,7 @@
   Ten seconds of ordinary interface motion that plays by itself, so every recorder films the same thing.
   Everything on the page is a function of `frame`, the number of 1/60 s steps since start(). The strip at the bottom
   writes that number in black and white cells, so a video shows which moments of the page it caught.
-  `?at=N` draws moment N and stops there: the reference picture.
+  `?at=N` draws moment N and stops there: the reference picture. `?play=N` starts by itself N ms after loading.
 -->
 <style>
   * { box-sizing: border-box; margin: 0 }
@@ -63,5 +63,7 @@
     }
     step()
   }
-  draw(Number(new URLSearchParams(location.search).get('at') ?? 0))
+  const asked = new URLSearchParams(location.search)
+  draw(Number(asked.get('at') ?? 0))
+  if (asked.has('play')) setTimeout(start, Number(asked.get('play')))
 </script>
