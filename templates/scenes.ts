@@ -23,7 +23,7 @@ export const scenes: Scene[] = [
     async run(d) {
       await d.hold(500) // a beat to read the first frame
       const field = d.page.getByRole('textbox').first()
-      await d.focus(field, 1.7) // cause: push in on the control
+      await d.focus(field) // cause: push in on the control
       await d.type(field, 'Hello', 120)
       await d.frame(['main']) // effect: pull back so control and result share the shot
       await d.hold(800) // let the result read

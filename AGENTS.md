@@ -8,7 +8,8 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | Path | Contents |
 | --- | --- |
 | `src/director.ts` | the `Director` a scene's `run` gets: cursor, clicks, drags, typing, camera calls, frame capture |
-| `src/camera.ts`, `src/motion.ts` | the one camera move and its curve, and the ffmpeg filter that renders it |
+| `src/movement.ts` | camera movement styles, the tokens they are built from, and how a shot is fitted to its target |
+| `src/camera.ts`, `src/motion.ts` | a camera move and the curves, and the ffmpeg filter that renders it |
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
 | `src/layer.ts` | the top-layer element that holds everything evertake draws in the page |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
@@ -37,6 +38,8 @@ Each axis is a table, and `pnpm test` checks every entry in it:
   keep `captions` clear of `window`, build colours from `--accent` with `oklch(from …)`, and write the caption's
   entrance as a CSS animation. Preview it in `default`, `square` and `vertical`, with a long caption, a Chinese one and
   none at all, then a comparison in each format (`src/pair.ts` places it; the look needs no code for it).
+- **A camera movement style:** an entry in `MOVEMENTS` in `src/movement.ts`, every number from a token table, and a row in
+  SOP.md's "Camera movement" table.
 - **A pointer or a press effect:** an entry in `POINTERS` or `EFFECTS` in `src/cursor.ts`.
 
 ## Checks
@@ -63,7 +66,7 @@ workflow skips. Don't add a token that can publish directly.
 
 ## Rules
 
-- One camera move, one curve: no call site gets its own duration or easing.
+- One movement style per video: scenes name a shot, and no call site gets its own zoom, duration or easing.
 - Frames are captured at the scale their shot needs; never Playwright's `recordVideo` or the CDP screencast.
 - evertake installs no system packages: it names the command (`ffmpegInstallHint`) and lets the person run it.
 - A change to the package carries a changeset (`pnpm changeset`). Commits use Conventional Commit titles.

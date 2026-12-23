@@ -12,6 +12,8 @@
  *   evertake --cursor touch              # the cursor: arrow (default), system, dot, touch
  *   evertake --cursor-size large         # small, medium (default), large, or a number: 2 is twice medium
  *   evertake --click ripple              # what a press shows: ring (default), ripple, ink, none
+ *   evertake --movement glide            # how the camera moves: steady (default), glide, snap, follow, still
+ *   evertake movements                   # the built-in movement styles, one line each
  *   evertake looks                       # the built-in looks, one line each
  *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night
  *   evertake --accent '#5b5bd6'          # the brand colour a look is built from
@@ -44,6 +46,7 @@ import { Director, SkipScene } from './director.ts'
 import { type ClickEffect, type CursorOptions, cursorScript, type CursorSize, type CursorStyle } from './cursor.ts'
 import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
+import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { loadClickSound } from './sound.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
@@ -80,6 +83,7 @@ const { values: flags, positionals } = parseArgs({
     manifest: { type: 'string' },
     gif: { type: 'boolean', default: false },
     look: { type: 'string' },
+    movement: { type: 'string' },
     accent: { type: 'string' },
     frame: { type: 'string' },
     cursor: { type: 'string' },
@@ -192,6 +196,14 @@ if (positionals[0] === 'doctor') {
 if (positionals[0] === 'looks') {
   for (const [name, look] of Object.entries(LOOKS))
     console.log(`${name.padEnd(12)}${look.about}${name === DEFAULT_LOOK ? ' (default)' : ''}`)
+  process.exit(0)
+}
+
+// ---------- movements: what --movement can be ----------
+
+if (positionals[0] === 'movements') {
+  for (const [name, movement] of Object.entries(MOVEMENTS))
+    console.log(`${name.padEnd(12)}${movement.about}${name === DEFAULT_MOVEMENT ? ' (default)' : ''}`)
   process.exit(0)
 }
 
@@ -356,6 +368,11 @@ const pointer: CursorOptions = {
   ...(flags.click === undefined ? {} : { click: flags.click as ClickEffect }),
 }
 cursorScript('ease', pointer) // fails early on an unknown name or a missing avatar
+// The camera: --movement over the scene's, over the config's; the config's motion token sets the curve and length.
+const movementOf = (scene?: { movement?: string }) =>
+  resolveMovement(flags.movement ?? scene?.movement ?? config.movement, config.movements, config.motion)
+movementOf() // fails early on an unknown name
+for (const scene of chosen) if (!isComparison(scene)) movementOf(scene)
 // --click-sound turns the sound on, with the config's file and volume when it has them.
 const clickSound = config.clickSound || flags['click-sound']
 loadClickSound(clickSound) // fails early on a missing or unreadable file
@@ -389,7 +406,7 @@ try {
           workDir: join(workRoot, scene.id),
           context: config.context,
           director: {
-            motion: config.motion,
+            motion: movementOf(),
             ui: config.ui,
             fps: config.fps,
             slowmo: config.slowmo,
@@ -439,10 +456,11 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     const started = Date.now()
     try {
-      await Director.prepare(page, config.motion, pointer)
+      const movement = movementOf(scene)
+      await Director.prepare(page, movement, pointer)
       await scene.setup(page, server.url)
       const director = new Director(page, join(workRoot, scene.id), {
-        motion: config.motion,
+        movement,
         ui: config.ui,
         fps: config.fps,
         slowmo: config.slowmo,

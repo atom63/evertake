@@ -1,6 +1,10 @@
 // The package's own CI check: the default motion token and the example's scenes pass the motion rule.
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { verifyMotion } from '../src/verify.ts'
 import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
+import { DEFAULT_MOVEMENT, DWELL, MOVE, MOVEMENTS, PAD, REAIM, resolveMovement, type ShotName, shotZoom, ZOOM } from '../src/movement.ts'
 import { filterFileOption } from '../src/ffmpeg.ts'
 import { revealDelta, revealMargin, wheelMoved } from '../src/reveal.ts'
 import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
@@ -24,8 +28,60 @@ const failures = verifyMotion({
   sceneFiles: ['examples/basic/demo.config.ts', 'examples/shortlist/demo/scenes.ts', 'templates/scenes.ts'],
 })
 // A curve that is not in-out must be caught.
-if (!verifyMotion({ motion: { ease: EASE_OUT, seconds: 0.8 } }).some(f => f.includes('symmetric')))
+if (!verifyMotion({ motion: { ease: EASE_OUT, seconds: 0.8 } }).some(f => f.includes('at rest')))
   failures.push('verifyMotion missed an ease-out camera curve')
+// Movement styles: each passes the motion rule, and every number in it is a token.
+{
+  const zooms = Object.values(ZOOM) as number[]
+  const page = { width: 1400, height: 790 }
+  const isOne = (table: Record<string, number>, value: number) => Object.values(table).includes(value)
+  if (zooms.some((zoom, i) => Math.abs(zoom / (zooms[i - 1] ?? 1) - 1.2) > 0.005))
+    failures.push('the zoom ladder is not in steps of 1.2')
+  for (const [name, movement] of Object.entries(MOVEMENTS)) {
+    for (const failure of verifyMotion({ motion: movement })) failures.push(`movement ${name}: ${failure}`)
+    const { medium, close, detail } = movement.shots
+    if (![medium, close, detail].every(zoom => zoom === 1 || zooms.includes(zoom)) || !isOne(MOVE, movement.seconds) ||
+      !isOne(DWELL, movement.dwell) || !isOne(PAD, movement.pad) || !isOne(REAIM, movement.reaim))
+      failures.push(`movement ${name} has a number that is not a token`)
+    if (medium > close || close > detail) failures.push(`movement ${name}: its shots do not go in`)
+    // Whatever the target's size, the shot shows all of it, or the whole page.
+    for (const shot of ['medium', 'close', 'detail'] as ShotName[])
+      for (const width of [20, 300, 600, 900, 1300, 1400])
+        for (const height of [20, 300, 600, 790]) {
+          const zoom = shotZoom(movement, shot, { width, height }, page)
+          if (zoom > 1 && (width * zoom > page.width || height * zoom > page.height))
+            failures.push(`movement ${name}: ${shot} cuts off a ${width} × ${height} target`)
+        }
+  }
+  const { steady } = MOVEMENTS
+  if (shotZoom(steady, 'close', { width: 200, height: 40 }, page) !== ZOOM.x3) failures.push('a small target does not get its shot')
+  if (shotZoom(steady, 'close', { width: 900, height: 300 }, page) !== ZOOM.x2) failures.push('a wide target does not step down the ladder')
+  if (shotZoom(steady, 'close', { width: 1390, height: 700 }, page) !== 1) failures.push('a page-size target is not the full frame')
+  if (resolveMovement().ease !== DEFAULT_MOTION.ease || resolveMovement().seconds !== DEFAULT_MOTION.seconds || !MOVEMENTS[DEFAULT_MOVEMENT])
+    failures.push('the default movement is not the default motion')
+  const own = resolveMovement('snap', {}, { ease: EASE_OUT, seconds: 0.5 })
+  if (own.ease !== EASE_OUT || own.seconds !== 0.5 || own.shots !== MOVEMENTS.snap.shots)
+    failures.push("a project's motion token does not go over the movement's curve and length only")
+  let caught = false
+  try {
+    resolveMovement('zoomy')
+  } catch {
+    caught = true
+  }
+  if (!caught) failures.push('an unknown movement is not refused')
+}
+// Scenes name their shots: a zoom or padding by hand is flagged.
+{
+  const file = join(mkdtempSync(join(tmpdir(), 'evertake-')), 'scenes.ts')
+  const flagged = (line: string) => {
+    writeFileSync(file, line)
+    return verifyMotion({ sceneFiles: [file] }).length > 0
+  }
+  for (const line of ["await d.focus(x, 1.7)", "await d.focus(d.page.getByRole('dialog', { name: 'A' }), 2)", "await d.frame(['main'], { max: 1.8 })"])
+    if (!flagged(line)) failures.push(`verifyMotion let a zoom by hand through: ${line}`)
+  for (const line of ["await d.focus(x)", "await d.focus(x.nth(2), 'detail')", "await d.frame(['a', { at: 'b', axis: 'x' }], 'close')"])
+    if (flagged(line)) failures.push(`verifyMotion flagged a named shot: ${line}`)
+}
 // The filtergraph file option follows the ffmpeg build: the old option where it exists, `-/filter_complex` where not.
 if (filterFileOption('-filter_complex_script <filename>  deprecated') !== '-filter_complex_script')
   failures.push('filterFileOption dropped -filter_complex_script on an ffmpeg that has it')
@@ -504,5 +560,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor; movement styles`
 )
