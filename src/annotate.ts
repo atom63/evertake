@@ -169,7 +169,7 @@ export const annotationScript = (ease: string) => `
     bubbleStyle(bubble, s)
     bubble.style.width = 'max-content'
     layer.append(bubble)
-    document.documentElement.append(layer)
+    window.__demoLayer().append(layer)
     const r = bubble.getBoundingClientRect()
     layer.remove()
     return { width: Math.ceil(r.width), height: Math.ceil(r.height), lines: Math.round((r.height - 2 * s.padY) / (s.font * 1.3)) }
@@ -218,7 +218,7 @@ export const annotationScript = (ease: string) => `
     const rise = { top: 'translateY(4px)', bottom: 'translateY(-4px)', left: 'translateX(4px)', right: 'translateX(-4px)' }[l.side]
     bubble.style.setProperty('--rise', rise)
     layer.append(svg, bubble)
-    document.documentElement.append(layer)
+    window.__demoLayer().append(layer)
   }
 })()
 `

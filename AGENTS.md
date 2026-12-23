@@ -11,6 +11,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/movement.ts` | camera movement styles, the tokens they are built from, and how a shot is fitted to its target |
 | `src/camera.ts`, `src/motion.ts` | a camera move and the curves, and the ffmpeg filter that renders it |
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
+| `src/layer.ts` | the top-layer element that holds everything evertake draws in the page |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
 | `src/native-select.ts` | the list of a native `<select>`, drawn in the page because no screenshot holds the browser's |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
