@@ -134,7 +134,9 @@ Every recording is set in a **look**: its ground, window, captions and keycaps, 
 
 Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
 The accent is your brand colour; every look builds its palette from it. A look also sizes the page to fill its window
-(about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped; a style of your own without a `format`
+(about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped. When the app's text comes out small,
+set a narrower page: `look: { name, accent, page: { square: 800 } }` (or one number for every format, or `--page 800`
+for one run). Go down to the narrowest width at which the app still lays out well. A style of your own without a `format`
 keeps its `viewport` and sits inside the window. One size of type serves all of a video's captions: long ones make it
 smaller, and one that still doesn't fit is an error, so cut the words. In a video with no captions the window moves to
 the middle.

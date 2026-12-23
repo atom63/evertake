@@ -17,6 +17,7 @@
  *   evertake looks                       # the built-in looks, one line each
  *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night
  *   evertake --accent '#5b5bd6'          # the brand colour a look is built from
+ *   evertake --page 800                  # the page's width in a look: narrower makes the app's UI larger
  *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
@@ -92,6 +93,7 @@ const { values: flags, positionals } = parseArgs({
     look: { type: 'string' },
     movement: { type: 'string' },
     accent: { type: 'string' },
+    page: { type: 'string' },
     frame: { type: 'string' },
     cursor: { type: 'string' },
     'cursor-size': { type: 'string' },
@@ -338,12 +340,14 @@ const chosenLook = (() => {
   const own = configured?.look ?? DEFAULT_LOOK
   const options = typeof own === 'string' ? { name: own } : own
   return resolveLook(
-    { ...options, name: flags.look ?? options.name, accent: flags.accent ?? options.accent },
+    { ...options, name: flags.look ?? options.name, accent: flags.accent ?? options.accent, page: flags.page === undefined ? options.page : Number(flags.page) },
     { ...LOOKS, ...config.looks },
     style.format
   )
 })()
 if (flags.accent !== undefined && !chosenLook) throw new Error('--accent colours a look, and this run has a frame')
+if (flags.page !== undefined && !(chosenLook && style.format))
+  throw new Error('--page sets the page width in a look; with a frame, or a style that has no format, set the viewport')
 /** The page: sized to fill the look's window when the style leaves that to the look. */
 const viewport = chosenLook && style.format ? lookPage(chosenLook.look, style.format) : style.viewport
 const quality = flags.preview

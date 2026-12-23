@@ -25,8 +25,8 @@ cursor or format, or the config has one, keep it.
 | It is for | Record with |
 | --- | --- |
 | a website, docs, a README | the default 16:9 (`--gif` too for a README) |
-| X, LinkedIn | `--style square`: the UI is about a third larger there than in 16:9 |
-| people on phones ("clear on a phone"), Shorts, Reels, TikTok | `--style vertical` when the app has a phone layout: the page is about 430 px wide, so its text is close to real size. Else square, with close shots |
+| X, LinkedIn | `--style square`, with a narrower page than its 1040 px when the app's text is small: `page: { square: 800 }` in `look` |
+| people on phones ("clear on a phone"), Shorts, Reels, TikTok | `--style vertical` when the app has a phone layout: the page is about 430 px wide, so its text is close to real size. Else square, with a narrow `page` and close shots |
 
 | Look (`look: { name, accent }`) | Pick it when |
 | --- | --- |
@@ -82,7 +82,8 @@ until all of these hold:
 
 - The first second shows the product, and something moves in it.
 - In every beat the control, the cursor and the result are in shot, and nothing is cut off at the window's edge.
-- The smallest text that matters can be read with the frame shrunk to a phone, about 400 px wide.
+- The smallest text that matters can be read with the frame shrunk to a phone, about 400 px wide. If not, narrow the
+  page (`--page 800` to try one) until just before the app's layout breaks, or get closer.
 - Each caption is up while its action happens, and there is no `needs … s to read` warning.
 - No stretch over a second where nothing changes, except the end.
 - The app's own fonts and images are there. A cloud machine lacks fonts such as Georgia and may block a CDN: serve a web
