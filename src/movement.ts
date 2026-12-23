@@ -3,13 +3,13 @@
  * `glide`, …), and every number behind them comes from the token tables here. To add a style: an entry in
  * `MOVEMENTS`, built from tokens; `pnpm test` checks it.
  */
-import { type CameraMotion, type CurveToken, EASE_BRISK, EASE_GLIDE, EASE_IN_OUT, EASE_SPRING } from './motion.ts'
+import { type CameraMotion, type CurveToken, EASE_BRISK, EASE_IN_OUT_STRONG, EASE_SPRING } from './motion.ts'
 
 /** Zooms: each step is 1.2 times the one before, so one step looks as big anywhere on the ladder. */
 export const ZOOM = { x1: 1.2, x2: 1.44, x3: 1.73, x4: 2.07, x5: 2.49 } as const
 
 /** How long a move lasts, in seconds. */
-export const MOVE = { quick: 0.7, normal: 0.8, slow: 1.2 } as const
+export const MOVE = { quick: 0.7, normal: 0.8, slow: 1 } as const
 
 /** How long the camera stays on a shot, at least, before it leaves for the next, in seconds. */
 export const DWELL = { short: 0.2, normal: 0.4, long: 0.8 } as const
@@ -42,7 +42,7 @@ export interface Movement extends CameraMotion {
 export const MOVEMENTS: Record<string, Movement> = {
   steady: {
     about: 'even and plain: medium push-ins, the camera stays put between them',
-    ease: EASE_IN_OUT,
+    ease: EASE_IN_OUT_STRONG,
     seconds: MOVE.normal,
     shots: { medium: ZOOM.x2, close: ZOOM.x3, detail: ZOOM.x4 },
     dwell: DWELL.normal,
@@ -51,7 +51,7 @@ export const MOVEMENTS: Record<string, Movement> = {
   },
   glide: {
     about: 'slow and soft: small push-ins with room around them, long stays',
-    ease: EASE_GLIDE,
+    ease: EASE_IN_OUT_STRONG,
     seconds: MOVE.slow,
     shots: { medium: ZOOM.x1, close: ZOOM.x2, detail: ZOOM.x3 },
     dwell: DWELL.long,
@@ -78,7 +78,7 @@ export const MOVEMENTS: Record<string, Movement> = {
   },
   still: {
     about: 'no camera moves: the whole page all the way through',
-    ease: EASE_IN_OUT,
+    ease: EASE_IN_OUT_STRONG,
     seconds: MOVE.normal,
     shots: { medium: 1, close: 1, detail: 1 },
     dwell: DWELL.normal,

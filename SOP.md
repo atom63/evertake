@@ -220,10 +220,10 @@ the style, a scene's own `movement` goes over it, and `--movement` over both.
 
 | Style | Feel | Move | `medium` / `close` / `detail` | Stays at least | Room |
 | --- | --- | --- | --- | --- | --- |
-| `steady` (default) | even and plain | 0.8 s, ease-in-out | 1.44 / 1.73 / 2.07 | 0.4 s | 3% |
-| `glide` | slow and soft | 1.2 s, softer ease-in-out | 1.2 / 1.44 / 1.73 | 0.8 s | 6% |
+| `steady` (default) | even and plain | 0.8 s, strong ease-in-out | 1.44 / 1.73 / 2.07 | 0.4 s | 3% |
+| `glide` | slow and soft | 1 s, strong ease-in-out | 1.2 / 1.44 / 1.73 | 0.8 s | 6% |
 | `snap` | fast and close | 0.7 s, spring with no overshoot | 1.73 / 2.07 / 2.49 | 0.2 s | 2% |
-| `follow` | centres on each thing the cursor goes to | 0.7 s, ease-in-out, faster off the mark | 1.44 / 1.73 / 2.07 | 0.2 s | 3% |
+| `follow` | centres on each thing the cursor goes to | 0.7 s, gentler ease-in-out, faster off the mark | 1.44 / 1.73 / 2.07 | 0.2 s | 3% |
 | `still` | no camera moves | | 1 | | |
 
 - **Shots.** `medium`: a control and its result (`frame()`'s default). `close`: one control or panel (`focus()`'s

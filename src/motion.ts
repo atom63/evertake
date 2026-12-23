@@ -28,7 +28,7 @@ export interface CameraMotion {
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
 
-/** Ease in and out along half a cosine. The default camera curve. */
+/** Ease in and out along half a cosine: the gentle one. */
 export const EASE_IN_OUT: CurveToken = {
   id: 'ease-in-out',
   at: t => (1 - Math.cos(Math.PI * clamp01(t))) / 2,
@@ -36,15 +36,18 @@ export const EASE_IN_OUT: CurveToken = {
   css: 'cubic-bezier(0.37, 0, 0.63, 1)',
 }
 
-/** Ease in and out along a quintic: leaves and lands softer than `EASE_IN_OUT`, faster in the middle. For long moves. */
-export const EASE_GLIDE: CurveToken = {
-  id: 'glide',
+/** How much faster than even `EASE_IN_OUT_STRONG` goes at its middle. */
+const STRENGTH = 2.4
+
+/** A stronger ease in and out: as soft at both ends as `EASE_IN_OUT`, and quick through the middle. The default camera curve. */
+export const EASE_IN_OUT_STRONG: CurveToken = {
+  id: 'ease-in-out-strong',
   at: t => {
     const x = clamp01(t)
-    return x ** 3 * (x * (x * 6 - 15) + 10)
+    return x ** STRENGTH / (x ** STRENGTH + (1 - x) ** STRENGTH)
   },
-  expr: x => `(pow(${x},3)*(${x}*(${x}*6-15)+10))`,
-  css: 'cubic-bezier(0.42, -0.08, 0.59, 1.09)',
+  expr: x => `(pow(${x},${STRENGTH})/(pow(${x},${STRENGTH})+pow(1-${x},${STRENGTH})))`,
+  css: 'cubic-bezier(0.61, -0.03, 0.39, 1.02)',
 }
 
 /** `EASE_IN_OUT` with its fast part earlier: sets off sooner and takes longer to land. For a camera that keeps up. */
@@ -75,5 +78,5 @@ export const EASE_OUT: CurveToken = {
   css: 'cubic-bezier(0.33, 1, 0.68, 1)',
 }
 
-/** The default camera move, `steady`'s: point to point, ease-in-out, 0.8 s. */
-export const DEFAULT_MOTION: CameraMotion = { ease: EASE_IN_OUT, seconds: 0.8 }
+/** The default camera move, `steady`'s: point to point, a strong ease-in-out, 0.8 s. */
+export const DEFAULT_MOTION: CameraMotion = { ease: EASE_IN_OUT_STRONG, seconds: 0.8 }
