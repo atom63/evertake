@@ -35,22 +35,22 @@
  * Env: CHROMIUM_PATH for a Chromium other than Playwright's own. Needs ffmpeg on PATH; Playwright's Chromium
  * is downloaded on the first run.
  */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createJiti } from 'jiti'
+import type { Browser } from 'playwright'
+import { type ComparisonScene, isComparison, recordComparison } from './compare.ts'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
-import { isComparison, recordComparison } from './compare.ts'
-import { Director, SkipScene } from './director.ts'
 import { type ClickEffect, type CursorOptions, cursorScript, type CursorSize, type CursorStyle } from './cursor.ts'
+import { Director, type DirectorOptions, type Scene, SkipScene } from './director.ts'
+import { coverOf, ffmpeg, hasFfmpeg, probe } from './ffmpeg.ts'
+import { type FrameStyle, resolveFrame } from './frame.ts'
 import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
-import { type FrameStyle, resolveFrame } from './frame.ts'
-import { loadClickSound } from './sound.ts'
-import { sheetGrid } from './sheet.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -67,16 +67,20 @@ import {
   packageManagerOf,
   readPackageJson,
 } from './setup.ts'
+import { sheetGrid } from './sheet.ts'
+import { loadClickSound } from './sound.ts'
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 // What went wrong, without a stack trace that means nothing to the project. DEMO_DEBUG=1 shows it.
 process.on('uncaughtException', error => {
-  console.error(process.env.DEMO_DEBUG ? error : `✗ ${error instanceof Error ? error.message : error}`)
+  console.error(process.env.DEMO_DEBUG ? error : `✗ ${messageOf(error)}`)
   process.exit(1)
 })
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const { values: flags, positionals } = parseArgs({
+const { values: flags, positionals: words } = parseArgs({
   allowPositionals: true,
   options: {
     config: { type: 'string', default: 'demo.config.ts' },
@@ -109,29 +113,18 @@ const { values: flags, positionals } = parseArgs({
   },
 })
 
-if (flags.help) {
+function help() {
   const source = readFileSync(fileURLToPath(import.meta.url), 'utf8')
-  console.log(
-    /\/\*\*([\s\S]*?)\*\//
-      .exec(source)?.[1]
-      .replace(/^ \* ?/gm, '')
-      .trim()
-  )
-  process.exit(0)
+  const [, text = ''] = /\/\*\*([\s\S]*?)\*\//.exec(source) ?? []
+  console.log(text.replace(/^ \* ?/gm, '').trim())
 }
 
-function hasFfmpeg() {
-  try {
-    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+function needFfmpeg() {
+  if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
 }
 
-// ---------- init: set a project up ----------
-
-if (positionals[0] === 'init') {
+/** Sets a project up. */
+async function init() {
   const dir = process.cwd()
   const pkg = readPackageJson(dir)
   if (!pkg) throw new Error("no package.json here; run `evertake init` in your app's folder")
@@ -140,9 +133,9 @@ if (positionals[0] === 'init') {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies }
 
   // 1. evertake and playwright as dev dependencies, with the project's own package manager.
-  const own = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version: string }
+  const { version } = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version: string }
   const missing = [
-    ...(deps.evertake ? [] : [own.version === '0.0.0' ? 'evertake' : `evertake@${own.version}`]),
+    ...(deps.evertake ? [] : [version === '0.0.0' ? 'evertake' : `evertake@${version}`]),
     ...(deps.playwright ? [] : ['playwright']),
   ]
   if (missing.length && !flags['skip-install']) {
@@ -153,31 +146,25 @@ if (positionals[0] === 'init') {
   }
 
   // 2. The files: a config that starts this app, a first scene, the agent skill and the PR workflow.
-  const files: [string, string | (() => string)][] = [
-    [
-      resolve('demo.config.ts'),
-      app.server
-        ? () => configWithServer(app.server ?? '')
-        : join(PACKAGE_ROOT, 'templates/demo.config.ts'),
-    ],
-    [resolve('demo/scenes.ts'), join(PACKAGE_ROOT, 'templates/scenes.ts')],
-    [
-      resolve('.claude/skills/record-ui-demo/SKILL.md'),
-      join(PACKAGE_ROOT, 'skills/record-ui-demo/SKILL.md'),
-    ],
-    [resolve('.github/workflows/demos.yml'), join(PACKAGE_ROOT, 'templates/evertake.yml')],
+  const own = (file: string) => () => readFileSync(join(PACKAGE_ROOT, file), 'utf8')
+  const { server } = app
+  const files: [string, () => string][] = [
+    ['demo.config.ts', server ? () => configWithServer(server) : own('templates/demo.config.ts')],
+    ['demo/scenes.ts', own('templates/scenes.ts')],
+    ['.claude/skills/record-ui-demo/SKILL.md', own('skills/record-ui-demo/SKILL.md')],
+    ['.github/workflows/demos.yml', own('templates/evertake.yml')],
   ]
-  for (const [to, from] of files) {
+  for (const [name, content] of files) {
+    const to = resolve(name)
     if (existsSync(to) && !flags.force) {
       console.log(`- ${to} exists, kept (--force to overwrite)`)
       continue
     }
     mkdirSync(dirname(to), { recursive: true })
-    if (typeof from === 'string') copyFileSync(from, to)
-    else writeFileSync(to, from())
+    writeFileSync(to, content())
     console.log(`✓ ${to}`)
   }
-  console.log(`✓ demo.config.ts starts the app with ${app.server ? app.name : 'Vite'}`)
+  console.log(`✓ demo.config.ts starts the app with ${server ? app.name : 'Vite'}`)
   if (addScript(dir, 'demo', 'evertake')) console.log('✓ package.json: "demo": "evertake"')
   if (ignore(dir, 'demos/')) console.log('✓ .gitignore: demos/')
 
@@ -188,288 +175,192 @@ if (positionals[0] === 'init') {
 
   console.log(`\nNext: write your first scene in demo/scenes.ts (or ask your coding agent: the skill is in
 .claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --preview\`. SOP: node_modules/evertake/SOP.md`)
-  process.exit(0)
 }
 
-// ---------- doctor: what this machine and project still need ----------
-
-if (positionals[0] === 'doctor') {
+/** What this machine and project still need. */
+async function runDoctor() {
   const checks = await doctor(process.cwd(), flags.config)
-  for (const check of checks)
-    console.log(`${check.ok ? '✓' : '✗'} ${check.name}: ${check.detail}${check.ok ? '' : `\n    fix: ${check.fix}`}`)
-  process.exit(checks.every((check) => check.ok) ? 0 : 1)
+  for (const { ok, name, detail, fix } of checks)
+    console.log(`${ok ? '✓' : '✗'} ${name}: ${detail}${ok ? '' : `\n    fix: ${fix}`}`)
+  if (checks.some(check => !check.ok)) process.exit(1)
 }
 
-// ---------- looks: what --look can be ----------
-
-if (positionals[0] === 'looks') {
-  for (const [name, look] of Object.entries(LOOKS))
-    console.log(`${name.padEnd(12)}${look.about}${name === DEFAULT_LOOK ? ' (default)' : ''}`)
-  process.exit(0)
+function about(table: Record<string, { about: string }>, fallback: string) {
+  for (const [name, { about }] of Object.entries(table))
+    console.log(`${name.padEnd(12)}${about}${name === fallback ? ' (default)' : ''}`)
 }
 
-// ---------- movements: what --movement can be ----------
-
-if (positionals[0] === 'movements') {
-  for (const [name, movement] of Object.entries(MOVEMENTS))
-    console.log(`${name.padEnd(12)}${movement.about}${name === DEFAULT_MOVEMENT ? ' (default)' : ''}`)
-  process.exit(0)
-}
-
-// ---------- sheet: contact sheet of a video ----------
-
-if (positionals[0] === 'sheet') {
-  const video = positionals[1]
+/** Contact sheet of a video. */
+function sheet() {
+  const [, video, out = video?.replace(/\.mp4$/, '.sheet.jpg')] = words
   if (!video) throw new Error('usage: evertake sheet <video.mp4> [out.jpg]')
-  if (!existsSync(video)) throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
-  const out = positionals[2] ?? video.replace(/\.mp4$/, '.sheet.jpg')
-  if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
-  const info = execFileSync(
-    'ffprobe',
-    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', video],
-    { encoding: 'utf8' }
-  )
-  const { streams, format } = JSON.parse(info) as { streams: { width: number; height: number }[]; format: { duration: string } }
-  const portrait = (streams[0]?.height ?? 0) > (streams[0]?.width ?? 0)
-  const { step, columns, rows, width } = sheetGrid(Number(format.duration), portrait)
-  execFileSync(
-    'ffmpeg',
-    [
-      '-v',
-      'error',
-      '-y',
-      '-i',
-      video,
-      '-vf',
-      `fps=1/${step},scale=${width}:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=${columns}x${rows}`,
-      '-frames:v',
-      '1',
-      out,
-    ],
-    { stdio: 'inherit' }
-  )
+  if (!existsSync(video))
+    throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
+  needFfmpeg()
+  const size = probe(video)
+  const { step, columns, rows, width } = sheetGrid(size.seconds, size.height > size.width)
+  const time = `drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black`
+  ffmpeg('-i', video, '-vf', `fps=1/${step},scale=${width}:-1,${time},tile=${columns}x${rows}`, '-frames:v', '1', out)
   console.log(`✓ ${out}`)
-  process.exit(0)
 }
 
-// ---------- pr: compare a pull request's run with its base's ----------
-
-if (positionals[0] === 'pr') {
-  if (!flags.head || !flags.out)
-    throw new Error('usage: evertake pr --head <manifest> [--base <manifest>] --out <dir>')
-  if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
+/** Compares a pull request's run with its base's. */
+async function pr() {
+  const { head, base, out, sha } = flags
+  if (!head || !out) throw new Error('usage: evertake pr --head <manifest> [--base <manifest>] --out <dir>')
+  needFfmpeg()
   const browser = await launchChromium()
   try {
     const rows = await runPr(browser, {
-      head: resolve(flags.head),
-      base: flags.base ? resolve(flags.base) : undefined,
-      out: flags.out,
+      head: resolve(head),
+      base: base ? resolve(base) : undefined,
+      out,
       mediaUrl: flags['media-url'],
       runUrl: flags['run-url'],
-      sha: flags.sha,
+      sha,
       baseNote: flags['base-note'],
     })
-    console.log(`✓ ${join(resolve(flags.out), 'comment.md')} (${rows.length} scenes)`)
+    console.log(`✓ ${join(resolve(out), 'comment.md')} (${rows.length} scenes)`)
   } finally {
     await browser.close()
   }
-  process.exit(0)
 }
 
-// ---------- record ----------
+async function record() {
+  const configPath = resolve(flags.config)
+  if (!existsSync(configPath))
+    throw new Error(`no ${basename(configPath)} here; run \`evertake init\` or pass --config`)
+  // The project's config and scenes are TypeScript; jiti loads them without a build step or a loader flag.
+  const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false })
+  const config = await jiti.import<DemoConfig>(configPath, { default: true })
+  const { scenes } = config
+  const styles = { ...BUILT_IN_STYLES, ...config.styles }
+  const styleName = flags.style
+  const style = styles[styleName]
+  if (!style) throw new Error(`unknown style ${styleName}; pick from ${Object.keys(styles).join(', ')}`)
 
-const configPath = resolve(flags.config!)
-if (!existsSync(configPath))
-  throw new Error(`no ${basename(configPath)} here; run \`evertake init\` or pass --config`)
-// The project's config and scenes are TypeScript; jiti loads them without a build step or a loader flag.
-const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false })
-const config = await jiti.import<DemoConfig>(configPath, { default: true })
-const { scenes } = config
-const styles = { ...BUILT_IN_STYLES, ...config.styles }
-const styleName = flags.style!
-const style = styles[styleName]
-if (!style)
-  throw new Error(`unknown style ${styleName}; pick from ${Object.keys(styles).join(', ')}`)
-const scriptOf = (scene: DemoConfig['scenes'][number]) =>
-  isComparison(scene)
-    ? undefined
-    : styleName === 'default'
-      ? scene.run
-      : (scene.styles?.[styleName] ?? (style.reusesRun ? scene.run : undefined))
+  if (flags.list) {
+    for (const scene of scenes) {
+      const extra = isComparison(scene) ? [`compare, ${scene.mode ?? 'together'}`] : Object.keys(scene.styles ?? {})
+      console.log(`${scene.id.padEnd(22)} ${scene.title}${extra.length ? `  [${extra.join(', ')}]` : ''}`)
+    }
+    return
+  }
 
-if (flags.list) {
-  for (const scene of scenes) {
-    const extra = isComparison(scene)
-      ? [`compare, ${scene.mode ?? 'together'}`]
-      : Object.keys(scene.styles ?? {})
-    console.log(
-      `${scene.id.padEnd(22)} ${scene.title}${extra.length ? `  [${extra.join(', ')}]` : ''}`
+  const unknown = words.filter(id => !scenes.some(scene => scene.id === id))
+  // With --manifest (a pull request's base run), a scene this branch does not have yet is not an error.
+  if (unknown.length && flags.manifest) console.log(`- ${unknown.join(', ')}: not in this config, skipped`)
+  else if (unknown.length)
+    throw new Error(`unknown scene ${unknown.join(', ')}; pick from ${scenes.map(scene => scene.id).join(', ')}`)
+  const chosen = words.length ? scenes.filter(scene => words.includes(scene.id)) : scenes
+  needFfmpeg()
+
+  // Previews go to their own folder so they never overwrite a finished video.
+  const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
+  const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
+  const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
+  mkdirSync(outDir, { recursive: true })
+
+  // The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
+  // than any look turns the look off.
+  const chooseLook = () => {
+    if (flags.look !== undefined && flags.frame !== undefined)
+      throw new Error('--look and --frame: pass one, a frame takes the place of a look')
+    for (const [name, at] of [['style', style], ['config', config]] as const)
+      if (at.look !== undefined && at.frame !== undefined)
+        throw new Error(`the ${name} sets look and frame: keep one, a frame takes the place of a look`)
+    const nearest = [style, config].find(at => at.look !== undefined || at.frame !== undefined)
+    if (flags.frame !== undefined || (flags.look === undefined && nearest?.frame !== undefined)) return undefined
+    const own = nearest?.look ?? DEFAULT_LOOK
+    const { name, accent, page } = typeof own === 'string' ? { name: own } : own
+    return resolveLook(
+      {
+        name: flags.look ?? name,
+        accent: flags.accent ?? accent,
+        page: flags.page === undefined ? page : Number(flags.page),
+      },
+      { ...LOOKS, ...config.looks },
+      style.format
     )
   }
-  process.exit(0)
-}
+  const look = chooseLook()
+  if (flags.accent !== undefined && !look) throw new Error('--accent colours a look, and this run has a frame')
+  if (flags.page !== undefined && !(look && style.format))
+    throw new Error('--page sets the page width in a look; with a frame, or a style that has no format, set the viewport')
+  // The page: sized to fill the look's window when the style leaves that to the look.
+  const viewport = look && style.format ? lookPage(look.look, style.format) : style.viewport
+  // A preview is 960 px wide, or 540 for a portrait style, so it is never taller than 960 px.
+  const previewWidth = viewport.width / viewport.height < 0.8 ? 540 : 960
+  const deviceScaleFactor = flags.preview ? 1 : 2
+  const encode = flags.preview
+    ? { width: previewWidth, preset: 'veryfast', crf: 26 }
+    : { width: style.width, preset: 'slow', crf: 18 }
+  const captions = {
+    place: config.captions?.place ?? style.captions ?? 'band',
+    theme: config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark'),
+  } as const
+  // The frame: --frame names the style over the config's and the style's (keeping their theme and background).
+  const ownFrame = style.frame ?? config.frame ?? (look ? false : 'studio')
+  const frame =
+    flags.frame === undefined
+      ? ownFrame
+      : { ...(typeof ownFrame === 'object' && ownFrame), style: flags.frame as FrameStyle }
+  resolveFrame(frame) // fails early on an unknown name
+  // The cursor: the style's over the config's, over the two short names; --cursor, --cursor-size and
+  // --click set one axis each.
+  const asCursor = (value?: CursorStyle | CursorOptions) => (typeof value === 'string' ? { style: value } : value)
+  const pointer: CursorOptions = {
+    ...look?.look.cursor,
+    ...(config.cursorColor && { color: config.cursorColor }),
+    ...(config.cursorLabel && { name: config.cursorLabel }),
+    ...asCursor(config.cursor),
+    ...asCursor(style.cursor),
+    ...(flags.cursor !== undefined && { style: flags.cursor as CursorStyle }),
+    ...(flags['cursor-size'] !== undefined && { size: flags['cursor-size'] as CursorSize }),
+    ...(flags.click !== undefined && { click: flags.click as ClickEffect }),
+  }
+  cursorScript('ease', pointer) // fails early on an unknown name or a missing avatar
+  // The camera: --movement over the scene's, over the config's; the config's motion token sets the curve and length.
+  const movementOf = (scene?: { movement?: string }) =>
+    resolveMovement(flags.movement ?? scene?.movement ?? config.movement, config.movements, config.motion)
+  movementOf() // fails early on an unknown name
+  for (const scene of chosen) if (!isComparison(scene)) movementOf(scene)
+  // --click-sound turns the sound on, with the config's file and volume when it has them.
+  const clickSound = config.clickSound || flags['click-sound']
+  loadClickSound(clickSound) // fails early on a missing or unreadable file
+  const { ui, fps, slowmo, clock, maxStall } = config
+  const directing: DirectorOptions = { ui, fps, slowmo, clock, maxStall, pointer, clickSound }
+  const fileOf = style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
-const ids = positionals
-const unknown = ids.filter(id => !scenes.some(scene => scene.id === id))
-// With --manifest (a pull request's base run), a scene this branch does not have yet is not an error.
-if (unknown.length && flags.manifest)
-  console.log(`- ${unknown.join(', ')}: not in this config, skipped`)
-else if (unknown.length)
-  throw new Error(
-    `unknown scene ${unknown.join(', ')}; pick from ${scenes.map(scene => scene.id).join(', ')}`
-  )
-const chosen = ids.length ? scenes.filter(scene => ids.includes(scene.id)) : scenes
-if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
+  /** Records a comparison; returns its length and what to say about it. */
+  async function filmComparison(browser: Browser, baseUrl: string, scene: ComparisonScene, file: string) {
+    // A look sets a comparison in any format. On the plain stage, which has one shape, only the default style has it.
+    const own = scene.stage && flags.look === undefined ? undefined : look
+    if (styleName !== 'default' && !(own && style.format)) throw new SkipScene(`a comparison has no ${styleName} style`)
+    const seconds = await recordComparison(browser, own ? { ...scene, stage: undefined } : scene, file, {
+      look: own,
+      baseUrl,
+      workDir: join(workRoot, scene.id),
+      context: config.context,
+      director: { ...directing, motion: movementOf() },
+      deviceScaleFactor,
+      encode,
+      captionPlace: captions.place,
+    })
+    return { seconds, what: 'comparison (', warnings: [] }
+  }
 
-// Previews go to their own folder so they never overwrite a finished video.
-const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
-const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
-const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
-mkdirSync(outDir, { recursive: true })
-// The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
-// than any look turns the look off.
-const chosenLook = (() => {
-  if (flags.look !== undefined && flags.frame !== undefined)
-    throw new Error('--look and --frame: pass one, a frame takes the place of a look')
-  for (const [name, at] of [['style', style], ['config', config]] as const)
-    if (at.look !== undefined && at.frame !== undefined)
-      throw new Error(`the ${name} sets look and frame: keep one, a frame takes the place of a look`)
-  if (flags.frame !== undefined) return undefined
-  const configured = [style, config].find(at => at.look !== undefined || at.frame !== undefined)
-  if (flags.look === undefined && configured?.frame !== undefined) return undefined
-  const own = configured?.look ?? DEFAULT_LOOK
-  const options = typeof own === 'string' ? { name: own } : own
-  return resolveLook(
-    { ...options, name: flags.look ?? options.name, accent: flags.accent ?? options.accent, page: flags.page === undefined ? options.page : Number(flags.page) },
-    { ...LOOKS, ...config.looks },
-    style.format
-  )
-})()
-if (flags.accent !== undefined && !chosenLook) throw new Error('--accent colours a look, and this run has a frame')
-if (flags.page !== undefined && !(chosenLook && style.format))
-  throw new Error('--page sets the page width in a look; with a frame, or a style that has no format, set the viewport')
-/** The page: sized to fill the look's window when the style leaves that to the look. */
-const viewport = chosenLook && style.format ? lookPage(chosenLook.look, style.format) : style.viewport
-const quality = flags.preview
-  ? {
-      deviceScaleFactor: 1,
-      // 960 px wide, or 540 for a portrait style, so a preview is never taller than 960 px.
-      encode: {
-        width: viewport.width / viewport.height < 0.8 ? 540 : 960,
-        preset: 'veryfast',
-        crf: 26,
-      },
-    }
-  : { deviceScaleFactor: 2, encode: { width: style.width, preset: 'slow', crf: 18 } }
-const captionPlace = config.captions?.place ?? style.captions ?? 'band'
-const captionTheme =
-  config.captions?.theme ?? (config.context?.colorScheme === 'light' ? 'light' : 'dark')
-// The frame: --frame names the style over the config's and the style's (keeping their theme and background).
-const configured = style.frame ?? config.frame ?? (chosenLook ? false : 'studio')
-const frame =
-  flags.frame === undefined
-    ? configured
-    : typeof configured === 'object' && configured
-      ? { ...configured, style: flags.frame as FrameStyle }
-      : (flags.frame as FrameStyle)
-resolveFrame(frame) // fails early on an unknown name
-// The cursor: the style's over the config's, over the two short names; --cursor, --cursor-size and
-// --click set one axis each.
-const asCursor = (value?: CursorStyle | CursorOptions) =>
-  typeof value === 'string' ? { style: value } : (value ?? {})
-const pointer: CursorOptions = {
-  ...chosenLook?.look.cursor,
-  ...(config.cursorColor ? { color: config.cursorColor } : {}),
-  ...(config.cursorLabel ? { name: config.cursorLabel } : {}),
-  ...asCursor(config.cursor),
-  ...asCursor(style.cursor),
-  ...(flags.cursor === undefined ? {} : { style: flags.cursor as CursorStyle }),
-  ...(flags['cursor-size'] === undefined ? {} : { size: flags['cursor-size'] as CursorSize }),
-  ...(flags.click === undefined ? {} : { click: flags.click as ClickEffect }),
-}
-cursorScript('ease', pointer) // fails early on an unknown name or a missing avatar
-// The camera: --movement over the scene's, over the config's; the config's motion token sets the curve and length.
-const movementOf = (scene?: { movement?: string }) =>
-  resolveMovement(flags.movement ?? scene?.movement ?? config.movement, config.movements, config.motion)
-movementOf() // fails early on an unknown name
-for (const scene of chosen) if (!isComparison(scene)) movementOf(scene)
-// --click-sound turns the sound on, with the config's file and volume when it has them.
-const clickSound = config.clickSound || flags['click-sound']
-loadClickSound(clickSound) // fails early on a missing or unreadable file
-const fileOf =
-  style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
-
-// The browser first: on a new machine it is downloaded before the app's server starts.
-const browser = await launchChromium()
-const server: RunningServer =
-  typeof config.server === 'string' ? { url: config.server } : await config.server()
-const failed: string[] = []
-const recorded: string[] = []
-const manifest: ManifestScene[] = []
-const note = (entry: ManifestScene) => manifest.push(entry)
-try {
-  for (const scene of chosen) {
-    if (isComparison(scene)) {
-      // A look sets a comparison in any format. On the plain stage, which has one shape, only the default style has it.
-      const look = scene.stage && flags.look === undefined ? undefined : chosenLook
-      if (styleName !== 'default' && !(look && style.format)) {
-        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
-        console.log(`- ${scene.id}: skipped (a comparison has no ${styleName} style)`)
-        continue
-      }
-      const started = Date.now()
-      const file = join(outDir, fileOf(scene.id))
-      try {
-        const length = await recordComparison(browser, look ? { ...scene, stage: undefined } : scene, file, {
-          look,
-          baseUrl: server.url,
-          workDir: join(workRoot, scene.id),
-          context: config.context,
-          director: {
-            motion: movementOf(),
-            ui: config.ui,
-            fps: config.fps,
-            slowmo: config.slowmo,
-            clock: config.clock,
-            pointer,
-            maxStall: config.maxStall,
-            clickSound,
-          },
-          deviceScaleFactor: quality.deviceScaleFactor,
-          encode: quality.encode,
-          captionPlace,
-        })
-        recorded.push(file)
-        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'ok', file, seconds: length })
-        console.log(
-          `✓ ${scene.id}: ${length.toFixed(1)} s comparison (${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
-        )
-      } catch (error) {
-        if (error instanceof SkipScene) {
-          note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
-          console.log(`- ${scene.id}: skipped (${error.message})`)
-          continue
-        }
-        failed.push(scene.id)
-        const message = error instanceof Error ? error.message : String(error)
-        note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'failed', error: message })
-        console.error(`✗ ${scene.id}: ${message}`)
-      }
-      continue
-    }
-    const script = scriptOf(scene)
-    if (!script) {
-      note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })
-      console.log(`- ${scene.id}: skipped (no ${styleName} script)`)
-      continue
-    }
+  async function filmScene(browser: Browser, baseUrl: string, scene: Scene, file: string) {
+    const script =
+      styleName === 'default' ? scene.run : (scene.styles?.[styleName] ?? (style.reusesRun ? scene.run : undefined))
+    if (!script) throw new SkipScene(`no ${styleName} script`)
     const context = await browser.newContext({
       colorScheme: 'dark',
       locale: 'en-US',
       ...config.context,
       ...style.context,
       viewport,
-      deviceScaleFactor: quality.deviceScaleFactor,
+      deviceScaleFactor,
     })
     const page = await context.newPage()
     const errors: string[] = []
@@ -477,139 +368,130 @@ try {
     // The page falls back to another font without a word, and the video is wrong without an error.
     const lostFonts = new Set<string>()
     page.on('requestfailed', request => {
-      if (request.resourceType() !== 'font' || request.failure()?.errorText === 'net::ERR_ABORTED') return
-      lostFonts.add(request.url())
+      if (request.resourceType() === 'font' && request.failure()?.errorText !== 'net::ERR_ABORTED')
+        lostFonts.add(request.url())
     })
-    const started = Date.now()
     try {
       const movement = movementOf(scene)
       await Director.prepare(page, movement, pointer)
-      await scene.setup(page, server.url)
+      await scene.setup(page, baseUrl)
+      // As sharp as the page is large in the video.
+      const layout = look && lookLayout(look.look, viewport, encode.width, true, style.format)
       const director = new Director(page, join(workRoot, scene.id), {
+        ...directing,
         movement,
-        ui: config.ui,
-        fps: config.fps,
-        slowmo: config.slowmo,
-        clock: config.clock,
-        pointer,
-        maxStall: config.maxStall,
-        clickSound,
         cursor: scene.cursor,
         mobile: style.context?.isMobile ?? config.context?.isMobile,
-        captions: { place: captionPlace, theme: captionTheme },
-        // As sharp as the page is large in the video.
-        capture: {
-          width: chosenLook
-            ? lookLayout(chosenLook.look, viewport, quality.encode.width, true, style.format).content.width
-            : quality.encode.width,
-        },
+        captions,
+        capture: { width: layout?.content.width ?? encode.width },
       })
       await director.start()
       await script(director)
       const end = await director.stop()
-      const file = join(outDir, fileOf(scene.id))
-      const length = await director.encode(file, end, { ...quality.encode, frame, look: chosenLook })
-      recorded.push(file)
-      note({ id: scene.id, title: scene.title, kind: 'scene', status: 'ok', file, seconds: length })
-      console.log(
-        `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
+      const seconds = await director.encode(file, end, { ...encode, frame, look })
+      const warnings = [...lostFonts].map(
+        url => `! ${scene.id}: a font did not load, so its text is in another: ${url}`
       )
-      if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
-      for (const url of lostFonts) console.warn(`! ${scene.id}: a font did not load, so its text is in another: ${url}`)
+      if (errors.length) warnings.unshift(`  page errors: ${errors.join(' | ')}`)
+      return { seconds, what: `video (captured ${end.toFixed(1)} s, `, warnings }
     } catch (error) {
-      if (error instanceof SkipScene) {
-        note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })
-        console.log(`- ${scene.id}: skipped (${error.message})`)
-        continue
-      }
-      failed.push(scene.id)
-      const shot = join(outDir, `${scene.id}.failed.png`)
-      const saved = await page.screenshot({ path: shot }).then(
-        () => true,
-        () => false
-      )
-      const message = error instanceof Error ? error.message : String(error)
-      note({
-        id: scene.id,
-        title: scene.title,
-        kind: 'scene',
-        status: 'failed',
-        error: message,
-        screenshot: saved ? shot : undefined,
-      })
-      console.error(`✗ ${scene.id}: ${message}\n  screenshot: ${shot}`)
+      if (!(error instanceof SkipScene)) await page.screenshot({ path: failedShot(scene) }).catch(() => undefined)
+      throw error
     } finally {
       await context.close()
     }
   }
-} finally {
-  await browser.close()
-  await server.close?.()
-}
+  const failedShot = (scene: Scene) => join(outDir, `${scene.id}.failed.png`)
 
-if (flags.gif)
-  for (const file of recorded) {
-    const gif = file.replace(/\.mp4$/, '.gif')
-    makeGif(file, gif)
-    console.log(`✓ ${gif}`)
+  // The browser first: on a new machine it is downloaded before the app's server starts.
+  const browser = await launchChromium()
+  const server: RunningServer = typeof config.server === 'string' ? { url: config.server } : await config.server()
+  const failed: string[] = []
+  const recorded: string[] = []
+  const manifest: ManifestScene[] = []
+  try {
+    for (const scene of chosen) {
+      const { id, title } = scene
+      const entry = { id, title, kind: isComparison(scene) ? 'comparison' : 'scene' } as const
+      const started = Date.now()
+      const file = join(outDir, fileOf(id))
+      try {
+        const { seconds, what, warnings } = isComparison(scene)
+          ? await filmComparison(browser, server.url, scene, file)
+          : await filmScene(browser, server.url, scene, file)
+        recorded.push(file)
+        manifest.push({ ...entry, status: 'ok', file, seconds })
+        const took = ((Date.now() - started) / 1000).toFixed(0)
+        console.log(`✓ ${id}: ${seconds.toFixed(1)} s ${what}${took} s total) -> ${file}`)
+        for (const warning of warnings) console.warn(warning)
+      } catch (thrown) {
+        const error = messageOf(thrown)
+        if (thrown instanceof SkipScene) {
+          manifest.push({ ...entry, status: 'skipped' })
+          console.log(`- ${id}: skipped (${error})`)
+          continue
+        }
+        failed.push(id)
+        const shot = isComparison(scene) ? undefined : failedShot(scene)
+        manifest.push({ ...entry, status: 'failed', error, screenshot: shot && existsSync(shot) ? shot : undefined })
+        console.error(`✗ ${id}: ${error}${shot ? `\n  screenshot: ${shot}` : ''}`)
+      }
+    }
+  } finally {
+    await browser.close()
+    await server.close?.()
   }
 
-const reel = join(outDir, 'reel.mp4')
-if (flags.reel && recorded.length > 1) {
-  // The reel joins this run's videos in scene order; they share encoder settings, so the picture is not
-  // re-encoded.
-  const list = join(workRoot, 'reel.txt')
-  writeFileSync(list, recorded.map(file => `file '${file}'`).join('\n'))
-  execFileSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-loglevel',
-      'error',
-      '-f',
-      'concat',
-      '-safe',
-      '0',
-      '-i',
-      list,
-      '-c',
-      'copy',
-      // Copied AAC adds its encoder's padding at every join, so later chapters' clicks came late: join the decoded
-      // sound on the videos' own times instead.
-      ...(clickSound ? ['-af', 'aresample=async=1:min_hard_comp=0.001', '-c:a', 'aac', '-b:a', '160k'] : []),
-      '-movflags',
-      '+faststart',
-      reel,
-    ],
-    { stdio: 'inherit' }
-  )
-  console.log(`✓ reel: ${reel} (${recorded.length} videos)`)
+  const gifOf = (video: string) => video.replace(/\.mp4$/, '.gif')
+  if (flags.gif)
+    for (const file of recorded) {
+      makeGif(file, gifOf(file))
+      console.log(`✓ ${gifOf(file)}`)
+    }
+
+  const reel = join(outDir, 'reel.mp4')
+  if (flags.reel && recorded.length > 1) {
+    // The reel joins this run's videos in scene order; they share encoder settings, so the picture is not
+    // re-encoded.
+    const list = join(workRoot, 'reel.txt')
+    writeFileSync(list, recorded.map(file => `file '${file}'`).join('\n'))
+    // Copied AAC adds its encoder's padding at every join, so later chapters' clicks came late: join the decoded
+    // sound on the videos' own times instead.
+    const sound = clickSound ? ['-af', 'aresample=async=1:min_hard_comp=0.001', '-c:a', 'aac', '-b:a', '160k'] : []
+    ffmpeg('-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', ...sound, '-movflags', '+faststart', reel)
+    console.log(`✓ reel: ${reel} (${recorded.length} videos)`)
+  }
+
+  if (flags.publish) {
+    const target = resolve(flags.publish)
+    mkdirSync(target, { recursive: true })
+    const files = [...recorded.flatMap(file => [file, coverOf(file), ...(flags.gif ? [gifOf(file)] : [])]), ...(flags.reel ? [reel] : [])]
+    for (const file of files) if (existsSync(file)) copyFileSync(file, join(target, basename(file)))
+    console.log(`✓ published to ${target}`)
+  }
+
+  if (flags.manifest) {
+    const file = resolve(flags.manifest)
+    mkdirSync(dirname(file), { recursive: true })
+    const run = { version: 1, style: styleName, preview: flags.preview, scenes: manifest }
+    writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`)
+    console.log(`✓ manifest: ${file}`)
+  }
+
+  if (failed.length) {
+    console.error(`${failed.length} scene(s) failed: ${failed.join(', ')}`)
+    process.exit(1)
+  }
 }
 
-if (flags.publish) {
-  const target = resolve(flags.publish)
-  mkdirSync(target, { recursive: true })
-  const files = [
-    ...recorded,
-    ...recorded.map(f => f.replace(/\.mp4$/, '.jpg')),
-    ...(flags.gif ? recorded.map(f => f.replace(/\.mp4$/, '.gif')) : []),
-    ...(flags.reel ? [reel] : []),
-  ]
-  for (const file of files) if (existsSync(file)) copyFileSync(file, join(target, basename(file)))
-  console.log(`✓ published to ${target}`)
+const COMMANDS: Record<string, () => void | Promise<void>> = {
+  init,
+  doctor: runDoctor,
+  looks: () => about(LOOKS, DEFAULT_LOOK),
+  movements: () => about(MOVEMENTS, DEFAULT_MOVEMENT),
+  sheet,
+  pr,
 }
-
-if (flags.manifest) {
-  const file = resolve(flags.manifest)
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(
-    file,
-    `${JSON.stringify({ version: 1, style: styleName, preview: flags.preview, scenes: manifest }, null, 2)}\n`
-  )
-  console.log(`✓ manifest: ${file}`)
-}
-
-if (failed.length) {
-  console.error(`${failed.length} scene(s) failed: ${failed.join(', ')}`)
-  process.exit(1)
-}
+const command = Object.hasOwn(COMMANDS, words[0] ?? '') ? COMMANDS[words[0]] : record
+await (flags.help ? help : command)()
+process.exit(0)

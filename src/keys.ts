@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
+import { escape, onPage, painted, type Size } from './draw.ts'
+import type { Graph } from './ffmpeg.ts'
 
 /**
  * Keyboard shortcuts on screen: `d.key('Meta+K')` presses the keys in the page and shows them as keycaps at the
@@ -11,13 +13,13 @@ import type { BrowserContext } from 'playwright'
 const ALIASES: Record<string, string> = {
   cmd: 'Meta',
   command: 'Meta',
+  meta: 'Meta',
   ctrl: 'Control',
+  control: 'Control',
   option: 'Alt',
+  alt: 'Alt',
   mod: 'ControlOrMeta',
   shift: 'Shift',
-  alt: 'Alt',
-  meta: 'Meta',
-  control: 'Control',
   esc: 'Escape',
   return: 'Enter',
   up: 'ArrowUp',
@@ -47,18 +49,14 @@ export function parseKeys(combo: string, platform: string = process.platform) {
   return keys
 }
 
-const ARROWS: Record<string, string> = {
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ArrowLeft: '←',
-  ArrowRight: '→',
-}
-
 /** What each cap says: a Mac's symbols in a combination with ⌘, words in any other. */
 export function keyCaps(keys: string[]) {
   const mac = keys.includes('Meta')
   const names: Record<string, string> = {
-    ...ARROWS,
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
     Meta: '⌘',
     Control: mac ? '⌃' : 'Ctrl',
     Alt: mac ? '⌥' : 'Alt',
@@ -95,7 +93,7 @@ export const KEY_LINGER = 1
 export function keyCues(presses: KeyPress[], end: number): KeyCue[] {
   const cues: KeyCue[] = []
   for (const { caps, start, down, up } of presses) {
-    const last = cues[cues.length - 1]
+    const last = cues.at(-1)
     if (last && start < last.end && last.caps.join() === caps.join()) last.presses.push({ down, up })
     else {
       if (last) last.end = Math.min(last.end, start)
@@ -139,28 +137,31 @@ const SYMBOLS: Record<string, string> = {
 }
 
 /** The size unit of the caps for a picture this big, in pixels: 1 for 1920 × 1200, and as large in a tall one. */
-const unit = (size: { width: number; height: number }) =>
+const unit = (size: Size) =>
   Math.sqrt((size.width * size.height) / (1920 * 1200))
 
 /** The height of the strip the caps are drawn in, in pixels of the picture (even). */
-export function keyStripHeight(size: { width: number; height: number }) {
+export function keyStripHeight(size: Size) {
   return 2 * Math.round(72 * unit(size))
 }
+
+type KeyFiles = { up: string; pressed: string }
 
 /** Draws the caps, up and pressed, each to a transparent strip as wide as the picture. */
 export async function renderKeyCaps(
   context: BrowserContext,
   cues: KeyCue[],
-  options: { dir: string; size: { width: number; height: number }; style?: Partial<KeyStyle> }
+  options: { dir: string; size: Size; style?: Partial<KeyStyle> }
 ) {
-  const files: { up: string; pressed: string }[] = []
-  if (!cues.length) return files
+  if (!cues.length) return []
   const u = unit(options.size)
   const px = (n: number) => `${(n * u).toFixed(2)}px`
-  const page = await context.newPage()
-  try {
-    await page.setViewportSize({ width: options.size.width, height: keyStripHeight(options.size) })
-    const k = { ...KEY_STYLE, ...options.style }
+  const k = { ...KEY_STYLE, ...options.style }
+  const cap = (text: string) =>
+    SYMBOLS[text]
+      ? `<div class="cap" data-symbol><svg viewBox="0 0 24 24"><path d="${SYMBOLS[text]}"/></svg></div>`
+      : `<div class="cap">${escape(text)}</div>`
+  return onPage(context, { width: options.size.width, height: keyStripHeight(options.size) }, async page => {
     await page.setContent(`<!doctype html><meta charset="utf-8"><style>
       html, body { margin: 0; height: 100%; background: transparent; }
       body { display: flex; justify-content: center; align-items: center; gap: ${px(k.gap)}; }
@@ -175,83 +176,64 @@ export async function renderKeyCaps(
       [data-pressed] .cap { transform: translateY(${px(k.depth / 2)}); background: ${k.facePressed};
         box-shadow: 0 0 0 ${px(1.5)} ${k.outline}, 0 ${px(3)} ${px(9)} ${k.shadow}; }
     </style><body></body>`)
-    for (const [index, cue] of cues.entries()) {
+    const shoot = async (caps: string, pressed: boolean, name: string) => {
       await page.evaluate(
-        caps => {
-          document.body.removeAttribute('data-pressed')
-          document.body.replaceChildren(
-            ...caps.map(({ text, path }) => {
-              const cap = document.createElement('div')
-              cap.className = 'cap'
-              if (path) {
-                cap.dataset.symbol = ''
-                cap.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`
-              } else cap.textContent = text
-              return cap
-            })
-          )
+        ([caps, pressed]) => {
+          document.body.toggleAttribute('data-pressed', pressed)
+          document.body.innerHTML = caps
         },
-        cue.caps.map(text => ({ text, path: SYMBOLS[text] ?? '' }))
+        [caps, pressed] as const
       )
-      const file = { up: join(options.dir, `key-${index}.png`), pressed: join(options.dir, `key-${index}-pressed.png`) }
-      for (const state of ['up', 'pressed'] as const) {
-        if (state === 'pressed') await page.evaluate(() => document.body.setAttribute('data-pressed', ''))
-        // Two frames first, as for the caption cards: the strip must be drawn at its own size.
-        await page.evaluate(
-          () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-        )
-        await page.screenshot({ path: file[state], omitBackground: true })
-      }
-      files.push(file)
+      await painted(page)
+      const path = join(options.dir, name)
+      await page.screenshot({ path, omitBackground: true })
+      return path
     }
-  } finally {
-    await page.close()
-  }
-  return files
+    const files: KeyFiles[] = []
+    for (const [i, cue] of cues.entries()) {
+      const caps = cue.caps.map(cap).join('')
+      files.push({
+        up: await shoot(caps, false, `key-${i}.png`),
+        pressed: await shoot(caps, true, `key-${i}-pressed.png`),
+      })
+    }
+    return files
+  })
 }
 
 /**
- * ffmpeg filter chains that lay the caps over the video `[source]`, their strip's bottom `bottom` pixels above the
- * picture's (`size`, without any caption band), out to `output`. Each cue fades in and out, and swaps to its
- * pressed drawing while its keys are down. Its two stills are inputs from `firstInput` on, only as long as the cue.
+ * Lays the caps over the video at `source`, their strip's bottom `bottom` pixels above the picture's (`size`, without
+ * any caption band), and returns the label of the result. Each cue fades in and out, and swaps to its pressed drawing
+ * while its keys are down.
  */
-export function keyFilter(options: {
-  source: string
-  size: { width: number; height: number }
-  cues: KeyCue[]
-  files: { up: string; pressed: string }[]
-  firstInput: number
-  bottom: number
-  fps: number
-  output: string
-}) {
+export function addKeyCaps(
+  graph: Graph,
+  source: string,
+  options: { size: Size; cues: KeyCue[]; files: KeyFiles[]; bottom: number }
+) {
   const FADE = 0.15
   const { size } = options
   const height = keyStripHeight(size)
   const y = size.height - Math.round(options.bottom) - height
-  const inputs: string[] = []
-  const chains: string[] = []
-  let current = options.source
+  let current = source
   options.cues.forEach((cue, i) => {
     const from = cue.start.toFixed(3)
     const seconds = cue.end - cue.start
     const down = cue.presses.map(p => `between(t,${p.down.toFixed(4)},${p.up.toFixed(4)})`).join('+')
-    const states = [
-      [options.files[i].up, `not(${down})`],
-      [options.files[i].pressed, down],
-    ]
-    states.forEach(([file, when], j) => {
-      const input = options.firstInput + i * 2 + j
-      const id = `${i}_${j}`
-      inputs.push('-framerate', String(options.fps), '-loop', '1', '-t', seconds.toFixed(3), '-i', file)
-      chains.push(
-        `[${input}:v]scale=${size.width}:${height},format=rgba,fade=t=in:st=0:d=${FADE}:alpha=1,` +
+    for (const [state, when] of [
+      ['up', `not(${down})`],
+      ['pressed', down],
+    ] as const) {
+      const id = `${i}_${state}`
+      graph.add(
+        `[${graph.still(options.files[i][state], seconds)}:v]scale=${size.width}:${height},format=rgba,` +
+          `fade=t=in:st=0:d=${FADE}:alpha=1,` +
           `fade=t=out:st=${Math.max(FADE, seconds - FADE).toFixed(3)}:d=${FADE}:alpha=1,setpts=PTS+${from}/TB[k${id}]`,
-        `${current}[k${id}]overlay=0:${y}:eof_action=pass:format=auto:enable='between(t,${from},${cue.end.toFixed(3)})*(${when})'` +
-          (i === options.cues.length - 1 && j === 1 ? options.output : `[ko${id}]`)
+        `${current}[k${id}]overlay=0:${y}:eof_action=pass:format=auto:` +
+          `enable='between(t,${from},${cue.end.toFixed(3)})*(${when})'[ko${id}]`
       )
       current = `[ko${id}]`
-    })
+    }
   })
-  return { chains, inputs }
+  return current
 }

@@ -13,7 +13,8 @@
  *   const failures = verifyMotion({ motion: MOTION.camera, sceneFiles: ['demo/scenes.ts'] })
  */
 import { readFileSync } from 'node:fs'
-import { type Shot, cameraAt, cameraFilter, cameraLegs, shotBetween } from './camera.ts'
+import { type Shot, cameraAt, cameraFilter, cameraLegs, shotBetween, WIDE } from './camera.ts'
+import { clamp } from './draw.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 
 export interface VerifyMotionOptions {
@@ -25,6 +26,26 @@ export interface VerifyMotionOptions {
    * shots as the recorder's, so the product's camera and the videos' camera match.
    */
   appBetween?: (a: Shot, b: Shot, e: number) => Shot
+}
+
+/** How far apart two shots are. */
+const apart = (a: Shot, b: Shot) => Math.abs(a.zoom - b.zoom) + Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy)
+
+/** ffmpeg's expression functions and constants, for a curve or a filter's expression as a function. */
+const FFMPEG = {
+  IF: (c: number, a: number, b: number) => (c ? a : b),
+  lt: (a: number, b: number) => (a < b ? 1 : 0),
+  clip: clamp,
+  exp: Math.exp,
+  cos: Math.cos,
+  pow: Math.pow,
+  PI: Math.PI,
+}
+
+const evaluate = (expr: string, values: Record<string, number>) => {
+  const scope = { ...FFMPEG, ...values }
+  const body = expr.replace(/\bif\(/g, 'IF(').replace(/\(in\//g, '(IN/')
+  return Function(...Object.keys(scope), `return ${body}`)(...Object.values(scope)) as number
 }
 
 export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
@@ -89,23 +110,15 @@ export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
 
   // 3. Zoom and pan in step.
   const screen = (p: number, c: number, zoom: number) => (p - c) * zoom + 0.5
+  const near = { zoom: 1.7, cx: 0.3, cy: 0.62 }
   const pairs: [Shot, Shot][] = [
-    [
-      { zoom: 1, cx: 0.5, cy: 0.5 },
-      { zoom: 1.7, cx: 0.3, cy: 0.62 },
-    ],
-    [
-      { zoom: 1.7, cx: 0.3, cy: 0.62 },
-      { zoom: 1.25, cx: 0.6, cy: 0.45 },
-    ],
-    [
-      { zoom: 2.2, cx: 0.7, cy: 0.3 },
-      { zoom: 1, cx: 0.5, cy: 0.5 },
-    ],
+    [WIDE, near],
+    [near, { zoom: 1.25, cx: 0.6, cy: 0.45 }],
+    [{ zoom: 2.2, cx: 0.7, cy: 0.3 }, WIDE],
   ]
   for (const [from, to] of pairs) {
     const end = shotBetween(from, to, 1)
-    if (Math.abs(end.zoom - to.zoom) + Math.abs(end.cx - to.cx) + Math.abs(end.cy - to.cy) > 1e-9)
+    if (apart(end, to) > 1e-9)
       fail(`a leg to ${JSON.stringify(to)} lands at ${JSON.stringify(end)}`)
     for (const p of [0.1, 0.4, 0.9]) {
       for (const e of [0.2, 0.5, 0.8]) {
@@ -119,16 +132,8 @@ export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
           fail(
             `pan and zoom out of step: at e=${e} a point is ${share.toFixed(3)} of the way, the zoom ${zoomShare.toFixed(3)}`
           )
-        if (options.appBetween) {
-          const app = options.appBetween(from, to, e)
-          if (
-            Math.abs(app.zoom - shot.zoom) +
-              Math.abs(app.cx - shot.cx) +
-              Math.abs(app.cy - shot.cy) >
-            1e-9
-          )
-            fail(`the app's camera and the recorder's disagree at e=${e}`)
-        }
+        if (options.appBetween && apart(options.appBetween(from, to, e), shot) > 1e-9)
+          fail(`the app's camera and the recorder's disagree at e=${e}`)
       }
     }
   }
@@ -148,61 +153,28 @@ export function verifyMotion(options: VerifyMotionOptions = {}): string[] {
       fail(`${token.id} turns back at ${i / 100}`)
       break
     }
-  const viaExpr = (t: number) =>
-    Function(
-      'cos',
-      'PI',
-      'pow',
-      'exp',
-      `return ${token.expr(String(t))}`
-    )(Math.cos, Math.PI, Math.pow, Math.exp) as number
   for (const t of [0.1, 0.3, 0.5, 0.7, 0.9])
-    if (Math.abs(viaExpr(t) - token.at(t)) > 1e-9)
+    if (Math.abs(evaluate(token.expr(String(t)), {}) - token.at(t)) > 1e-9)
       fail(`${token.id}: the ffmpeg form disagrees with the function at ${t}`)
 
   // 5. The ffmpeg camera is the same camera.
-  {
-    const fps = 30
-    const legs = cameraLegs(moves, t => t, motion)
-    const filter = cameraFilter(legs, fps, motion)
-    const corner = (name: string) => {
-      const match = new RegExp(`${name}='([^']*)'`).exec(filter)
-      if (!match) throw new Error(`no ${name} in the camera filter`)
-      const body = match[1].replace(/\bif\(/g, 'IF(').replace(/\(in\//g, '(IN/')
-      return Function(
-        'IF',
-        'lt',
-        'clip',
-        'exp',
-        'cos',
-        'PI',
-        'pow',
-        'IN',
-        'W',
-        'H',
-        `return ${body}`
-      ) as (...args: unknown[]) => number
-    }
-    const x0 = corner('x0')
-    const y0 = corner('y0')
-    const IF = (c: number, a: number, b: number) => (c ? a : b)
-    const lt = (a: number, b: number) => (a < b ? 1 : 0)
-    const clip = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-    for (let frame = 0; frame < 5 * fps; frame += 1) {
-      const shot = cameraAt(legs, frame / fps, motion)
-      const left = (shot.cx - 0.5 / shot.zoom) * 1000
-      const top = (shot.cy - 0.5 / shot.zoom) * 1000
-      const args = [IF, lt, clip, Math.exp, Math.cos, Math.PI, Math.pow, frame, 1000, 1000]
-      const gotLeft = x0(...args)
-      const gotTop = y0(...args)
-      if (Math.abs(gotLeft - left) > 1e-3 || Math.abs(gotTop - top) > 1e-3) {
-        fail(
-          `frame ${frame}: the ffmpeg camera is at (${gotLeft.toFixed(3)}, ${gotTop.toFixed(3)}), cameraAt at (${left.toFixed(3)}, ${top.toFixed(3)})`
-        )
-        break
-      }
+  const fps = 30
+  const legs = cameraLegs(moves, t => t, motion)
+  const filter = cameraFilter(legs, fps, motion)
+  const corner = (name: string, frame: number) => {
+    const expr = new RegExp(`${name}='([^']*)'`).exec(filter)?.[1]
+    if (!expr) throw new Error(`no ${name} in the camera filter`)
+    return evaluate(expr, { IN: frame, W: 1000, H: 1000 })
+  }
+  for (let frame = 0; frame < 5 * fps; frame += 1) {
+    const shot = cameraAt(legs, frame / fps, motion)
+    const want = [shot.cx, shot.cy].map(c => (c - 0.5 / shot.zoom) * 1000)
+    const got = [corner('x0', frame), corner('y0', frame)]
+    if (got.some((value, i) => Math.abs(value - want[i]) > 1e-3)) {
+      const at = (point: number[]) => point.map(value => value.toFixed(3)).join(', ')
+      fail(`frame ${frame}: the ffmpeg camera is at (${at(got)}), cameraAt at (${at(want)})`)
+      break
     }
   }
-
   return failures
 }

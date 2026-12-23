@@ -1,0 +1,21 @@
+import type { AnnotationLayout, NoteSizes } from './annotate.ts'
+import type { CarryControl } from './carry.ts'
+import type { ClockControl } from './clock.ts'
+
+/** What evertake's init scripts put on the filmed page's window. Not part of the package's types. */
+declare global {
+  interface Window {
+    __demoClock: ClockControl
+    __demoTimeScale: (k: number) => void
+    __demoCarry?: CarryControl
+    __demoCursorAt?: (x: number, y: number) => void
+    /** Mouse presses since the director last looked, on the page's clock. */
+    __demoPresses?: number[]
+    __demoNote: {
+      measure: (text: string, sizes: NoteSizes) => { width: number; height: number; lines: number }
+      show: (text: string, sizes: NoteSizes, layout: AnnotationLayout) => void
+      clear: () => void
+    }
+    __demoSpec?: { add: (id: string, text: string, guides: boolean) => void; clear: () => void }
+  }
+}

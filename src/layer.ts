@@ -3,23 +3,25 @@
  * annotations and spec marks. A modal `<dialog>`, a popover and a fullscreen element are drawn in the browser's top
  * layer, above any z-index, so this is a popover too, and it goes back on top whenever another one opens.
  *
- * `window.__demoLayer()` returns it, creating it the first time.
+ * `window.__demoDraw(className, html)` adds an element to it, creating it the first time, and
+ * `window.__demoStyle(css)` adds styles to the page. The other in-page scripts draw with these two.
  */
 export const layerScript = `
 (() => {
-  if (window.__demoLayer) return
+  if (window.__demoDraw) return
+  const style = window.__demoStyle = (css) => {
+    document.documentElement.appendChild(document.createElement('style')).textContent = css
+  }
   let layer
   const raise = () => {
     if (!layer?.isConnected) return
     if (layer.matches(':popover-open')) layer.hidePopover()
     layer.showPopover()
   }
-  window.__demoLayer = () => {
+  const top = () => {
     if (layer?.isConnected) return layer
     if (!layer) {
-      const style = document.createElement('style')
-      style.textContent = '#demo-layer::backdrop { display: none !important; }'
-      document.head.appendChild(style)
+      style('#demo-layer::backdrop { display: none !important; }')
       layer = document.createElement('div')
       layer.id = 'demo-layer'
       layer.popover = 'manual'
@@ -30,6 +32,12 @@ export const layerScript = `
     document.documentElement.appendChild(layer)
     raise()
     return layer
+  }
+  window.__demoDraw = (className, html) => {
+    const el = document.createElement('div')
+    el.className = className
+    el.innerHTML = html
+    return top().appendChild(el)
   }
   // Fired for dialogs and popovers alike, however they were opened, before the next frame. They don't bubble.
   window.addEventListener('toggle', (e) => {

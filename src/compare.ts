@@ -1,21 +1,21 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Browser, BrowserContextOptions, Page } from 'playwright'
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright'
 import {
+  addCaptions,
   bandHeight,
   type CaptionCue,
   type CaptionPlace,
-  captionFilter,
   captionWarnings,
   renderCaptionCards,
   writeSrt,
 } from './captions.ts'
 import { Director, type DirectorOptions } from './director.ts'
-import { installedFilterFileOption } from './ffmpeg.ts'
-import { formatOf, lookCaptionFilter, renderLook, type ResolvedLook, STAGES } from './look.ts'
-import { dressPair, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
+import { type Box, even, MONO, onPage, SANS, scaled, type Size } from './draw.ts'
+import { Graph, writeCover } from './ffmpeg.ts'
+import { addLookCaptions, formatOf, renderLook, type ResolvedLook, STAGES } from './look.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
+import { dressPair, headlineHtml, noteHtml, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
 import { clickTrack, mergeClicks } from './sound.ts'
 
 /** One side of a comparison: the page it records and what is written under it. */
@@ -54,7 +54,7 @@ export interface ComparisonScene {
    */
   mode?: 'together' | 'sequential'
   /** Each side's page, in CSS pixels. Default 640 × 480. */
-  panel?: { width: number; height: number }
+  panel?: Size
   /**
    * A plain stage in place of the look, in CSS pixels (the video keeps its aspect ratio). Default 1280 × 720.
    * `theme` default `light`.
@@ -104,15 +104,12 @@ export function comparisonCues(
       "before and after captions follow the spotlight: give the scene mode: 'sequential'"
     )
   const phases = [
-    { text: captions.intro, at: 0 },
-    { text: captions.before, at: timing.beforeStart },
-    { text: captions.after, at: timing.beforeEnd },
-    { text: captions.end, at: timing.settled },
-  ].filter((phase): phase is { text: CaptionText; at: number } => Boolean(phase.text))
-  return phases.map((phase, i) => {
-    const card = typeof phase.text === 'string' ? { title: phase.text } : phase.text
-    return { start: phase.at, end: phases[i + 1]?.at ?? timing.total, ...card }
-  })
+    { text: captions.intro, start: 0 },
+    { text: captions.before, start: timing.beforeStart },
+    { text: captions.after, start: timing.beforeEnd },
+    { text: captions.end, start: timing.settled },
+  ].flatMap(({ text, start }) => (text ? [{ start, ...(typeof text === 'string' ? { title: text } : text) }] : []))
+  return phases.map((phase, i) => ({ ...phase, end: phases[i + 1]?.start ?? timing.total }))
 }
 
 /** Tells a comparison from a plain scene. */
@@ -185,107 +182,56 @@ const THEMES = {
   },
 }
 
-const SANS = `Inter, Geist, system-ui, 'PingFang SC', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei', sans-serif`
-const MONO = `'Geist Mono', ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace`
-
-function stageHtml(theme: (typeof THEMES)['light'], ratio: number) {
+function stageHtml(scene: ComparisonLayout, theme: (typeof THEMES)['light'], ratio: number) {
+  const prompt = scene.headlineStyle === 'prompt'
+  const sides = notesOf(scene).map(note => `<div class="col"><div class="slot"></div>${noteHtml(note)}</div>`)
   return `<!doctype html><meta charset="utf-8"><style>
   html, body { margin: 0; height: 100%; }
   body { box-sizing: border-box; padding: 48px 64px; background: ${theme.bg}; color: ${theme.text};
     font-family: ${SANS}; display: flex; flex-direction: column; justify-content: center; gap: 32px; }
   .headline { text-align: center; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-  .headline[data-style=prompt] { font: 400 15px/1.4 ${MONO}; letter-spacing: 0; }
-  .headline .caret { color: ${theme.muted}; }
-  .headline .command { color: ${theme.accent}; }
+  .headline[data-prompt] { font: 400 15px/1.4 ${MONO}; letter-spacing: 0; }
+  .headline i { font-style: normal; color: ${theme.muted}; }
+  .headline b { font-weight: inherit; color: ${theme.accent}; }
   .row { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; }
   .col { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; }
   .slot { flex: none; border-radius: 16px;
     box-shadow: 0 0 0 1px ${theme.edge}, 0 10px 30px -8px ${theme.shadow}; aspect-ratio: ${ratio}; }
   .label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
   .label[data-pill] { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: ${theme.pill}; color: ${theme.muted}; }
-  .label[data-pill=accent] { background: ${theme.accentSoft}; color: ${theme.accent}; }
-  .mark { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: ${theme.pill}; color: ${theme.muted}; }
-  .mark[data-good] { background: ${theme.accent}; color: ${theme.card}; }
-  pre { margin: 0; padding: 12px 16px; border-radius: 10px; background: ${theme.card}; box-shadow: 0 0 0 1px ${theme.edge};
+  .label[data-pill=after] { background: ${theme.accentSoft}; color: ${theme.accent}; }
+  .icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: ${theme.pill}; color: ${theme.muted}; }
+  .icon svg { width: 10px; height: 10px; }
+  .icon path { stroke-width: 1.6; }
+  [data-verdict=good] .icon { background: ${theme.accent}; color: ${theme.card}; }
+  .code { margin: 0; padding: 12px 16px; border-radius: 10px; background: ${theme.card}; box-shadow: 0 0 0 1px ${theme.edge};
     font: 400 12.5px/1.55 ${MONO}; color: ${theme.muted}; }
-  pre .add { color: ${theme.accent}; }
-  pre:empty { display: none; }
+  .code .add { color: ${theme.accent}; }
   html.mask body { background: #000; }
   html.mask * { visibility: hidden; }
   html.mask .slot { visibility: visible; background: #fff; box-shadow: none; }
 </style>
-<div class="headline"></div>
-<div class="row"><div class="col"><div class="slot"></div></div><div class="col"><div class="slot"></div></div></div>`
+${scene.headline ? `<div class="headline"${prompt ? ' data-prompt' : ''}>${headlineHtml(scene.headline, prompt)}</div>` : ''}
+<div class="row">${sides.join('')}</div>`
 }
 
-/** Fills the stage, sizes both panels to the room left and returns their boxes in CSS pixels. */
-function layOut(input: {
-  headline: string
-  headlineStyle: 'title' | 'prompt'
-  ratio: number
-  sides: { label: string; verdict: string; code: string; pill: string }[]
-}) {
-  const headline = document.querySelector<HTMLElement>('.headline')!
-  if (!input.headline) headline.remove()
-  else if (input.headlineStyle === 'prompt') {
-    headline.dataset.style = 'prompt'
-    const [first = '', ...rest] = input.headline.replace(/^>\s*/, '').split(' ')
-    const caret = document.createElement('span')
-    caret.className = 'caret'
-    caret.textContent = '> '
-    const command = document.createElement('span')
-    if (first.startsWith('/')) command.className = 'command'
-    command.textContent = first
-    headline.append(caret, command, rest.length ? ` ${rest.join(' ')}` : '')
-  } else headline.textContent = input.headline
-
-  const cols = [...document.querySelectorAll<HTMLElement>('.col')]
-  const icons = {
-    bad: '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-    good: '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.8 5.2l2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  }
-  input.sides.forEach((side, i) => {
-    const label = document.createElement('div')
-    label.className = 'label'
-    if (side.verdict === 'bad' || side.verdict === 'good') {
-      const mark = document.createElement('span')
-      mark.className = 'mark'
-      if (side.verdict === 'good') mark.dataset.good = ''
-      mark.innerHTML = icons[side.verdict]
-      label.append(mark)
-    } else label.dataset.pill = side.pill
-    label.append(side.label)
-    const pre = document.createElement('pre')
-    for (const [n, line] of side.code.split('\n').entries()) {
-      if (n) pre.append('\n')
-      if (line.startsWith('+ ')) {
-        const add = document.createElement('span')
-        add.className = 'add'
-        add.textContent = `  ${line.slice(2)}`
-        pre.append(add)
-      } else pre.append(line)
-    }
-    cols[i].append(label, pre)
-  })
-
-  // The panels take the room the row has left after the labels and code cards, at the panel's aspect ratio.
+/**
+ * Runs in the stage's page: gives the panels the room the row has left after the labels and code cards, at the panel's
+ * aspect ratio, and returns their boxes in CSS pixels.
+ */
+function sizePanels(ratio: number) {
   const row = document.querySelector<HTMLElement>('.row')!
   const slots = [...document.querySelectorAll<HTMLElement>('.slot')]
-  const below = Math.max(
-    ...cols.map(col =>
-      [...col.children]
-        .filter(el => !el.classList.contains('slot'))
-        .reduce((sum, el) => sum + (el as HTMLElement).offsetHeight + 16, 0)
-    )
-  )
-  const room = row.clientHeight - below
-  const width = Math.floor(Math.min(cols[0].clientWidth, room * input.ratio))
+  let below = 0
+  for (const col of row.children) {
+    let height = 0
+    for (const el of col.querySelectorAll<HTMLElement>('.label, .code')) height += el.offsetHeight + 16
+    below = Math.max(below, height)
+  }
+  const width = Math.floor(Math.min(row.children[0].clientWidth, (row.clientHeight - below) * ratio))
   for (const slot of slots) slot.style.width = `${width}px`
   row.style.flex = 'none'
-  return slots.map(slot => {
-    const r = slot.getBoundingClientRect()
-    return { x: r.x, y: r.y, width: r.width, height: r.height }
-  })
+  return slots.map(slot => slot.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number })
 }
 
 /** What a comparison shows around its two clips: headline, labels, code cards, captions and timing. */
@@ -310,112 +256,122 @@ export interface Clip {
   clicks?: number[]
 }
 
-interface Staged {
-  boxes: { x: number; y: number; width: number; height: number }[]
-  stagePng: string
-  maskPng: string
-  out: { width: number; height: number }
+/** The caption cards' times, in the finished video. */
+interface Cards {
+  cues: CaptionCue[]
+  end: number
+  fps: number
+}
+
+/** What the two clips are laid on: a plain stage, or a look. */
+interface Stage {
+  /** The two panels, in output pixels. */
+  boxes: Box[]
+  size: Size
+  /** Output pixels per CSS pixel. */
   scale: number
-  stage: { width: number; height: number }
-  theme: (typeof THEMES)['light']
-  /** Set in a look: where its things are. */
-  look?: { resolved: ResolvedLook; layout: PairLayout; page: { width: number; height: number } }
+  /** The plain stage's colour: the clips rise out of it and fade back to it. A look has none and opens on the full picture. */
+  bg?: string
+  /** Draws the stage and the mask of the panels' rounded boxes, and gets ready to lay the cards over the video. */
+  draw: (
+    context: BrowserContext,
+    cards: Cards
+  ) => Promise<{ stage: string; mask: string; addCards: (graph: Graph, source: string) => string }>
 }
 
 /** Both sides' labels and code, with the defaults filled in. */
-const notesOf = (scene: ComparisonLayout) =>
-  [scene.before, scene.after].map((side, i) => ({
-    label: side.label ?? (i ? 'After' : 'Before'),
-    verdict: side.verdict,
+const notesOf = (scene: ComparisonLayout): PairNote[] =>
+  [scene.before, scene.after].map(({ label, verdict, code }, i) => ({
+    label: label ?? (i ? 'After' : 'Before'),
+    verdict,
     after: i === 1,
-    code: side.code?.replace(/^\n+|\s+$/g, ''),
-  })) as [PairNote, PairNote]
+    code: code?.replace(/^\n+|\s+$/g, ''),
+  }))
 
-/** The stage in a look: only the places here, since the captions' times come with the clips. */
-function lookStage(
-  scene: ComparisonLayout,
-  panel: { width: number; height: number },
-  resolved: ResolvedLook,
-  options: ComposeComparisonOptions
-): Staged {
+/** The stage in a look. */
+function lookStage(scene: ComparisonLayout, page: Size, resolved: ResolvedLook, options: ComposeComparisonOptions): Stage {
   const format = resolved.format ?? formatOf(STAGES.wide)
-  const headline = Boolean(scene.headline)
+  const { headline = '' } = scene
+  const prompt = scene.headlineStyle === 'prompt'
+  const notes = notesOf(scene)
   const hasCaptions = Object.values(scene.captions ?? {}).some(Boolean)
   // The headline is the caption when there are no others; a command line always has a line of its own.
-  const ownLine = headline && (hasCaptions || scene.headlineStyle === 'prompt')
-  const layout = pairLayout(resolved.look, {
+  const ownLine = Boolean(headline) && (hasCaptions || prompt)
+  const layout: PairLayout = pairLayout(resolved.look, {
     format,
     width: options.encode.width,
-    ratio: panel.width / panel.height,
-    captions: hasCaptions || (headline && !ownLine),
+    ratio: page.width / page.height,
+    captions: hasCaptions || (Boolean(headline) && !ownLine),
     headline: ownLine,
-    codeLines: Math.max(0, ...notesOf(scene).map(note => note.code?.split('\n').length ?? 0)),
+    codeLines: Math.max(...notes.map(note => note.code?.split('\n').length ?? 0)),
   })
-  rmSync(options.workDir, { recursive: true, force: true })
-  mkdirSync(options.workDir, { recursive: true })
   return {
     boxes: layout.windows,
-    stagePng: join(options.workDir, 'look-stage.png'),
-    maskPng: join(options.workDir, 'look-mask.png'),
-    out: layout.size,
+    size: layout.size,
     scale: layout.scale,
-    stage: STAGES[format],
-    theme: THEMES.light,
-    look: { resolved, layout, page: panel },
+    async draw(context, { cues, end, fps }) {
+      const { captions, ...drawn } = await renderLook(context, resolved, layout, {
+        dir: options.workDir,
+        page,
+        cues: ownLine || !headline ? cues : [{ title: headline, start: 0, end }],
+        end,
+        fps,
+        words: {
+          html: pairHtml(layout, notes, headline, prompt),
+          css: pairCss(format),
+          fonts: prompt || notes.some(note => note.code) ? ['Geist Mono'] : [],
+          dress: dressPair,
+        },
+      })
+      const box = layout.captions
+      return { ...drawn, addCards: (graph, at) => (captions && box ? addLookCaptions(graph, at, captions, box) : at) }
+    },
   }
 }
 
-const even = (n: number) => Math.round(n / 2) * 2
-
-/** Step 1: the stage, drawn by the browser (fonts, CJK), and a mask of the two panels' rounded boxes. */
-async function drawStage(
+/** The plain stage, drawn by the browser (fonts, CJK). */
+async function plainStage(
   browser: Browser,
   scene: ComparisonLayout,
   ratio: number,
   options: ComposeComparisonOptions
-): Promise<Staged> {
-  const stage = { width: scene.stage?.width ?? 1280, height: scene.stage?.height ?? 720 }
-  const theme = THEMES[scene.stage?.theme ?? 'light']
-  const scale = options.encode.width / stage.width
-  const out = { width: even(options.encode.width), height: even(stage.height * scale) }
-  rmSync(options.workDir, { recursive: true, force: true })
-  mkdirSync(options.workDir, { recursive: true })
-  const stageContext = await browser.newContext({
-    viewport: stage,
-    deviceScaleFactor: scale,
-  })
-  let boxes: Staged['boxes']
-  const stagePng = join(options.workDir, 'stage.png')
-  const maskPng = join(options.workDir, 'mask.png')
-  try {
-    const page = await stageContext.newPage()
-    await page.setContent(stageHtml(theme, ratio))
+): Promise<Stage> {
+  const { width = 1280, height = 720, theme: themeName = 'light' } = scene.stage ?? {}
+  const theme = THEMES[themeName]
+  const scale = options.encode.width / width
+  const size = { width: even(options.encode.width), height: even(height * scale) }
+  const stage = join(options.workDir, 'stage.png')
+  const mask = join(options.workDir, 'mask.png')
+  const context = await browser.newContext({ deviceScaleFactor: scale })
+  const panels = await onPage(context, { width, height }, async page => {
+    await page.setContent(stageHtml(scene, theme, ratio))
     await page.evaluate(() => document.fonts.ready)
-    const sides = notesOf(scene).map(({ label, verdict, code, after }) => ({
-      label,
-      verdict: verdict ?? '',
-      code: code ?? '',
-      pill: after ? 'accent' : 'neutral',
-    }))
-    const css = await page.evaluate(layOut, {
-      headline: scene.headline ?? '',
-      headlineStyle: scene.headlineStyle ?? 'title',
-      ratio,
-      sides,
-    })
-    boxes = css.map(box => ({
-      x: Math.round(box.x * scale),
-      y: Math.round(box.y * scale),
-      width: even(box.width * scale),
-      height: even(box.height * scale),
-    }))
-    await page.screenshot({ path: stagePng })
+    const boxes = await page.evaluate(sizePanels, ratio)
+    await page.screenshot({ path: stage })
     await page.evaluate(() => document.documentElement.classList.add('mask'))
-    await page.screenshot({ path: maskPng })
-  } finally {
-    await stageContext.close()
+    await page.screenshot({ path: mask })
+    return boxes
+  }).finally(() => context.close())
+  return {
+    boxes: panels.map(box => ({ ...scaled(box, scale), x: Math.round(box.x * scale), y: Math.round(box.y * scale) })),
+    size,
+    scale,
+    bg: theme.bg,
+    // The captions: cards in a band under the stage (its colours) or over its bottom.
+    async draw(context, { cues }) {
+      const place = options.captionPlace ?? 'band'
+      const band = bandHeight(height)
+      const files = await renderCaptionCards(context, cues, { dir: options.workDir, width, height: band, place, theme: themeName })
+      const cards = cues.map((cue, i) => ({ ...cue, file: files[i] }))
+      const padding = cards.length && place === 'band' ? even(band * scale) : 0
+      return { stage, mask, addCards: (graph, at) => addCaptions(graph, at, { size, cues: cards, band: padding, bg: theme.bg }) }
+    },
   }
-  return { boxes, stagePng, maskPng, out, scale, stage, theme }
+}
+
+function emptyFolder(dir: string) {
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
 }
 
 /** Records a comparison scene to `outFile` (and a JPEG cover). Returns the video length in seconds. */
@@ -425,16 +381,18 @@ export async function recordComparison(
   outFile: string,
   options: RecordComparisonOptions
 ) {
+  const { encode, workDir } = options
   const panel = scene.panel ?? { width: 640, height: 480 }
-  const staged =
-    options.look && !scene.stage
-      ? lookStage(scene, panel, options.look, options)
-      : await drawStage(browser, scene, panel.width / panel.height, options)
-  const { boxes } = staged
+  const look = scene.stage ? undefined : options.look
+  emptyFolder(workDir)
+  const stage = look
+    ? lookStage(scene, panel, look, options)
+    : await plainStage(browser, scene, panel.width / panel.height, options)
 
-  // 2. The same script on each side, one after the other so neither competes with the other for the CPU.
+  // The same script on each side, one after the other so neither competes with the other for the CPU.
   const clips: Clip[] = []
   for (const [index, side] of [scene.before, scene.after].entries()) {
+    const { width } = stage.boxes[index]
     const context = await browser.newContext({
       colorScheme: 'dark',
       locale: 'en-US',
@@ -444,38 +402,28 @@ export async function recordComparison(
     })
     try {
       const page = await context.newPage()
-      await Director.prepare(
-        page,
-        options.director?.motion,
-        options.director?.pointer
-      )
+      await Director.prepare(page, options.director?.motion, options.director?.pointer)
       await side.setup(page, options.baseUrl)
-      const director = new Director(page, join(options.workDir, `side-${index}`), {
+      const director = new Director(page, join(workDir, `side-${index}`), {
         ...options.director,
         cursor: scene.cursor,
         mobile: options.context?.isMobile,
         captions: false,
         clickSound: false, // the composite adds it, on its own timeline
-        capture: { width: boxes[index].width },
+        capture: { width },
       })
       await director.start()
       await scene.run(director)
       const end = await director.stop()
-      const file = join(options.workDir, `side-${index}.mp4`)
-      const length = await director.encode(file, end, {
-        width: boxes[index].width,
-        preset: options.encode.preset,
-        crf: 12,
-        cover: false,
-        keys: staged.look?.resolved.look.keys,
-      })
+      const file = join(workDir, `side-${index}.mp4`)
+      const keys = look?.look.keys
+      const length = await director.encode(file, end, { width, preset: encode.preset, crf: 12, cover: false, keys })
       clips.push({ file, length, clicks: director.clicks })
     } finally {
       await context.close()
     }
   }
-
-  return composite(browser, scene, clips, outFile, options, staged)
+  return composite(browser, scene, clips, outFile, options, stage)
 }
 
 /**
@@ -491,237 +439,97 @@ export async function composeComparison(
   outFile: string,
   options: ComposeComparisonOptions
 ) {
-  const staged = await drawStage(browser, scene, ratio, options)
-  return composite(browser, scene, clips, outFile, options, staged)
+  emptyFolder(options.workDir)
+  return composite(browser, scene, clips, outFile, options, await plainStage(browser, scene, ratio, options))
 }
 
-/** Steps 3 to 5: timing, the composite and the caption cards. */
+/** The timing, the composite, the caption cards and the sound. */
 async function composite(
   browser: Browser,
   scene: ComparisonLayout,
   clips: Clip[],
   outFile: string,
   options: ComposeComparisonOptions,
-  staged: Staged
+  { boxes, size, scale, bg, draw }: Stage
 ) {
-  const { boxes, stagePng, maskPng, out, scale, stage, theme, look } = staged
-  const place = options.captionPlace ?? 'band'
-  // 3. Timing: both panels start together, or after waits for before to finish. Then both outcomes side by
-  // side, and a fade back to the stage, so chapters joined with `--reel` dip through it instead of cutting. A look
-  // opens and ends on the full picture, as it does for any scene, so its first frame and cover are never empty.
-  const motion = options.director?.motion ?? DEFAULT_MOTION
+  // Both panels start together, or after waits for before to finish. Then both outcomes side by side, and a fade back
+  // to the stage, so chapters joined with `--reel` dip through it instead of cutting. A look opens and ends on the full
+  // picture, as it does for any scene, so its first frame and cover are never empty.
+  const { motion = DEFAULT_MOTION, fps = 60, clickSound } = options.director ?? {}
   const S = motion.seconds
   const [before, after] = clips
   const lead = S + STAGGER + READ
   const sequential = scene.mode === 'sequential'
-  const starts = sequential ? [lead, lead + before.length + S / 2] : [lead, lead]
+  const starts = [lead, sequential ? lead + before.length + S / 2 : lead]
   const ends = [starts[0] + before.length, starts[1] + after.length]
   const settled = Math.max(...ends) + (sequential ? S : 0) // the spotlight has lifted
   const fadeOut = settled + HOLD
   const total = fadeOut + S
-  const cover = look ? total - 0.1 : fadeOut - 0.05
-
-  // Sequential: a spotlight. The side that is not playing sits faded toward the stage, and the fade moves
-  // across as the turn passes; at the end both come back up to compare.
-  const dims = sequential
-    ? [
-        eased(
-          0,
-          [
-            { at: ends[0], to: DIM },
-            { at: ends[1], to: 0 },
-          ],
-          motion
-        ),
-        eased(DIM, [{ at: starts[1] - S, to: 0 }], motion),
-      ]
-    : []
-
-  // 4. Composite: each clip padded with its own first and last frame, cut to its rounded box, laid on the stage.
-  const fps = options.director?.fps ?? 60
-  const bg = `0x${theme.bg.slice(1)}`
   const len = total.toFixed(3)
-  const chains: string[] = [
-    '[3:v]split[mask0][mask1]',
-    `[0:v]scale=${out.width}:${out.height},trim=duration=${len},format=gbrp${look && sequential ? ',split=3[s0][back0][back1]' : '[s0]'}`,
-  ]
-  clips.forEach((_clip, i) => {
-    const box = boxes[i]
-    chains.push(
-      `[${i + 1}:v]fps=${fps},scale=${box.width}:${box.height}:flags=lanczos,` +
-        `tpad=start_duration=${starts[i].toFixed(3)}:start_mode=clone:stop_duration=${len}:stop_mode=clone,` +
-        `trim=duration=${len},setpts=PTS-STARTPTS,format=gbrp[r${i}]`,
-      ...(sequential
-        ? [
-            look
-              ? `[back${i}]crop=${box.width}:${box.height}:${box.x}:${box.y}[c${i}]`
-              : `color=c=${bg}:s=${box.width}x${box.height}:r=${fps}:d=${len},format=gbrp[c${i}]`,
-            `[r${i}][c${i}]blend=all_expr='A+(B-A)*(${dims[i]})',format=rgba[p${i}]`,
-          ]
-        : [`[r${i}]format=rgba[p${i}]`]),
-      `[mask${i}]crop=${box.width}:${box.height}:${box.x}:${box.y},format=gray,trim=duration=${len}[m${i}]`,
-      `[p${i}][m${i}]alphamerge[q${i}]`
-    )
-  })
-  // The panels rise into place as the frame fades in from the stage colour; before leads after by a beat.
-  const rise = (i: number) =>
-    look ? `${boxes[i].y}` : `${boxes[i].y}+${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
-  chains.push(
-    `[s0][q0]overlay=x=${boxes[0].x}:y='${rise(0)}':eval=frame:format=gbrp[s1]`,
-    `[s1][q1]overlay=x=${boxes[1].x}:y='${rise(1)}':eval=frame:format=gbrp${look ? '[staged]' : '[s2]'}`
-  )
-  if (!look)
-    chains.push(
-    `color=c=${bg}:s=${out.width}x${out.height}:r=${fps}:d=${len},format=gbrp[bg]`,
-    `[s2][bg]blend=all_expr='A+(B-A)*(${eased(
-      1,
-      [
-        { at: 0, to: 0 },
-        { at: fadeOut, to: 1 },
-      ],
-      motion
-    )})':` + `enable='lt(t,${S})+gte(t,${fadeOut.toFixed(3)})'[staged]`
-  )
-  // 5. The captions: the look's own, or cards in a band under the stage (its colours) or over its bottom.
-  const cueTexts = comparisonCues(scene.captions ?? {}, {
+
+  const cues = comparisonCues(scene.captions ?? {}, {
     sequential,
     beforeStart: starts[0],
     beforeEnd: ends[0],
     settled,
     total,
   })
-  const cueContext = await browser.newContext({ deviceScaleFactor: look ? 1 : scale })
-  let files: string[] = []
-  let words: { inputs: string[]; chains: string[] } | undefined
-  try {
-    if (look) {
-      const { resolved, layout, page } = look
-      const headline = scene.headline ?? ''
-      const prompt = scene.headlineStyle === 'prompt'
-      const notes = notesOf(scene)
-      const drawn = await renderLook(cueContext, resolved, layout, {
-        dir: options.workDir,
-        page,
-        cues: layout.headline || !headline ? cueTexts : [{ title: headline, start: 0, end: total }],
-        end: total,
-        fps,
-        words: {
-          html: pairHtml(layout, notes, headline, prompt),
-          css: pairCss(layout.format),
-          fonts: prompt || notes.some(note => note.code) ? ['Geist Mono'] : [],
-          dress: dressPair,
-        },
-      })
-      if (drawn.captions && layout.captions)
-        words = lookCaptionFilter({
-          source: '[staged]',
-          list: drawn.captions,
-          box: layout.captions,
-          input: 4,
-          fps,
-          output: '[v]',
-        })
-      else chains.push('[staged]format=yuv420p[v]')
-    } else files = await renderCaptionCards(cueContext, cueTexts, {
-      dir: options.workDir,
-      width: stage.width,
-      height: bandHeight(stage.height),
-      place,
-      theme: scene.stage?.theme ?? 'light',
-    })
-  } finally {
-    await cueContext.close()
-  }
-  const cues = cueTexts.map((cue, i) => ({ ...cue, file: files[i] ?? '' }))
-  const captioned = look ? (words ?? { inputs: [], chains: [] }) : captionFilter({
-    source: '[staged]',
-    size: out,
-    cues,
-    firstInput: 4,
-    band: cues.length && place === 'band' ? even(bandHeight(stage.height) * scale) : 0,
-    bg: theme.bg,
-    end: total,
-    fps,
-  })
-  chains.push(...captioned.chains)
   for (const warning of captionWarnings(cues)) console.warn(`  ${warning}`)
-  // The click sound: each side's presses where that side plays.
-  const [pressesBefore, pressesAfter] = clips.map((clip, i) =>
-    (clip.clicks ?? []).map(time => starts[i] + time)
+  const context = await browser.newContext({ deviceScaleFactor: bg ? scale : 1 })
+  const { stage, mask, addCards } = await draw(context, { cues, end: total, fps }).finally(() => context.close())
+
+  // Each clip padded with its own first and last frame, cut to its rounded box, laid on the stage.
+  const graph = new Graph(fps, total)
+  const flat = `color=c=0x${bg?.slice(1)}:r=${fps}:d=${len}`
+  const isLit = !bg && sequential // the spotlight fades a side toward the look's own ground
+  graph.add(
+    `[${graph.still(stage)}:v]scale=${size.width}:${size.height},trim=duration=${len},format=gbrp${isLit ? ',split=3[s0][back0][back1]' : '[s0]'}`,
+    `[${graph.still(mask)}:v]split[mask0][mask1]`
   )
-  const audio = clickTrack(
-    options.director?.clickSound,
-    sequential ? [...pressesBefore, ...pressesAfter] : mergeClicks(pressesBefore, pressesAfter),
-    total,
-    join(options.workDir, 'clicks.wav'),
-    4 + captioned.inputs.filter(arg => arg === '-i').length
-  )
-  const filterFile = join(options.workDir, 'filter.txt')
-  writeFileSync(filterFile, chains.join(';\n'))
-  const still = (file: string) => [
-    '-framerate',
-    String(fps),
-    '-loop',
-    '1',
-    '-t',
-    total.toFixed(3),
-    '-i',
-    file,
+  // Sequential: a spotlight. The side that is not playing sits faded toward the stage, and the fade moves
+  // across as the turn passes; at the end both come back up to compare.
+  const dims = [
+    eased(0, [{ at: ends[0], to: DIM }, { at: ends[1], to: 0 }], motion),
+    eased(DIM, [{ at: starts[1] - S, to: 0 }], motion),
   ]
-  execFileSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-loglevel',
-      'error',
-      ...still(stagePng),
-      '-i',
-      before.file,
-      '-i',
-      after.file,
-      ...still(maskPng),
-      ...captioned.inputs,
-      ...audio.inputs,
-      installedFilterFileOption(),
-      filterFile,
-      '-map',
-      '[v]',
-      ...audio.output,
-      '-t',
-      total.toFixed(3),
-      '-c:v',
-      'libx264',
-      '-preset',
-      options.encode.preset,
-      '-crf',
-      String(options.encode.crf),
-      '-tune',
-      'animation',
-      '-movflags',
-      '+faststart',
-      outFile,
-    ],
-    { stdio: 'inherit' }
-  )
+  clips.forEach((clip, i) => {
+    const { x, y, width, height } = boxes[i]
+    const crop = `crop=${width}:${height}:${x}:${y}`
+    graph.add(
+      `[${graph.input('-i', clip.file)}:v]fps=${fps},scale=${width}:${height}:flags=lanczos,` +
+        `tpad=start_duration=${starts[i].toFixed(3)}:start_mode=clone:stop_duration=${len}:stop_mode=clone,` +
+        `trim=duration=${len},setpts=PTS-STARTPTS,format=gbrp[r${i}]`
+    )
+    if (sequential)
+      graph.add(
+        bg ? `${flat}:s=${width}x${height},format=gbrp[c${i}]` : `[back${i}]${crop}[c${i}]`,
+        `[r${i}][c${i}]blend=all_expr='A+(B-A)*(${dims[i]})',format=rgba[p${i}]`
+      )
+    else graph.add(`[r${i}]format=rgba[p${i}]`)
+    // On a plain stage the panels rise into place as the frame fades in; before leads after by a beat.
+    const rise = `${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
+    graph.add(
+      `[mask${i}]${crop},format=gray,trim=duration=${len}[m${i}]`,
+      `[p${i}][m${i}]alphamerge[q${i}]`,
+      `[s${i}][q${i}]overlay=x=${x}:y='${bg ? `${y}+${rise}` : y}':eval=frame:format=gbrp[s${i + 1}]`
+    )
+  })
+  if (bg) {
+    const veil = eased(1, [{ at: 0, to: 0 }, { at: fadeOut, to: 1 }], motion)
+    graph.add(
+      `${flat}:s=${size.width}x${size.height},format=gbrp[bg]`,
+      `[s2][bg]blend=all_expr='A+(B-A)*(${veil})':enable='lt(t,${S})+gte(t,${fadeOut.toFixed(3)})'[staged]`
+    )
+  }
+  graph.add(`${addCards(graph, bg ? '[staged]' : '[s2]')}format=yuv420p[v]`)
+
+  // The click sound: each side's presses where that side plays.
+  const [first, second] = clips.map((clip, i) => (clip.clicks ?? []).map(time => starts[i] + time))
+  const presses = sequential ? [...first, ...second] : mergeClicks(first, second)
+  const audio = clickTrack(clickSound, presses, total, join(options.workDir, 'clicks.wav'), graph.count)
+  graph.encode('[v]', outFile, options.workDir, { ...options.encode, audio })
   writeSrt(outFile, cues)
-  // The cover is the last frame before the fade out: both outcomes side by side.
-  execFileSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-loglevel',
-      'error',
-      '-ss',
-      cover.toFixed(3),
-      '-i',
-      outFile,
-      '-frames:v',
-      '1',
-      '-q:v',
-      '2',
-      outFile.replace(/\.mp4$/, '.jpg'),
-    ],
-    { stdio: 'inherit' }
-  )
+  // The last frame before the fade out: both outcomes side by side.
+  writeCover(outFile, '-ss', (bg ? fadeOut - 0.05 : total - 0.1).toFixed(3))
   return total
 }

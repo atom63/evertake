@@ -3,11 +3,12 @@
  * out which scenes changed, lays each changed scene's two videos side by side, makes GIF previews and writes the
  * comment the GitHub Action posts. The pure parts (`classify`, `prComment`) are tested in scripts/self-check.ts.
  */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Browser } from 'playwright'
 import { composeComparison } from './compare.ts'
+import { ffmpeg, probe } from './ffmpeg.ts'
 
 /** What one recording run wrote, from `evertake --manifest <file>`. */
 export interface Manifest {
@@ -133,12 +134,8 @@ export function prComment(
         lines.push('', 'Recorded on the base branch, not on this one.')
         continue
       }
-      const seconds =
-        row.seconds !== undefined
-          ? row.baseSeconds !== undefined
-            ? `${row.baseSeconds.toFixed(1)} s → ${row.seconds.toFixed(1)} s`
-            : `${row.seconds.toFixed(1)} s`
-          : ''
+      const lengths = row.seconds === undefined ? [] : [row.baseSeconds, row.seconds].filter(s => s !== undefined)
+      const seconds = lengths.map(length => `${length.toFixed(1)} s`).join(' → ')
       const gif = row.gif && url(row.gif)
       const video = row.video && url(row.video)
       if (gif) {
@@ -173,52 +170,12 @@ export function prComment(
 
 // ---------- the side effects: ffmpeg and the browser ----------
 
-function probe(file: string) {
-  const out = execFileSync(
-    'ffprobe',
-    [
-      '-v',
-      'error',
-      '-select_streams',
-      'v:0',
-      '-show_entries',
-      'stream=width,height:format=duration',
-      '-of',
-      'json',
-      file,
-    ],
-    { encoding: 'utf8' }
-  )
-  const json = JSON.parse(out) as {
-    streams: { width: number; height: number }[]
-    format: { duration: string }
-  }
-  return {
-    width: json.streams[0].width,
-    height: json.streams[0].height,
-    seconds: Number(json.format.duration),
-  }
-}
-
 /** Mean SSIM of the two videos, sampled at 4 fps and 480 px wide, over the shorter one. */
-export function videoSsim(a: string, b: string): number {
-  const run = spawnSync(
-    'ffmpeg',
-    [
-      '-hide_banner',
-      '-i',
-      a,
-      '-i',
-      b,
-      '-lavfi',
-      '[0:v]fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p[a];' +
-        '[1:v]fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p[b];[a][b]ssim=shortest=1',
-      '-f',
-      'null',
-      '-',
-    ],
-    { encoding: 'utf8' }
-  )
+function videoSsim(a: string, b: string): number {
+  const sample = 'fps=4,scale=480:270:force_original_aspect_ratio=disable,format=yuv420p'
+  const graph = `[0:v]${sample}[a];[1:v]${sample}[b];[a][b]ssim=shortest=1`
+  const args = ['-hide_banner', '-i', a, '-i', b, '-lavfi', graph, '-f', 'null', '-']
+  const run = spawnSync('ffmpeg', args, { encoding: 'utf8' })
   const match = /All:([\d.]+)/.exec(run.stderr)
   if (!match) throw new Error(`ffmpeg ssim failed: ${run.stderr.slice(-400)}`)
   return Number(match[1])
@@ -226,23 +183,11 @@ export function videoSsim(a: string, b: string): number {
 
 /** A GIF preview for the comment: 12 fps, `width` px, one palette for the whole clip. */
 export function makeGif(video: string, gif: string, width = 720) {
-  execFileSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-loglevel',
-      'error',
-      '-i',
-      video,
-      '-vf',
-      `fps=12,scale=${width}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`,
-      gif,
-    ],
-    { stdio: 'inherit' }
-  )
+  const palette = 'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4'
+  ffmpeg('-i', video, '-vf', `fps=12,scale=${width}:-2:flags=lanczos,${palette}`, gif)
 }
 
-export function readManifest(file: string): Manifest | undefined {
+function readManifest(file: string): Manifest | undefined {
   if (!existsSync(file)) return undefined
   const manifest = JSON.parse(readFileSync(file, 'utf8')) as Manifest
   if (manifest.version !== 1) throw new Error(`${file}: unknown manifest version ${manifest.version}`)
@@ -340,12 +285,7 @@ export async function runPr(browser: Browser, options: PrOptions): Promise<PrRow
   }
   writeFileSync(
     join(out, 'comment.md'),
-    prComment(rows, {
-      mediaUrl: options.mediaUrl,
-      runUrl: options.runUrl,
-      sha: options.sha,
-      baseNote: options.baseNote,
-    })
+    prComment(rows, options)
   )
   writeFileSync(join(out, 'summary.json'), `${JSON.stringify({ rows }, null, 2)}\n`)
   return rows

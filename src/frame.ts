@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import type { BrowserContext } from 'playwright'
+import { type Box, escape, onPage, place, SANS, type Size } from './draw.ts'
+import type { Graph } from './ffmpeg.ts'
 
 /**
  * The frame around a recording: the page drawn as a window on a background, the way launch videos show a product.
@@ -96,11 +98,11 @@ export function resolveFrame(value: FrameStyle | FrameOptions | false | undefine
 }
 
 export interface FrameLayout {
-  stage: { width: number; height: number }
+  stage: Size
   /** The window, chrome included. */
-  window: { x: number; y: number; width: number; height: number }
+  window: Box
   /** Where the video goes, inside the window. */
-  content: { x: number; y: number; width: number; height: number }
+  content: Box
   radius: number
   border: number
   bar: number
@@ -113,7 +115,7 @@ export interface FrameLayout {
  */
 export function frameLayout(
   style: Exclude<FrameStyle, 'none'>,
-  stage: { width: number; height: number },
+  stage: Size,
   heightOf: (width: number) => number
 ): FrameLayout {
   const spec = SPECS[style]
@@ -124,21 +126,17 @@ export function frameLayout(
   const bar = px(spec.bar)
   const room = { width: stage.width - 2 * px(spec.pad.x), height: stage.height - 2 * px(spec.pad.y) }
   const even = (n: number) => Math.floor(n / 2) * 2
-  let width = even(room.width - 2 * border)
-  // Shrink until the content (and the chrome around it) fits the room's height too.
   const ratio = heightOf(1000) / 1000
-  const fit = even((room.height - 2 * border - bar) / ratio)
-  if (fit < width) width = fit
+  let width = Math.min(even(room.width - 2 * border), even((room.height - 2 * border - bar) / ratio))
+  // Shrink until the content (and the chrome around it) fits the room's height too.
   while (width > 2 && heightOf(width) + 2 * border + bar > room.height) width -= 2
   const height = heightOf(width)
+  const outer = { width: width + 2 * border, height: height + 2 * border + bar }
   const window = {
-    width: width + 2 * border,
-    height: height + 2 * border + bar,
-    x: 0,
-    y: 0,
+    ...outer,
+    x: Math.round((stage.width - outer.width) / 2),
+    y: Math.round((stage.height - outer.height) / 2),
   }
-  window.x = Math.round((stage.width - window.width) / 2)
-  window.y = Math.round((stage.height - window.height) / 2)
   return {
     stage,
     window,
@@ -148,11 +146,6 @@ export function frameLayout(
     bar,
   }
 }
-
-const SANS = `Inter, Geist, system-ui, -apple-system, 'Segoe UI', sans-serif`
-
-const escape = (text: string) =>
-  text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** The address the browser bar shows: host and path, no scheme, no query. */
 export function barAddress(url: string) {
@@ -172,97 +165,59 @@ export function barAddress(url: string) {
  */
 export async function renderFrame(context: BrowserContext, frame: Frame, layout: FrameLayout, dir: string) {
   const { stage, window, content, radius, border, bar } = layout
-  const box = (b: { x: number; y: number; width: number; height: number }) =>
-    `left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px`
-  let chrome = ''
-  let ground = ''
-  if (frame.style === 'studio') {
-    const theme = THEMES.studio[frame.theme]
-    ground = theme.ground
-    chrome = `<div style="position:absolute;${box(window)};border-radius:${radius}px;box-shadow:${theme.shadow}"></div>`
-  } else if (frame.style === 'browser') {
-    const theme = THEMES.browser[frame.theme]
-    ground = theme.ground
+  const { ground, ...theme } = THEMES[frame.style][frame.theme]
+  const outline = 'border' in theme ? `inset 0 0 0 ${border}px ${theme.border}` : theme.shadow
+  let chrome = `<div style="${place(window)};border-radius:${radius}px;box-shadow:${outline}"></div>`
+  if ('bar' in theme) {
     const u = bar / 36
     const dot = `<i style="width:${11 * u}px;height:${11 * u}px;border-radius:50%;background:${theme.dot}"></i>`
-    const address = escape(frame.url ?? '')
-    chrome = `<div style="position:absolute;${box(window)};border-radius:${radius}px;box-shadow:${theme.shadow}"></div>
-      <div style="position:absolute;${box({ ...window, height: bar })};border-radius:${radius}px ${radius}px 0 0;
+    chrome += `<div style="${place({ ...window, height: bar })};border-radius:${radius}px ${radius}px 0 0;
         background:${theme.bar};box-shadow:inset 0 -1px 0 ${theme.line};display:flex;align-items:center;
         gap:${8 * u}px;padding:0 ${14 * u}px;box-sizing:border-box">
         ${dot}${dot}${dot}
         <span style="margin:0 auto;width:${Math.min(300 * u, window.width * 0.45)}px;height:${22 * u}px;
           border-radius:${6 * u}px;background:${theme.pill};box-shadow:inset 0 0 0 1px ${theme.line};
           display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;
-          font:${11 * u}px/1 ${SANS};color:${theme.text}">${address}</span>
+          font:${11 * u}px/1 ${SANS};color:${theme.text}">${escape(frame.url ?? '')}</span>
         <i style="width:${49 * u}px"></i>
       </div>`
-  } else {
-    const theme = THEMES.bare[frame.theme]
-    ground = theme.ground
-    chrome = `<div style="position:absolute;${box(window)};border-radius:${radius}px;
-      box-shadow:inset 0 0 0 ${border}px ${theme.border}"></div>`
   }
   // The content's own corners: the window's, less the border; square at the top under a browser bar.
   const inner = Math.max(0, radius - border)
   const corners = bar ? `0 0 ${inner}px ${inner}px` : `${inner}px`
-  const page = await context.newPage()
-  try {
-    await page.setViewportSize(stage)
-    const draw = (body: string, background: string) =>
-      page.setContent(`<!doctype html><meta charset="utf-8"><style>
+  const mask = `<div style="${place(content)};border-radius:${corners};background:#fff"></div>`
+  return onPage(context, stage, async page => {
+    const shoot = async (name: string, body: string, background: string) => {
+      await page.setContent(`<!doctype html><meta charset="utf-8"><style>
         html, body { margin: 0; width: ${stage.width}px; height: ${stage.height}px; overflow: hidden; }
         body { position: relative; background: ${background}; }
+        body > div { position: absolute; }
         i { display: block; flex: none; }
       </style>${body}`)
-    await draw(chrome, frame.background ?? ground)
-    await page.evaluate(() => document.fonts.ready)
-    const stageFile = join(dir, 'frame-stage.png')
-    await page.screenshot({ path: stageFile, scale: 'css' })
-    await draw(`<div style="position:absolute;${box(content)};border-radius:${corners};background:#fff"></div>`, '#000')
-    const maskFile = join(dir, 'frame-mask.png')
-    await page.screenshot({ path: maskFile, scale: 'css' })
-    return { stage: stageFile, mask: maskFile }
-  } finally {
-    await page.close()
-  }
+      await page.evaluate(() => document.fonts.ready)
+      const path = join(dir, name)
+      await page.screenshot({ path, scale: 'css' })
+      return path
+    }
+    return {
+      stage: await shoot('frame-stage.png', chrome, frame.background ?? ground),
+      mask: await shoot('frame-mask.png', mask, '#000'),
+    }
+  })
 }
 
 /**
- * ffmpeg chains that put `[source]` (the content, at the layout's content size) into the frame: the mask, cut to
- * the `content` box, becomes its alpha, and the result goes over the stage. The stage and mask are looped still
- * inputs at `firstInput` and the next index. Out to `[output]` in yuv420p.
+ * Puts the video at `source` (at the layout's content size) into its frame and returns the label of the result, in
+ * yuv420p: the mask, cut to the `content` box, becomes its alpha, and it goes over the stage.
  */
-export function frameFilter(options: {
-  source: string
-  content: FrameLayout['content']
-  files: { stage: string; mask: string }
-  firstInput: number
-  end: number
-  fps: number
-  output: string
-}) {
-  const { content } = options
-  const still = (file: string) => [
-    '-framerate',
-    String(options.fps),
-    '-loop',
-    '1',
-    '-t',
-    options.end.toFixed(3),
-    '-i',
-    file,
-  ]
-  const s = options.firstInput
-  const m = options.firstInput + 1
-  return {
-    inputs: [...still(options.files.stage), ...still(options.files.mask)],
-    chains: [
-      `[${m}:v]crop=${content.width}:${content.height}:${content.x}:${content.y},format=gray[fmask]`,
-      `${options.source}format=rgba[fsrc]`,
-      `[fsrc][fmask]alphamerge[fcut]`,
-      `[${s}:v]format=rgba[fstage]`,
-      `[fstage][fcut]overlay=${content.x}:${content.y}:shortest=1:format=auto,format=yuv420p${options.output}`,
-    ],
-  }
+export function addFrame(graph: Graph, source: string, content: Box, files: { stage: string; mask: string }) {
+  const { x, y, width, height } = content
+  graph.add(
+    `[${graph.still(files.mask)}:v]crop=${width}:${height}:${x}:${y},format=gray[fmask]`,
+    `${source}format=rgba[fsrc]`,
+    `[fsrc][fmask]alphamerge[fcut]`,
+    `[${graph.still(files.stage)}:v]format=rgba[fstage]`,
+    `[fstage][fcut]overlay=${x}:${y}:shortest=1:format=auto,format=yuv420p[framed]`
+  )
+  return '[framed]'
 }

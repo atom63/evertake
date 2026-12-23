@@ -1,4 +1,30 @@
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+/** Runs ffmpeg quietly, over any file that is there. */
+export const ffmpeg = (...args: string[]) =>
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' })
+
+export function hasFfmpeg() {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A video's size, and its length in seconds. */
+export function probe(file: string) {
+  const entries = 'stream=width,height:format=duration'
+  const args = ['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', 'json', file]
+  const { streams, format } = JSON.parse(execFileSync('ffprobe', args, { encoding: 'utf8' })) as {
+    streams: { width: number; height: number }[]
+    format: { duration: string }
+  }
+  return { ...streams[0], seconds: Number(format.duration) }
+}
 
 /**
  * The ffmpeg option that reads a filtergraph from a file. FFmpeg 7 reads any option's value from a file as
@@ -12,12 +38,81 @@ export function filterFileOption(help: string): string {
 let installed: string | undefined
 
 /** `filterFileOption` for the ffmpeg on PATH, asked once per process. */
-export function installedFilterFileOption(): string {
+function installedFilterFileOption(): string {
   installed ??= filterFileOption(
-    execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], {
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    })
+    execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   )
   return installed
 }
+
+/**
+ * Pictures as one video, by ffmpeg's concat demuxer: each file for so many seconds, the last one held. A still
+ * image's timestamps are on its demuxer's clock, 1/25 s unless told otherwise: that rounded every frame to 40 ms steps
+ * and the fps filter then dropped most of them. 1/6000 s holds a 60 fps grid exactly.
+ */
+export function writePictureList(list: string, pictures: { file: string; seconds: number }[]) {
+  const entry = (file: string) => `file '${file}'\noption framerate 6000`
+  const lines = pictures.map(({ file, seconds }) => `${entry(file)}\nduration ${seconds.toFixed(6)}`)
+  writeFileSync(list, [...lines, entry(pictures[pictures.length - 1].file)].join('\n'))
+}
+
+/** A filtergraph being put together, with its inputs. `end` is the video's length in seconds. */
+export class Graph {
+  readonly inputs: string[] = []
+  readonly chains: string[] = []
+  readonly fps: number
+  readonly end: number
+  /** How many inputs there are: the number of the next one. */
+  count = 0
+
+  constructor(fps: number, end: number) {
+    this.fps = fps
+    this.end = end
+  }
+
+  /** Adds an input, by the arguments that name it, and returns its number. */
+  input(...args: string[]) {
+    this.inputs.push(...args)
+    return this.count++
+  }
+
+  /** A picture held for `seconds`. */
+  still(file: string, seconds = this.end) {
+    return this.input('-framerate', String(this.fps), '-loop', '1', '-t', seconds.toFixed(3), '-i', file)
+  }
+
+  /** A list from `writePictureList`. */
+  pictures(list: string) {
+    return this.input('-f', 'concat', '-safe', '0', '-i', list)
+  }
+
+  add(...chains: string[]) {
+    this.chains.push(...chains)
+  }
+
+  /** Encodes the picture at `label` to H.264, with `audio` a track's input and output arguments. */
+  encode(
+    label: string,
+    outFile: string,
+    dir: string,
+    options: { preset: string; crf: number; audio: { inputs: string[]; output: string[] } }
+  ) {
+    const { preset, crf, audio } = options
+    const filter = join(dir, 'filter.txt')
+    writeFileSync(filter, this.chains.join(';\n'))
+    ffmpeg(
+      // Frames come in more than one size: keep the filters running across the changes.
+      ...['-reinit_filter', '0', ...this.inputs, ...audio.inputs],
+      ...[installedFilterFileOption(), filter, '-map', label, ...audio.output],
+      ...['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-tune', 'animation'],
+      // A picture list repeats its last picture; ffmpeg 9 holds that repeat for its full duration too.
+      ...['-movflags', '+faststart', '-t', this.end.toFixed(3), outFile]
+    )
+  }
+}
+
+export const coverOf = (video: string) => video.replace(/\.mp4$/, '.jpg')
+
+/** Writes a video's JPEG cover: its frame at `seek` (`-ss <seconds>` or `-sseof -<seconds>`). */
+export const writeCover = (video: string, ...seek: [string, string]) =>
+  ffmpeg(...seek, '-i', video, '-frames:v', '1', '-q:v', '2', coverOf(video))
