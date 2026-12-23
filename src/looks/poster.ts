@@ -27,7 +27,9 @@ export const poster: Look = {
   },
   fonts: ['Bricolage Grotesque'],
   css: ({ format }) => `
-    main { background: var(--accent); }
+    main { background: var(--accent); --on-mark: var(--accent); }
+    .note { align-items: flex-start; }
+    .headline { justify-content: flex-start; }
     .captions { --title: oklch(from var(--accent) .97 calc(min(c, .12) * .8) calc(h - 40));
       --detail: oklch(from var(--accent) .87 calc(min(c, .12) * .95) calc(h - 18));
       font: 800 calc(150px * var(--fit))/.96 'Bricolage Grotesque', system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;

@@ -28,7 +28,8 @@ export const aura: Look = {
   },
   fonts: ['Geist'],
   css: ({ format, stage }) => `
-    main { background: oklch(from var(--accent) .82 calc(min(c, .13) * .45) h); }
+    main { --mark: oklch(from var(--accent) min(l, .52) c h); --on-mark: #fff; --mark-text: oklch(from var(--accent) min(l, .45) c h);
+      background: oklch(from var(--accent) .82 calc(min(c, .13) * .45) h); }
     .light { position: absolute; border-radius: 50%; filter: blur(${Math.max(stage.width, stage.height) * 0.095}px); }
     .light:nth-child(1) { width: 70%; height: 90%; left: -18%; top: -38%;
       background: oklch(from var(--accent) .95 calc(min(c, .13) * .37) calc(h - 37)); }
@@ -38,6 +39,7 @@ export const aura: Look = {
       background: oklch(from var(--accent) .84 calc(min(c, .13) * .66) h); }
     .light:nth-child(4) { width: 58%; height: 66%; right: -10%; bottom: -28%;
       background: oklch(from var(--accent) .92 calc(min(c, .13) * .55) calc(h - 76)); }
+    .code, .label[data-pill=before], .label[data-verdict=bad] .icon { background: rgb(255 255 255 / .42); }
     .window::before { content: ''; position: absolute; inset: -12px; border-radius: calc(var(--r) + 12px);
       background: rgb(255 255 255 / .34); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .5),
         0 50px 110px -10px oklch(from var(--accent) .28 calc(min(c, .13) * .5) h / .42),

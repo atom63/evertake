@@ -29,12 +29,19 @@ export const blueprint: Look = {
   },
   fonts: ['Geist', 'Geist Mono'],
   css: ({ format, window }) => `
-    main { --ink: #17201c; --paper: #eef0ee; background: var(--paper) radial-gradient(circle at 1px 1px, rgb(23 32 28 / .19) 1px, transparent 1.2px)
+    main { --mark: oklch(from var(--accent) min(l, .52) c h); --on-mark: #fff; --mark-text: oklch(from var(--accent) min(l, .45) c h);
+      --ink: #17201c; --paper: #eef0ee; background: var(--paper) radial-gradient(circle at 1px 1px, rgb(23 32 28 / .19) 1px, transparent 1.2px)
       ${window.x % GRID}px ${window.y % GRID}px / ${GRID}px ${GRID}px; }
+    .note { align-items: flex-start; }
+    .label, .label .icon, .code { border-radius: 0 !important; }
+    .label[data-verdict], .code { background: var(--paper); }
+    .code { box-shadow: inset 0 0 0 1px rgb(23 32 28 / .2); }
+    .headline { justify-content: flex-start; padding-left: var(--inset); }
+    .headline span { background: var(--paper); padding-right: .3em; }
     .guide { position: absolute; background: var(--ink); opacity: .2; }
     .corner { position: absolute; width: 25px; height: 25px; border: 0 solid var(--ink); }
     .window { box-shadow: 0 0 0 1px rgb(23 32 28 / .33); }
-    .size { position: absolute; left: 50%; top: calc(var(--y) - ${format === 'tall' ? 60 : 52}px); transform: translate(-50%, -50%); padding: 6px 10px;
+    .size { position: absolute; left: 50%; top: calc(var(--y) - ${format === 'tall' ? 60 : 52}px); transform: translate(-50%, -50%); white-space: nowrap; padding: 6px 10px;
       background: var(--paper); color: #4c5752; font: 500 ${format === 'wide' ? 20 : 25}px/1 'Geist Mono', monospace; }
     .captions { font: 600 calc(${TYPE[format]}px * var(--fit))/1.15 Geist, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
       letter-spacing: -.025em; color: var(--ink); }
@@ -49,22 +56,40 @@ export const blueprint: Look = {
       color: oklch(from var(--accent) min(l, .52) c h); animation: blueprint-type .5s steps(16) .15s both; }
     @keyframes blueprint-in { from { opacity: 0; } }
     @keyframes blueprint-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }`,
-  ground: ({ window, page }) => {
-    const xs = [window.x - 1, window.x + window.width]
-    const ys = [window.y - 1, window.y + window.height]
-    const guides =
-      xs
-        .map(x => `<i class="guide" style="left:${x}px;top:0;width:1px;height:${ys[1]}px"></i>`)
-        .join('') +
-      ys.map(y => `<i class="guide" style="left:0;top:${y}px;width:100%;height:1px"></i>`).join('')
-    const corners = xs
-      .flatMap((x, right) =>
-        ys.map((y, low) => {
-          const sides = `border-${right ? 'left' : 'right'}-width:1px;border-${low ? 'top' : 'bottom'}-width:1px`
-          return `<i class="corner" style="left:${right ? x : x - 24}px;top:${low ? y : y - 24}px;${sides}"></i>`
-        })
+  ground: ({ windows, page }) => {
+    // Windows in a row share their horizontal guides, stacked ones their vertical guides.
+    const ys = new Set(windows.flatMap(({ y, height }) => [y - 1, y + height]))
+    const xs = new Set(windows.flatMap(({ x, width }) => [x - 1, x + width]))
+    const foot = Math.max(...ys)
+    const guides = [
+      ...[...xs].map(x => `left:${x}px;top:0;width:1px;height:${foot}px`),
+      ...[...ys].map(y => `left:0;top:${y}px;width:100%;height:1px`),
+    ]
+      .map(style => `<i class="guide" style="${style}"></i>`)
+      .join('')
+    const corners = windows
+      .flatMap(({ x, y, width, height }) =>
+        [x - 1, x + width].flatMap((left, right) =>
+          [y - 1, y + height].map((top, low) => {
+            const sides = `border-${right ? 'left' : 'right'}-width:1px;border-${low ? 'top' : 'bottom'}-width:1px`
+            return `<i class="corner" style="left:${right ? left : left - 24}px;top:${low ? top : top - 24}px;${sides}"></i>`
+          })
+        )
       )
       .join('')
-    return `${guides}${corners}<div class="size">${page.width} × ${page.height}</div>`
+    const sizes = windows
+      // A narrow window's label needs the whole line.
+      .filter(({ width }) => width > 560)
+      .map(
+        // Over a window; in a comparison at the far end of its label.
+        ({ x, y, width, height }) =>
+          `<div class="size" style="${
+            windows.length > 1
+              ? `left:${x + width}px;top:${y + height + 44}px;transform:translate(-100%, -50%);padding-right:0`
+              : `left:${x + width / 2}px`
+          }">${page.width} × ${page.height}</div>`
+      )
+      .join('')
+    return `${guides}${corners}${sizes}`
   },
 }

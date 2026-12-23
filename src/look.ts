@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
-import type { BrowserContext } from 'playwright'
+import type { BrowserContext, Page } from 'playwright'
 import type { CaptionCue } from './captions.ts'
 import type { CursorOptions } from './cursor.ts'
 import type { KeyStyle } from './keys.ts'
@@ -50,7 +50,10 @@ export interface LookFont {
 export interface LookContext {
   format: Format
   stage: { width: number; height: number }
+  /** The window, or the box around both in a comparison. */
   window: Box
+  /** Each window: one, or a comparison's before and after. */
+  windows: Box[]
   /** The page's size in CSS pixels. */
   page: { width: number; height: number }
 }
@@ -73,6 +76,9 @@ export interface Look {
    * the moment the caption starts, and fades it out at its end. Sizes in `em` follow `.captions`, whose `font-size`
    * must be `calc(<size> * var(--fit))`. In a `list`, `--on` goes 0 → 1 while a caption is current and `--done`
    * runs 0 → 1 over its time.
+   *
+   * A comparison has two `.window`s, so style that class rather than one place, and its words need nothing: see
+   * `src/pair.ts` for the classes and colours a look can change.
    */
   css: (context: LookContext) => string
   /** HTML behind the window. */
@@ -130,6 +136,8 @@ export interface LookLayout {
   scale: number
   /** The window in output pixels, even. */
   content: Box
+  /** A comparison's two windows in output pixels, even; `content` is the box around them. */
+  windows?: Box[]
   /** The captions' box in output pixels, even; none when the video has no captions. */
   captions?: Box
   /** The window's corners in stage pixels, as CSS. */
@@ -291,19 +299,26 @@ export async function renderLook(
     cues: CaptionCue[]
     end: number
     fps: number
+    /** A comparison's words around its windows, and what to do once their fonts are in. */
+    words?: { html: string; css: string; fonts: string[]; dress: (page: Page) => Promise<void> }
   }
 ) {
   const { look, accent } = resolved
   const { size, scale, content, corners } = layout
   const stage = STAGES[layout.format]
   // Back in stage pixels from the rounded output, so what the look draws meets the video exactly.
-  const window: Box = {
-    x: content.x / scale,
-    y: content.y / scale,
-    width: content.width / scale,
-    height: content.height / scale,
-  }
-  const about: LookContext = { format: layout.format, stage, window, page: options.page }
+  const onStage = (box: Box): Box => ({
+    x: box.x / scale,
+    y: box.y / scale,
+    width: box.width / scale,
+    height: box.height / scale,
+  })
+  const window = onStage(content)
+  const windows = (layout.windows ?? [content]).map(onStage)
+  // A grounded window is square where it meets the stage's bottom edge.
+  const cornersOf = (box: Box) =>
+    look.grounded && layout.windows && box.y + box.height > stage.height - 2 ? `${corners} ${corners} 0 0` : corners
+  const about: LookContext = { format: layout.format, stage, window, windows, page: options.page }
   const page = await context.newPage()
   try {
     await page.setViewportSize(size)
@@ -321,12 +336,13 @@ export async function renderLook(
           `<div class="caption"><u><i></i></u><b>${escape(cue.title)}</b><em>${escape(cue.detail ?? '')}</em></div>`
       )
       .join('')
-    await page.setContent(`<!doctype html><meta charset="utf-8"><style>${fontFaces(look.fonts)}
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>${fontFaces([...new Set([...(look.fonts ?? []), ...(options.words?.fonts ?? [])])])}
       *, *::before, *::after { box-sizing: border-box; }
       ${base}
       body { --accent: ${accent}; --x: ${window.x}px; --y: ${window.y}px; --w: ${window.width}px; --h: ${window.height}px;
         --r: ${corners}; -webkit-font-smoothing: antialiased; }
-      .window { position: absolute; ${px(window)}; border-radius: var(--r); }
+      .window { position: absolute; border-radius: var(--r); }
+      ${options.words?.css ?? ''}
       .captions { --fit: 1; position: absolute; ${px(box)}; }
       .captions u { display: none; }
       .captions b, .captions em { font-style: normal; font-weight: inherit; }
@@ -334,7 +350,12 @@ export async function renderLook(
       ${look.list ? '.list { position: absolute; inset: 0; display: flex; flex-direction: column; }' : '.list { display: contents; } .caption { position: absolute; inset: 0; }'}
       .captions * { animation-play-state: paused !important; }
       ${look.css(about)}
-    </style><body><main>${look.ground?.(about) ?? ''}<div class="window"></div><div class="captions"><div class="list">${captions}</div></div></main>`)
+    </style><body><main>${look.ground?.(about) ?? ''}${windows
+      .map(
+        box =>
+          `<div class="window" style="${px(box)};--x:${box.x}px;--y:${box.y}px;--w:${box.width}px;--h:${box.height}px;--r:${cornersOf(box)}"></div>`
+      )
+      .join('')}${options.words?.html ?? ''}<div class="captions"><div class="list">${captions}</div></div></main>`)
     // Load what the look names, then draw: a face that is only asked for on screen can miss the first picture.
     await page.evaluate(async color => {
       await Promise.all([...document.fonts].map(font => font.load()))
@@ -344,6 +365,7 @@ export async function renderLook(
       const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
       document.body.toggleAttribute('data-pale', (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6)
     }, accent)
+    await options.words?.dress(page)
 
     // The entrance's length, with every caption at its end state for measuring.
     const settle = await page.evaluate(() => {
@@ -474,7 +496,9 @@ export async function renderLook(
     }
 
     await page.setContent(`<!doctype html><style>${base} body { background: #000; }
-      div { position: absolute; ${px(window)}; border-radius: ${corners}; background: #fff; }</style><main><div></div></main>`)
+      div { position: absolute; background: #fff; }</style><main>${windows
+        .map(box => `<div style="${px(box)};border-radius:${cornersOf(box)}"></div>`)
+        .join('')}</main>`)
     await settled()
     const maskFile = join(options.dir, 'look-mask.png')
     await page.screenshot({ path: maskFile, scale: 'css' })
