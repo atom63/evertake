@@ -2,7 +2,9 @@
  * evertake: records the scenes of a project's `demo.config.ts` to MP4. SOP: SOP.md in this package.
  *
  *   evertake --list                      # scene ids (and which styles each has)
- *   evertake --preview <scene>           # fast 960 px pass to demos/preview/, while writing a scene
+ *   evertake --draft <scene>             # about 10 s: a storyboard of the scene's beats and a list of what to fix,
+ *                                        # to demos/draft/, while writing a scene
+ *   evertake --preview <scene>           # fast 960 px pass to demos/preview/, to see it move
  *   evertake <scene…>                    # final videos, one MP4 + JPEG cover per scene
  *   evertake                             # every scene
  *   evertake --style spec <scene>        # another style (square, captioned beats, spec marks)
@@ -22,7 +24,7 @@
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
- *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet, to review a preview
+ *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet of any video
  *   evertake init                        # set a project up: dev dependencies, demo.config.ts that starts
  *                                        # your app, a first scene, the agent skill, a PR workflow, Chromium
  *   evertake doctor                      # what this machine and project still need, with the fix for each
@@ -50,7 +52,8 @@ import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { loadClickSound } from './sound.ts'
-import { sheetGrid } from './sheet.ts'
+import { DRAFT_EVERY, draftProblems, PHONE_WIDTH } from './draft.ts'
+import { makeSheet } from './sheet.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -81,6 +84,7 @@ const { values: flags, positionals } = parseArgs({
   options: {
     config: { type: 'string', default: 'demo.config.ts' },
     list: { type: 'boolean', default: false },
+    draft: { type: 'boolean', default: false },
     preview: { type: 'boolean', default: false },
     reel: { type: 'boolean', default: false },
     style: { type: 'string', default: 'default' },
@@ -187,7 +191,7 @@ if (positionals[0] === 'init') {
   console.log(ffmpeg.ok ? `✓ ${ffmpeg.detail}` : `✗ ffmpeg ${ffmpeg.detail}: ${ffmpegInstallHint()}`)
 
   console.log(`\nNext: write your first scene in demo/scenes.ts (or ask your coding agent: the skill is in
-.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --preview\`. SOP: node_modules/evertake/SOP.md`)
+.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --draft\`. SOP: node_modules/evertake/SOP.md`)
   process.exit(0)
 }
 
@@ -224,30 +228,7 @@ if (positionals[0] === 'sheet') {
   if (!existsSync(video)) throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
   const out = positionals[2] ?? video.replace(/\.mp4$/, '.sheet.jpg')
   if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
-  const info = execFileSync(
-    'ffprobe',
-    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', video],
-    { encoding: 'utf8' }
-  )
-  const { streams, format } = JSON.parse(info) as { streams: { width: number; height: number }[]; format: { duration: string } }
-  const portrait = (streams[0]?.height ?? 0) > (streams[0]?.width ?? 0)
-  const { step, columns, rows, width } = sheetGrid(Number(format.duration), portrait)
-  execFileSync(
-    'ffmpeg',
-    [
-      '-v',
-      'error',
-      '-y',
-      '-i',
-      video,
-      '-vf',
-      `fps=1/${step},scale=${width}:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=${columns}x${rows}`,
-      '-frames:v',
-      '1',
-      out,
-    ],
-    { stdio: 'inherit' }
-  )
+  makeSheet(video, out)
   console.log(`✓ ${out}`)
   process.exit(0)
 }
@@ -321,9 +302,10 @@ else if (unknown.length)
 const chosen = ids.length ? scenes.filter(scene => ids.includes(scene.id)) : scenes
 if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
 
-// Previews go to their own folder so they never overwrite a finished video.
+if (flags.draft && config.clock === 'slowmo') throw new Error("--draft needs the stepped clock (clock: 'frames'); use --preview")
+// Drafts and previews go to their own folders so they never overwrite a finished video.
 const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
-const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
+const outDir = flags.out || !(flags.draft || flags.preview) ? baseOut : join(baseOut, flags.draft ? 'draft' : 'preview')
 const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
 mkdirSync(outDir, { recursive: true })
 // The look: --look or --frame, else the style's, else the config's, else the default look. A frame at a nearer place
@@ -350,7 +332,8 @@ if (flags.page !== undefined && !(chosenLook && style.format))
   throw new Error('--page sets the page width in a look; with a frame, or a style that has no format, set the viewport')
 /** The page: sized to fill the look's window when the style leaves that to the look. */
 const viewport = chosenLook && style.format ? lookPage(chosenLook.look, style.format) : style.viewport
-const quality = flags.preview
+const every = flags.draft ? DRAFT_EVERY : 1
+const quality = flags.preview || flags.draft
   ? {
       deviceScaleFactor: 1,
       // 960 px wide, or 540 for a portrait style, so a preview is never taller than 960 px.
@@ -399,6 +382,19 @@ loadClickSound(clickSound) // fails early on a missing or unreadable file
 const fileOf =
   style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
+const sheetOf = (file: string) => file.replace(/\.mp4$/, '.sheet.jpg')
+/** A draft's storyboard, its beats and what to fix. */
+function report(director: Director, file: string, end: number) {
+  const beats = [...director.beats].sort((a, b) => a.time - b.time)
+  makeSheet(file, sheetOf(file), beats.map(beat => beat.time))
+  for (const { time, what } of beats) console.log(`  ${time.toFixed(1).padStart(5)} s  ${what}`)
+  const { still, pressed, sideways } = director
+  const phone = style.format ? style.format !== 'wide' : viewport.width / viewport.height < 1.2
+  const problems = draftProblems({ end, still, pressed, sideways, phone, scale: director.pixelWidth * PHONE_WIDTH })
+  for (const problem of problems) console.log(`  ! ${problem}`)
+  console.log(`  storyboard: ${sheetOf(file)}`)
+}
+
 // The browser first: on a new machine it is downloaded before the app's server starts.
 const browser = await launchChromium()
 const server: RunningServer =
@@ -429,6 +425,7 @@ try {
             motion: movementOf(),
             ui: config.ui,
             fps: config.fps,
+            every,
             slowmo: config.slowmo,
             clock: config.clock,
             pointer,
@@ -440,10 +437,12 @@ try {
           captionPlace,
         })
         recorded.push(file)
+        if (flags.draft) makeSheet(file, sheetOf(file))
         note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'ok', file, seconds: length })
         console.log(
           `✓ ${scene.id}: ${length.toFixed(1)} s comparison (${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
         )
+        if (flags.draft) console.log(`  sheet: ${sheetOf(file)}`)
       } catch (error) {
         if (error instanceof SkipScene) {
           note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
@@ -489,6 +488,7 @@ try {
         movement,
         ui: config.ui,
         fps: config.fps,
+        every,
         slowmo: config.slowmo,
         clock: config.clock,
         pointer,
@@ -514,6 +514,8 @@ try {
       console.log(
         `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
       )
+      for (const held of director.held) console.log(`  ${held}`)
+      if (flags.draft) report(director, file, length)
       if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
       for (const url of lostFonts) console.warn(`! ${scene.id}: a font did not load, so its text is in another: ${url}`)
     } catch (error) {

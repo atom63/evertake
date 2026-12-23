@@ -25,7 +25,7 @@ the same script records it again: on your machine, or on every pull request.
 ```bash
 npx evertake init                       # adds evertake + playwright, a config that starts your app,
                                         # a first scene, an agent skill, a PR workflow and Chromium
-npx evertake --preview first-feature    # demos/preview/first-feature.mp4
+npx evertake --draft first-feature      # about 10 s: a storyboard and what to fix, in demos/draft/
 npx evertake                            # every scene, final quality: demos/<scene>.mp4
 npx evertake --style vertical --gif     # 9:16 phone cut (1080×1920) and a GIF of each
 ```
@@ -37,14 +37,14 @@ tells it how to write and check a scene.
 ## With a coding agent
 
 `init` installs a skill (`.claude/skills/record-ui-demo/SKILL.md`) that teaches the agent the whole loop: pick
-or write a scene, record a fast preview, read a contact sheet of it, fix what looks wrong, record the final.
+or write a scene, draft it in about 10 seconds, read its storyboard, fix what looks wrong, record the final.
 Ask in your own words:
 
 > Record a demo of the new export dialog.
 > The filter bar changed; update its demo.
 > Make a before and after of the dark mode fix.
 
-The agent checks its own work: `evertake sheet` turns a video into a timestamped grid of frames it can read,
+The agent checks its own work: `evertake --draft` plays the scene in seconds and gives it a storyboard it can read and a list of what to fix,
 a scene that stops working fails with a screenshot of where it stopped, and `evertake doctor` names any
 missing piece of the machine with the command that fixes it.
 
@@ -55,7 +55,8 @@ missing piece of the machine with the command that fixes it.
 | `evertake init` | sets a project up (dependencies, config, first scene, skill, PR workflow, Chromium) |
 | `evertake doctor` | checks Node, ffmpeg, Playwright, Chromium and the config |
 | `evertake --list` | lists the scenes |
-| `evertake --preview <scene>` | fast 960 px pass, for writing a scene |
+| `evertake --draft <scene>` | about 10 s: a storyboard and a list of what to fix, for writing a scene |
+| `evertake --preview <scene>` | 960 px pass that moves like the final |
 | `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
 | `evertake --look <name>` | the finished look: `aura` (default), `poster`, `blueprint`, `steps` or `night` |
 | `evertake --accent <colour>` | the brand colour the look is built from |
