@@ -365,12 +365,18 @@ export async function renderLook(
         root.style.setProperty('--fit', String(fit))
         over = ''
         for (const caption of root.querySelectorAll('.caption')) {
-          const range = document.createRange()
-          range.selectNodeContents(caption)
-          const text = range.getBoundingClientRect()
-          const wide = text.left < room.left - 1 || text.right > room.right + 1
-          const high = !list && (text.top < room.top - 1 || text.bottom > room.bottom + 1)
-          if (wide || high) over = caption.querySelector('b')!.textContent!
+          for (const part of caption.querySelectorAll('b, em')) {
+            if (!part.textContent) continue
+            // Across, the letters themselves, which can run out of their box; down, the lines, not the font's own
+            // (much taller) ascent and descent.
+            const range = document.createRange()
+            range.selectNodeContents(part)
+            const text = range.getBoundingClientRect()
+            const lines = part.getBoundingClientRect()
+            const wide = text.left < room.left - 1 || text.right > room.right + 1
+            const high = !list && (lines.top < room.top - 1 || lines.bottom > room.bottom + 1)
+            if (wide || high) over = caption.querySelector('b')!.textContent!
+          }
         }
         if (!over) break
       }
