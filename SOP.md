@@ -271,7 +271,7 @@ thing on screen: a note next to the toast reads as part of the demo, a band unde
 - **Timing.** A new `annotate()` replaces the last one; `annotate()` with no target clears it (do that before
   moving the camera away). The reading time and the `.srt` cover annotations too. Measured once: call
   it when the target has stopped moving.
-- **Not in comparisons** (`scene.sides`): both sides play the same script, so it is an error there.
+- **Not in comparisons**: both sides play the same script, so it is an error there.
 
 ### Caption cards
 
