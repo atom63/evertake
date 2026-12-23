@@ -3,7 +3,7 @@ export { CLICK_EFFECTS, CURSOR_SIZES, CURSOR_STYLES, DEFAULT_CURSOR_COLOR } from
 export type { ClickEffect, CursorOptions, CursorSize, CursorStyle } from './cursor.ts'
 export type { Scene, DirectorOptions, EncodeOptions, UiAdapter, FramePart } from './director.ts'
 export { defineConfig, BUILT_IN_STYLES } from './config.ts'
-export { serve } from './serve.ts'
+export { serve, serveFolder } from './serve.ts'
 export type { ServeOptions } from './serve.ts'
 export type { DemoConfig, StyleConfig, RunningServer } from './config.ts'
 export { DEFAULT_MOTION, EASE_BRISK, EASE_IN_OUT, EASE_IN_OUT_STRONG, EASE_OUT, EASE_SPRING } from './motion.ts'

@@ -49,6 +49,7 @@ import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { loadClickSound } from './sound.ts'
+import { sheetGrid } from './sheet.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -65,6 +66,12 @@ import {
   packageManagerOf,
   readPackageJson,
 } from './setup.ts'
+
+// What went wrong, without a stack trace that means nothing to the project. DEMO_DEBUG=1 shows it.
+process.on('uncaughtException', error => {
+  console.error(process.env.DEMO_DEBUG ? error : `✗ ${error instanceof Error ? error.message : error}`)
+  process.exit(1)
+})
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -127,7 +134,7 @@ if (positionals[0] === 'init') {
   const pkg = readPackageJson(dir)
   if (!pkg) throw new Error("no package.json here; run `evertake init` in your app's folder")
   const manager = packageManagerOf(dir)
-  const app = guessApp(pkg, manager)
+  const app = guessApp(pkg, manager, existsSync(join(dir, 'index.html')))
   const deps = { ...pkg.dependencies, ...pkg.devDependencies }
 
   // 1. evertake and playwright as dev dependencies, with the project's own package manager.
@@ -212,8 +219,17 @@ if (positionals[0] === 'movements') {
 if (positionals[0] === 'sheet') {
   const video = positionals[1]
   if (!video) throw new Error('usage: evertake sheet <video.mp4> [out.jpg]')
+  if (!existsSync(video)) throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
   const out = positionals[2] ?? video.replace(/\.mp4$/, '.sheet.jpg')
   if (!hasFfmpeg()) throw new Error('ffmpeg is not on PATH')
+  const info = execFileSync(
+    'ffprobe',
+    ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', video],
+    { encoding: 'utf8' }
+  )
+  const { streams, format } = JSON.parse(info) as { streams: { width: number; height: number }[]; format: { duration: string } }
+  const portrait = (streams[0]?.height ?? 0) > (streams[0]?.width ?? 0)
+  const { step, columns, rows, width } = sheetGrid(Number(format.duration), portrait)
   execFileSync(
     'ffmpeg',
     [
@@ -223,7 +239,7 @@ if (positionals[0] === 'sheet') {
       '-i',
       video,
       '-vf',
-      "fps=1,scale=384:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=5x5",
+      `fps=1/${step},scale=${width}:-1,drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black,tile=${columns}x${rows}`,
       '-frames:v',
       '1',
       out,
@@ -454,6 +470,12 @@ try {
     const page = await context.newPage()
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
+    // The page falls back to another font without a word, and the video is wrong without an error.
+    const lostFonts = new Set<string>()
+    page.on('requestfailed', request => {
+      if (request.resourceType() !== 'font' || request.failure()?.errorText === 'net::ERR_ABORTED') return
+      lostFonts.add(request.url())
+    })
     const started = Date.now()
     try {
       const movement = movementOf(scene)
@@ -469,6 +491,7 @@ try {
         maxStall: config.maxStall,
         clickSound,
         cursor: scene.cursor,
+        mobile: style.context?.isMobile ?? config.context?.isMobile,
         captions: { place: captionPlace, theme: captionTheme },
         // As sharp as the page is large in the video.
         capture: {
@@ -488,6 +511,7 @@ try {
         `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
       )
       if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
+      for (const url of lostFonts) console.warn(`! ${scene.id}: a font did not load, so its text is in another: ${url}`)
     } catch (error) {
       if (error instanceof SkipScene) {
         note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })

@@ -5,60 +5,107 @@ description: Record or update a scripted UI demo video (fake cursor, camera push
 
 # Record a UI demo video
 
-The recorder is the `evertake` package. Read its SOP first:
-`node_modules/evertake/SOP.md` (rules, Director API, troubleshooting). This project's scenes are
-in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
+The recorder is the `evertake` package. Its SOP, `node_modules/evertake/SOP.md`, has the rules, the Director API and
+troubleshooting: read sections 2, 3 and 7 before writing a scene. This project's scenes are in the file
+`demo.config.ts` imports (usually `demo/scenes.ts`).
 
-## Steps
+## 1. Set up
 
-0. **Check the machine** once: `npx evertake doctor`. It names anything missing and the command that fixes it.
-   Where a browser is already installed (a cloud container), point `CHROMIUM_PATH` at it instead of downloading.
-1. **Pick the scene.** `npx evertake --list`. If the feature has no scene, add one: cause then effect,
-   one idea per beat, 12–20 s, one video per feature, no compilation. Every camera move is the one standard
-   move: `focus(target)`, `frame(parts)` or `wide()`. Name the shot (`'medium'`, `'close'`, `'detail'`) when the default
-   doesn't suit; never pass a zoom, duration or curve. End on motion
-   you can see at phone size (drag the structural setting end to end, then play).
-   Drag things with `d.dragTo(source, target)`, bring files in with `d.dropFiles(target, 'path')` and press shortcuts
-   with `d.key('Meta+K')`, which shows them on screen; don't script these with `page.mouse` or `page.keyboard`.
-   An app with a login: sign in and reset the seed data in `setup`, never on film (SOP "An app with a login and data").
-   Ask for a test user if there is none; don't record the user's own account or production.
-2. **Preview.** `npx evertake --preview <scene>`. Then `npx evertake sheet demos/preview/<scene>.mp4` and look at the sheet,
-   plus one full frame mid-drag. Check: control and cursor in shot, the picture visibly changes, no frozen wait,
-   each camera move goes straight and settles, the end moves, 12–20 s.
-3. **Final.** `npx evertake <scene>` (no args for all; run a full set in the background).
-   Caption each beat with `d.caption()` (a comparison: the scene's `captions`), one short line; the user
-   writes or approves the words. When a line is about one thing on screen, point at it with
-   `d.annotate(target, text)` instead (SOP "Annotations"). Fix any "needs … s to read" warning by holding longer or cutting words.
-   Spec style only when asked for an annotated / captioned / "what each setting does" cut: add
-   `styles.spec` to the scene (SOP section 4) and record with `--style spec`.
-   Comparison (before / after, side by side) when asked to show a fix or a tip against the old behaviour:
-   a comparison scene with `before` and `after` setups and one `run` (SOP section 5); `mode: 'sequential'`
-   for a fix, `'together'` for a tip.
-   A 9:16 cut for social posts: `--style vertical` (the same `run` on a phone-width page; check the page
-   lays out at 430 px). A GIF for a README or an issue: add `--gif`.
-   **Look.** `npx evertake looks` lists them. `aura` (default) suits any product; `poster` a short launch clip with a
-   few strong words; `blueprint` a design or CSS detail with values in the caption's second line; `steps` a flow of
-   three or more captioned beats; `night` a dark UI (set `context: { colorScheme: 'dark' }`). Set `look: { name, accent }`
-   in the config with the product's own brand colour as `accent`: read it from its CSS, don't guess. Record two looks as
-   previews and let the user choose when they haven't. `--style square` and `--style vertical` give 1:1 and 9:16.
-   `cursor: 'touch'` for a touch UI, `size: 'large'` in `cursor` for a small embed or a phone. `--frame browser` is a plain window with an address bar, `--frame none` the bare page. Videos are silent; add `--click-sound` only when the user wants clicks heard.
-   **Camera.** `npx evertake movements` lists the styles. `steady` (default) suits any product; `glide` a calm, premium
-   feel; `snap` a short social clip; `follow` a form or panel with many steps; `still` a dense page. Set `movement` in the
-   config, or on one scene.
-   Keep the user's `look`, `movement`, `cursor` and `frame` settings unless they ask for another.
-4. **Deliver.** `--publish <dir>` copies MP4s, GIFs and covers out. Send each video on its own. Videos are
-   gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green. If the
-   project has `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the
-   changed ones side by side, so a scene change shows up in review without anyone attaching a video.
+`npx evertake doctor` names anything missing and its fix. In `demo.config.ts`, check that `server` starts this app
+(`serve('npm run dev')`, `serveFolder('.')` for plain files, or a URL that is already running).
+
+An app with a login: sign in and reset the data in `setup`, which is not filmed (SOP, "An app with a login and data").
+Use a test user, never the user's own account or production.
+
+## 2. Plan the video
+
+Decide where it will be seen first; the format, look and camera follow from that. When the user named a look, movement,
+cursor or format, or the config has one, keep it.
+
+| It is for | Record with |
+| --- | --- |
+| a website, docs, a README | the default 16:9 (`--gif` too for a README) |
+| X, LinkedIn | `--style square`: the UI is about a third larger there than in 16:9 |
+| people on phones ("clear on a phone"), Shorts, Reels, TikTok | `--style vertical` when the app has a phone layout: the page is about 430 px wide, so its text is close to real size. Else square, with close shots |
+
+| Look (`look: { name, accent }`) | Pick it when |
+| --- | --- |
+| `aura` (default) | in doubt; a product page; a form or table people should read |
+| `poster` | a launch post: a few strong words, a simple picture |
+| `steps` | three or more captioned steps; its window is a third smaller, so not for dense UI |
+| `blueprint` | a design or CSS detail with values (`param  from → to`) in the caption's second line |
+| `night` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
+
+`accent` is the product's own brand colour, read from its CSS. `--frame browser` is a plain window with an address bar.
+
+| Camera (`movement`) | Pick it when |
+| --- | --- |
+| `steady` (default) | in doubt |
+| `glide` | a calm, premium product, few beats |
+| `snap` | a short clip for social |
+| `follow` | a form or panel with many small steps |
+| `still` | a dense page, or the picture itself is the point |
+
+| Cursor (`cursor: { … }`) | Pick it when |
+| --- | --- |
+| `style: 'arrow'` (default), `'system'`, `'dot'` | a desktop UI |
+| `style: 'touch'` | `--style vertical`, or an app people use by touch |
+| `size: 'large'` | square, vertical, a small embed, or dark buttons, on which a small dark pointer gets lost (aim at the edge too: `click(button, { ax: 0.85, ay: 0.7 })`) |
+| `click: 'ring'` (default) | almost always; `'ripple'` and `'ink'` cover what is pressed, so only for large light controls |
+| `name`, `avatar` | the user asks for one, or shows two people at work |
+
+## 3. Write the scene
+
+One feature, 12 to 20 s, three or four beats, each one cause and its effect.
+
+- **Open on something worth a look.** The first frame is what a feed shows: start with content in the app, not an empty
+  page, and put `cursor: { x, y }` near the first click, so something happens within a second.
+- **Get close.** `await d.focus(control)` while typing or picking, `await d.frame(['.control', '.result'])` for a
+  control and what it changes, `d.wide()` for the whole page. Text the viewer must read should never be in a wide shot of
+  a large page. Name a shot (`'medium'`, `'close'`, `'detail'`) when the default doesn't suit; never pass a zoom,
+  duration or curve.
+- **Use the Director for every action,** so it shows: `click`, `type`, `drag` (a slider), `dragTo` (a card, a drawing on
+  a canvas, a dial: to a point `{ x, y }`; SOP, "A canvas"), `dropFiles`, `select` (native `<select>` too), `key('Meta+K')`. For an app
+  that checks the platform, `key('Mod+K', { show: 'Meta+K' })`.
+- **Check each beat** with `await d.until(() => locator.isVisible(), 'what went wrong')`, so a broken flow fails.
+- **Wait with `d.hold(600)`,** never `waitForTimeout`. After a click that opens another page, go on with the next call:
+  it waits for its target.
+- **Caption each beat** with `d.caption('A few words')` as it starts, not after. Say what the viewer gets, in the app's
+  language. Use `d.annotate(target, text)` for a note about one thing. The words are the user's: show them your drafts.
+- **End on the result,** full and moving if it can: the last frame is the cover. Leave nothing selected or half open.
+
+## 4. Preview, look, fix
+
+`npx evertake --preview <scene>` (add the `--style`), then `npx evertake sheet demos/preview/<scene>.mp4` and look at the
+sheet. Look at two or three full frames as well (`ffmpeg -ss 4 -i <mp4> -frames:v 1 frame.png`). Fix, and preview again,
+until all of these hold:
+
+- The first second shows the product, and something moves in it.
+- In every beat the control, the cursor and the result are in shot, and nothing is cut off at the window's edge.
+- The smallest text that matters can be read with the frame shrunk to a phone, about 400 px wide.
+- Each caption is up while its action happens, and there is no `needs … s to read` warning.
+- No stretch over a second where nothing changes, except the end.
+- The app's own fonts and images are there. A cloud machine lacks fonts such as Georgia and may block a CDN: serve a web
+  font from `node_modules` with `page.route` in `setup`, and tell the user when a system font is a substitute.
+- 12 to 20 s, and the last frame could be the poster.
+
+When the user hasn't chosen a look, preview a second one and compare.
+
+## 5. Final and delivery
+
+`npx evertake <scene>` with the same flags. Check two full frames of the final too: it is rendered at another scale than
+the preview. Then give the user the MP4, the caption words to approve, and which look, format and camera you chose and
+why, in a line. `--publish <dir>` copies MP4s, GIFs and covers out. Videos are gitignored; commit only scene and config
+changes. With `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the changed ones.
+
+Only when asked: `--click-sound`; a spec cut (`styles.spec`, SOP section 4); a before and after comparison (SOP section
+5: `mode: 'sequential'` for a fix, `'together'` for a tip).
 
 ## Don'ts
 
-- Don't use Playwright `recordVideo` or the CDP screencast: both give CSS-pixel frames, so a push-in goes
-  soft. The recorder renders each frame at the scale its shot needs.
-- Don't enlarge the viewport and zoom the page back with CSS to make push-ins sharp: the recorder already
-  renders push-ins at their zoom.
-- Don't give a camera move, the cursor or any concurrent motion its own duration or curve: they read the
-  movement style (`movement`, `motion` in `demo.config.ts`). Change the style, not a call site.
-- Don't zoom the page with CSS for a push-in; use `focus()` (rendered by ffmpeg, so hit-testing stays right).
-- Don't pad with `waitForTimeout` inside `run`: use `hold()`, the only pause kept in the video.
-- Don't edit the recorder inside a project. Open an issue on evertake (github.com/atom63/evertake) and bump the dependency when it ships.
+- No Playwright `recordVideo`, no larger viewport and no CSS zoom for sharper push-ins: each frame is already rendered at
+  the scale its shot needs.
+- No `page.mouse` or `page.keyboard` for something the Director does. Holding a modifier through several `key()` calls is
+  the exception.
+- No duration or curve at a call site: change the movement style.
+- Don't edit the recorder inside a project. Open an issue on evertake (github.com/atom63/evertake).

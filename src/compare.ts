@@ -453,6 +453,7 @@ export async function recordComparison(
       const director = new Director(page, join(options.workDir, `side-${index}`), {
         ...options.director,
         cursor: scene.cursor,
+        mobile: options.context?.isMobile,
         captions: false,
         clickSound: false, // the composite adds it, on its own timeline
         capture: { width: boxes[index].width },

@@ -21,6 +21,8 @@ run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
   if (result.status !== 0) process.exit(1)
   if (result.stderr.includes('out of the shot')) throw new Error('board or palette: the cursor left the shot')
 }
+// At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
+run(['--out', join(example, 'demos/final'), 'pages'])
 // The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
 {
   const cwd = join(root, 'examples/shortlist')

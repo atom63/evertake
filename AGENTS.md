@@ -13,6 +13,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
 | `src/layer.ts` | the top-layer element that holds everything evertake draws in the page |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
+| `src/native-select.ts` | the list of a native `<select>`, drawn in the page because no screenshot holds the browser's |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
 | `src/look.ts` | looks: the `Look` contract, layout per format, drawing the ground and captions, caption timing |
 | `src/looks/` | the built-in looks, one file each, and their table |
@@ -23,7 +24,8 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/compare.ts` | before and after videos (`recordComparison`, `composeComparison`) |
 | `src/pair.ts` | a comparison in a look: where its two windows, labels, code cards and headline go, and their type |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
-| `src/setup.ts`, `src/serve.ts` | `init`, `doctor`, the Chromium launch, and `serve()` for dev commands |
+| `src/setup.ts`, `src/serve.ts` | `init`, `doctor`, the Chromium launch, `serve()` for dev commands and `serveFolder()` for plain files |
+| `src/sheet.ts` | the grid of `evertake sheet` |
 | `src/cli.ts` | the CLI; its help is the doc comment at the top |
 | `action.yml`, `action/` | the GitHub Action (composite) that runs `evertake pr` on pull requests |
 | `templates/`, `skills/` | what `init` copies into a project |

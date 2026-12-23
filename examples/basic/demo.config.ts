@@ -28,7 +28,7 @@ export default defineConfig({
     const server = createServer((req, res) =>
       res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end(page(`./${/^\/(compare|board)/.exec(req.url ?? '')?.[1] ?? 'index'}.html`))
+        .end(page(`./${/^\/(compare|board|pages)/.exec(req.url ?? '')?.[1] ?? 'index'}.html`))
     )
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
     const { port } = server.address() as AddressInfo
@@ -126,6 +126,29 @@ export default defineConfig({
         await d.key('Enter')
         await d.hold(1600)
         await expectText(d, '#doing', 'Write the changelog')
+      },
+    },
+    {
+      // A native select, a form that loads another page, a toast on a timer and a canvas that a wheel would pan.
+      id: 'pages',
+      title: 'From page to page',
+      setup: async (page: Page, baseUrl: string) => void (await page.goto(`${baseUrl}pages`)),
+      async run(d: Director) {
+        await d.frame(['form'])
+        await d.select(d.page.getByLabel('Size'), 'l')
+        await d.hold(400)
+        await d.click(d.page.getByRole('button', { name: 'Order' }))
+        await d.frame(['.toast'], 'close')
+        await expectText(d, '.toast', 'Ordered: l')
+        d.wide()
+        await d.click(d.page.locator('canvas'))
+        await d.hold(1600)
+        const seen = await d.page.evaluate(
+          () => (window as unknown as { seen: { panned: number; ratios: number[]; toastFor: number } }).seen
+        )
+        if (seen.panned) throw new Error('a click on a canvas already in view wheeled it')
+        if (seen.ratios.length !== 1) throw new Error(`the pixel ratio changed while filming: ${seen.ratios.join(', ')}`)
+        if (Math.abs(seen.toastFor - 1200) > 20) throw new Error(`a 1.2 s toast was up for ${seen.toastFor} ms of page time`)
       },
     },
     {
