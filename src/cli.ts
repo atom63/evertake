@@ -8,6 +8,7 @@
  *   evertake --style spec <scene>        # another style (square, captioned beats, spec marks)
  *   evertake --style vertical            # 9:16 for Shorts and Reels (each scene's run on a phone-width page)
  *   evertake --gif                       # also write a GIF next to each video (720 px, 12 fps)
+ *   evertake --click-sound               # a click sound on every mouse press (default: no audio)
  *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
@@ -35,6 +36,7 @@ import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.t
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
+import { loadClickSound } from './sound.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
 import {
   addDevCommand,
@@ -69,6 +71,7 @@ const { values: flags, positionals } = parseArgs({
     manifest: { type: 'string' },
     gif: { type: 'boolean', default: false },
     frame: { type: 'string' },
+    'click-sound': { type: 'boolean', default: false },
     head: { type: 'string' },
     base: { type: 'string' },
     'media-url': { type: 'string' },
@@ -294,6 +297,9 @@ const frame =
       ? { ...configured, style: flags.frame as FrameStyle }
       : (flags.frame as FrameStyle)
 resolveFrame(frame) // fails early on an unknown name
+// --click-sound turns the sound on, with the config's file and volume when it has them.
+const clickSound = config.clickSound || flags['click-sound']
+loadClickSound(clickSound) // fails early on a missing or unreadable file
 const fileOf =
   style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
@@ -330,6 +336,7 @@ try {
             cursorLabel: config.cursorLabel,
             cursorColor: config.cursorColor,
             maxStall: config.maxStall,
+            clickSound,
           },
           deviceScaleFactor: quality.deviceScaleFactor,
           encode: quality.encode,
@@ -383,6 +390,7 @@ try {
         cursorLabel: config.cursorLabel,
         cursorColor: config.cursorColor,
         maxStall: config.maxStall,
+        clickSound,
         cursor: scene.cursor,
         captions: { place: captionPlace, theme: captionTheme },
         capture: { width: quality.encode.width },
@@ -438,7 +446,8 @@ if (flags.gif)
 
 const reel = join(outDir, 'reel.mp4')
 if (flags.reel && recorded.length > 1) {
-  // The reel joins this run's videos in scene order; they share encoder settings, so no re-encode.
+  // The reel joins this run's videos in scene order; they share encoder settings, so the picture is not
+  // re-encoded.
   const list = join(workRoot, 'reel.txt')
   writeFileSync(list, recorded.map(file => `file '${file}'`).join('\n'))
   execFileSync(
@@ -455,6 +464,9 @@ if (flags.reel && recorded.length > 1) {
       list,
       '-c',
       'copy',
+      // Copied AAC adds its encoder's padding at every join, so later chapters' clicks came late: join the decoded
+      // sound on the videos' own times instead.
+      ...(clickSound ? ['-af', 'aresample=async=1:min_hard_comp=0.001', '-c:a', 'aac', '-b:a', '160k'] : []),
       '-movflags',
       '+faststart',
       reel,
