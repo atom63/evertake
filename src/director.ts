@@ -26,6 +26,7 @@ import {
   writeSrt,
 } from './captions.ts'
 import { installedFilterFileOption } from './ffmpeg.ts'
+import { layerScript } from './layer.ts'
 import {
   type FrameOptions,
   type FrameStyle,
@@ -226,7 +227,7 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
       tag.textContent = label
       cursor.appendChild(tag)
     }
-    document.body.appendChild(cursor)
+    window.__demoLayer().appendChild(cursor)
     // On the stepped clock the director places the cursor itself, at sub-pixel positions (mouse events carry whole
     // pixels, so the end of a slow ease would hold still for frames at a time).
     let pinned = false
@@ -246,7 +247,7 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
       ring.className = 'demo-ring'
       ring.style.left = e.clientX + 'px'
       ring.style.top = e.clientY + 'px'
-      document.body.appendChild(ring)
+      window.__demoLayer().appendChild(ring)
       setTimeout(() => ring.remove(), 600)
       // For the click sound: the director collects these, so a press sounds exactly when it draws a ring.
       window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
@@ -336,7 +337,7 @@ const specScript = (ease: string) => `
       right: part('demo-spec__vguide'), box: part('demo-spec__box'), label: part('demo-spec__label') }
     if (!guides) for (const el of [mark.top, mark.bottom, mark.left, mark.right]) el.style.display = 'none'
     mark.label.textContent = text
-    document.body.appendChild(root)
+    window.__demoLayer().appendChild(root)
     marks.set(id, mark)
   }
   window.__demoSpecClear = () => {
@@ -453,6 +454,7 @@ export class Director {
   ) {
     await page.addInitScript(timeScript)
     await page.addInitScript(clockScript)
+    await page.addInitScript(layerScript)
     await page.addInitScript(cursorScript(motion.ease.css, cursorLabel, cursorColor))
     await page.addInitScript(carryScript)
   }
@@ -557,6 +559,7 @@ export class Director {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
     await this.page.evaluate(timeScript)
+    await this.page.evaluate(layerScript)
     await this.page.evaluate(cursorScript(this.motion.ease.css, this.cursorLabel, this.cursorColor))
     await this.page.evaluate(carryScript)
     await this.page.mouse.move(this.x, this.y)
