@@ -36,6 +36,10 @@ cursor or format, or the config has one, keep it.
 | `blueprint` | a design or CSS detail with values (`param  from → to`) in the caption's second line |
 | `night` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
 
+How large the app's text is on a phone, where a video is about 400 px wide: its size in CSS px, times 0.22 in 16:9, 0.34 in
+square, 0.44 in square with `page: { square: 800 }`, 0.78 in vertical, times the shot's zoom (1.44 `medium`, 1.73 `close`).
+Under 6 can't be read, so settle the format, the page width and the shots with this before you write the scene.
+
 `accent` is the product's own brand colour, read from its CSS. `--frame browser` is a plain window with an address bar.
 
 | Camera (`movement`) | Pick it when |
@@ -74,28 +78,32 @@ One feature, 12 to 20 s, three or four beats, each one cause and its effect.
   language. Use `d.annotate(target, text)` for a note about one thing. The words are the user's: show them your drafts.
 - **End on the result,** full and moving if it can: the last frame is the cover. Leave nothing selected or half open.
 
-## 4. Preview, look, fix
+## 4. Draft until it is right
 
-`npx evertake --preview <scene>` (add the `--style`), then `npx evertake sheet demos/preview/<scene>.mp4` and look at the
-sheet. Look at two or three full frames as well (`ffmpeg -ss 4 -i <mp4> -frames:v 1 frame.png`). Fix, and preview again,
-until all of these hold:
+`npx evertake --draft <scene>` (add the `--style`) takes about 10 s and plays the scene exactly as the final will. It
+prints each beat with its time, `!` lines for what it measured to be wrong, and the path of a storyboard: the picture
+before and after each beat, every tile as wide as a video on a phone. Look at the storyboard. Fix everything you find in
+one go, then draft again, until there is no `!` line that matters and all of these hold:
 
 - The first second shows the product, and something moves in it.
 - In every beat the control, the cursor and the result are in shot, and nothing is cut off at the window's edge.
-- The smallest text that matters can be read with the frame shrunk to a phone, about 400 px wide. If not, narrow the
-  page (`--page 800` to try one) until just before the app's layout breaks, or get closer.
-- Each caption is up while its action happens, and there is no `needs … s to read` warning.
-- No stretch over a second where nothing changes, except the end.
+- The text that matters can be read in the storyboard as it is. If not, get closer, or narrow the page (`--page 800` to
+  try one) until just before the app's layout breaks.
+- Each caption is up while its action happens. One that would go by too fast is held for you, and the draft says so.
 - The app's own fonts and images are there. A cloud machine lacks fonts such as Georgia and may block a CDN: serve a web
   font from `node_modules` with `page.route` in `setup`, and tell the user when a system font is a substitute.
 - 12 to 20 s, and the last frame could be the poster.
 
-When the user hasn't chosen a look, preview a second one and compare.
+Everything else about the look is settled here too, while a try costs seconds: `--look`, `--accent`, `--movement`,
+`--cursor` and `--page` each work on a draft. For one frame at full size:
+`ffmpeg -ss 4 -i demos/draft/<scene>.mp4 -frames:v 1 frame.png`. A draft has 10 frames a second, so its motion is choppy;
+the final's is not, and needs no preview of its own.
 
 ## 5. Final and delivery
 
-`npx evertake <scene>` with the same flags. Check two full frames of the final too: it is rendered at another scale than
-the preview. Then give the user the MP4, the caption words to approve, and which look, format and camera you chose and
+Record once: `npx evertake <scene>` with the same flags, a few minutes. Look at two full frames of it, since it is
+rendered at twice the draft's scale. Record again only for something wrong in the picture, not for a change of taste.
+Then give the user the MP4, the caption words to approve, and which look, format and camera you chose and
 why, in a line. `--publish <dir>` copies MP4s, GIFs and covers out. Videos are gitignored; commit only scene and config
 changes. With `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the changed ones.
 

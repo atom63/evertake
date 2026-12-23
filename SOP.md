@@ -102,8 +102,9 @@ nothing: `await d.until(() => card.isVisible(), 'the card did not move')`.
 
 ```bash
 npx evertake --list                    # scene ids, and the extra styles each has
-npx evertake --preview <scene>         # fast 960 px pass, to demos/preview/, about a minute
-npx evertake sheet demos/preview/<scene>.mp4   # timestamped contact sheet to review it
+npx evertake --draft <scene>           # about 10 s: a storyboard and what to fix, to demos/draft/
+npx evertake --preview <scene>         # 960 px pass that moves like the final, to demos/preview/, about a minute
+npx evertake sheet <video.mp4>         # timestamped contact sheet of any video
 npx evertake <scene>                   # final: 1920 px wide, 60 fps, MP4 + JPEG cover
 npx evertake                           # every scene, one MP4 each
 npx evertake --publish <dir>           # and copy the MP4s and covers there
@@ -178,12 +179,17 @@ computed by evertake, so there is no licence to check. A GIF and the pull reques
 A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
 `setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.
 
-## 2. The loop: write, preview, check, record, deliver
+## 2. The loop: write, draft, check, record, deliver
 
 1. **Write the scene** (one per feature) in `demo/scenes.ts`, following the rules in section 3.
-2. **Preview** it: `--preview <scene>`.
-3. **Check the preview** before any final. Make the contact sheet and look at it, and pull one full frame
-   mid-drag (`ffmpeg -ss <t> -i <mp4> -frames:v 1 frame.png`). Check:
+2. **Draft** it: `--draft <scene>`. The page goes through every frame of the final, but only one in six is filmed, so it
+   takes about 10 s and shows what the final will. It prints the beats, writes a storyboard (the picture before and
+   after each beat, each tile as wide as a phone) and marks with `!` what it measured to be wrong: a control cut off by the shot, a
+   stretch where nothing moves, text too small for a phone (square and vertical), a page too narrow for its content, a
+   video over 20 s. `camera stays, full page` means that no closer shot shows all of the target: frame a smaller part, or
+   narrow the page. It needs the default `clock: 'frames'`.
+3. **Check the storyboard** before any final, and fix everything in one go. Look at a full frame mid-drag too
+   (`ffmpeg -ss <t> -i <mp4> -frames:v 1 frame.png`). `--preview` is for watching the motion. Check:
    - the control being changed and the cursor are in shot;
    - the picture visibly changes after each action;
    - nothing waits on a frozen frame;
@@ -263,7 +269,7 @@ thing on screen: a note next to the toast reads as part of the demo, a band unde
 - **Size.** Counter-scaled by the shot's zoom: the same size in every shot. So `annotate()` waits for the
   camera to land first (that wait is kept in the video).
 - **Timing.** A new `annotate()` replaces the last one; `annotate()` with no target clears it (do that before
-  moving the camera away). The reading-time warning and the `.srt` cover annotations too. Measured once: call
+  moving the camera away). The reading time and the `.srt` cover annotations too. Measured once: call
   it when the target has stopped moving.
 - **Not in comparisons** (`scene.sides`): both sides play the same script, so it is an error there.
 
@@ -279,9 +285,9 @@ the end. A comparison's cards are the scene's `captions` (section 5).
   `demo.config.ts` draws them as a lower third over the bottom instead (the `spec` and `vertical` styles' default). The band
   takes the context's colour scheme (dark unless set); `captions.theme` overrides it.
 - **Length.** A few words. One that doesn't fit its look, or runs past two lines in a band, is an error, so cut the
-  words. The encode warns, with the
-  seconds to add to the hold, when a card is shown for less time than it takes to read (about 15 characters
-  a second in English, 6 in Chinese, 1.5 s at least). It only warns: the script sets the pace.
+  words. A card
+  stays up for as long as it takes to read (about 15 characters a second in English, 6 in Chinese, 1.5 s at least): when
+  the script moves on sooner, the next beat waits, and the run says by how much. A comparison's cards only get a warning.
 - **SRT.** Every captioned video also gets `<scene>.srt`, the same cards as subtitles. Upload it only with a
   video that has no cards drawn in (X takes an .srt on the web composer), or viewers with captions on read
   each line twice. It is also the script for a voiceover later.
@@ -428,7 +434,7 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `reveal(locator)` | Wheel-scrolls until the target is in view. `click`, `type` and `drag` do this. |
 | `hold(ms)` | An intentional pause, kept at full length in the video. |
 | `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
-| `focus(locator or {x, y}, shot)` | Camera move to a target: `medium`, `close` (default) or `detail`, wider when the target is too big for it. See "Camera movement". |
+| `focus(locator, selector or {x, y}, shot)` | Camera move to a target: `medium`, `close` (default) or `detail`, wider when the target is too big for it. See "Camera movement". |
 | `frame(parts, shot)` | Camera move that fits the union of some regions, measured live, no closer than `shot` (default `medium`). It waits for a part to show; with none, the scene fails. A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
 | `wide()` | Camera back to the full frame. |
 | `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
@@ -467,6 +473,9 @@ space, so the camera doesn't zoom them and a modal can't cover them.
   `Esc`. A combination with ⌘ shows a Mac's symbols (⌘ ⇧ P), any other shows words (Ctrl Shift P).
 - **An app that checks the platform.** `Mod+K` presses ⌘ on a Mac and Ctrl elsewhere. To record on Linux and show a
   Mac's keys: `d.key('Mod+K', { show: 'Meta+K' })`.
+- **A modifier held through several presses.** Hold it yourself and name it on the caps:
+  `await d.page.keyboard.down('Meta')`, then `await d.key('ArrowDown', { show: 'Meta+ArrowDown' })` for each press, then
+  `await d.page.keyboard.up('Meta')`.
 - **Browser and system shortcuts** (a new tab, the app switcher) do nothing: only the page gets the keys.
 - With the click sound on, keys stay silent: it follows mouse presses. `dropFiles` has no press, so it is silent too.
 

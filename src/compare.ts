@@ -538,7 +538,7 @@ async function composite(
     : []
 
   // 4. Composite: each clip padded with its own first and last frame, cut to its rounded box, laid on the stage.
-  const fps = options.director?.fps ?? 60
+  const fps = (options.director?.fps ?? 60) / (options.director?.every ?? 1)
   const bg = `0x${theme.bg.slice(1)}`
   const len = total.toFixed(3)
   const chains: string[] = [

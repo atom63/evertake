@@ -23,6 +23,33 @@ run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest])
   if (result.status !== 0) process.exit(1)
   if (result.stderr.includes('out of the shot')) throw new Error('board or palette: the cursor left the shot')
 }
+// A draft films one frame in six of the same run: as long as the preview, with a storyboard and its beats. A caption the
+// script ends too soon stays up until it can be read.
+{
+  const config = join(example, 'demos/hurried.config.mjs')
+  writeFileSync(
+    config,
+    `import base from '../demo.config.ts'
+const [rings] = base.scenes
+const run = async d => {
+  d.caption('Read me before I go')
+  await d.click(d.page.locator('#word'))
+  d.caption('Next')
+  await d.hold(1500)
+}
+export default { ...base, scenes: [rings, { ...rings, id: 'hurried', run, styles: {} }] }
+`
+  )
+  const result = spawnSync(process.execPath, [bin, '--draft', '--config', config, 'rings', 'hurried'], { cwd: example, encoding: 'utf8' })
+  process.stdout.write(result.stdout + result.stderr)
+  if (result.status !== 0) process.exit(1)
+  const draft = join(example, 'demos/draft/rings.mp4')
+  if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
+  run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
+  if (!existsSync(draft.replace('.mp4', '.sheet.jpg'))) throw new Error('the draft has no storyboard')
+  if (!/ s  click /.test(result.stdout)) throw new Error('the draft names no beats')
+  if (!/"Read me before I go" stays up \d\.\d s longer/.test(result.stdout) || /to read/.test(result.stderr)) throw new Error('a hurried caption was not held')
+}
 // At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
 run(['--out', join(example, 'demos/final'), 'pages'])
 // The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
