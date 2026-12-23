@@ -1,6 +1,6 @@
 export { Director, SkipScene, DEFAULT_UI, captureScale } from './director.ts'
-export { CLICK_EFFECTS, CURSOR_STYLES, DEFAULT_CURSOR_COLOR } from './cursor.ts'
-export type { ClickEffect, CursorOptions, CursorStyle } from './cursor.ts'
+export { CLICK_EFFECTS, CURSOR_SIZES, CURSOR_STYLES, DEFAULT_CURSOR_COLOR } from './cursor.ts'
+export type { ClickEffect, CursorOptions, CursorSize, CursorStyle } from './cursor.ts'
 export type { Scene, DirectorOptions, EncodeOptions, UiAdapter, FramePart } from './director.ts'
 export { defineConfig, BUILT_IN_STYLES } from './config.ts'
 export { serve } from './serve.ts'

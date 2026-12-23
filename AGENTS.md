@@ -14,7 +14,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
 | `src/look.ts` | looks: the `Look` contract, layout per format, drawing the ground and captions, caption timing |
 | `src/looks/` | the built-in looks, one file each, and their table |
-| `src/cursor.ts` | the cursor: pointers, press effects, name and avatar |
+| `src/cursor.ts` | the cursor: pointers, sizes, press effects, name and avatar |
 | `src/frame.ts` | plain frames in place of a look (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
 | `fonts/` | the looks' typefaces (woff2, SIL OFL; keep each licence file) |
 | `src/sound.ts` | the optional click sound: the built-in click, trimming and aligning a file, the mixed track |

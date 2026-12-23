@@ -458,7 +458,9 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   for (const style of CURSOR_STYLES)
     for (const click of CLICK_EFFECTS) new Function(cursorScript('ease', { style, click, name: '</script>`${1}' }))
   if (resolveCursor().style !== 'arrow' || resolveCursor('touch').click !== 'ring') failures.push('resolveCursor defaults')
-  for (const bad of [{ style: 'hand' }, { click: 'boom' }])
+  if (resolveCursor({ size: 'large' }).size !== 1.5 || resolveCursor({ size: '2' as never }).size !== 2 || resolveCursor().size !== 1)
+    failures.push('resolveCursor sizes')
+  for (const bad of [{ size: 'giant' }, { size: 0 }, { size: 9 }, { size: 'toString' }, { style: 'hand' }, { click: 'boom' }])
     try {
       resolveCursor(bad as never)
       failures.push(`resolveCursor accepts ${JSON.stringify(bad)}`)

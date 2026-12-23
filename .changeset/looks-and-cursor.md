@@ -11,6 +11,7 @@ each with its own ground, window, caption type and motion, in 16:9, 1:1 (`--styl
 The old frames stay as the plain choice: a project that sets `frame` records as before; one that sets neither gets
 `aura`, and `frame: 'studio'` brings its old video back.
 
-The cursor has a `style` (`arrow`, `system`, `dot`, `touch`), a `name`, an `avatar` and a `click` effect (`ring`,
+The cursor has a `style` (`arrow`, `system`, `dot`, `touch`), a `size` (`small`, `medium`, `large` or a number), a `name`,
+an `avatar` and a `click` effect (`ring`,
 `ripple`, `ink`, `none`). `cursorColor` and `cursorLabel` still work in the config; `Director` and `Director.prepare`
 take one `pointer` in place of the two.

@@ -10,6 +10,7 @@
  *   evertake --gif                       # also write a GIF next to each video (720 px, 12 fps)
  *   evertake --click-sound               # a click sound on every mouse press (default: no audio)
  *   evertake --cursor touch              # the cursor: arrow (default), system, dot, touch
+ *   evertake --cursor-size large         # small, medium (default), large, or a number: 2 is twice medium
  *   evertake --click ripple              # what a press shows: ring (default), ripple, ink, none
  *   evertake looks                       # the built-in looks, one line each
  *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night
@@ -40,7 +41,7 @@ import { createJiti } from 'jiti'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { isComparison, recordComparison } from './compare.ts'
 import { Director, SkipScene } from './director.ts'
-import { type ClickEffect, type CursorOptions, cursorScript, type CursorStyle } from './cursor.ts'
+import { type ClickEffect, type CursorOptions, cursorScript, type CursorSize, type CursorStyle } from './cursor.ts'
 import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
@@ -82,6 +83,7 @@ const { values: flags, positionals } = parseArgs({
     accent: { type: 'string' },
     frame: { type: 'string' },
     cursor: { type: 'string' },
+    'cursor-size': { type: 'string' },
     click: { type: 'string' },
     'click-sound': { type: 'boolean', default: false },
     head: { type: 'string' },
@@ -339,7 +341,8 @@ const frame =
       ? { ...configured, style: flags.frame as FrameStyle }
       : (flags.frame as FrameStyle)
 resolveFrame(frame) // fails early on an unknown name
-// The cursor: the style's over the config's, over the two short names; --cursor and --click name one axis each.
+// The cursor: the style's over the config's, over the two short names; --cursor, --cursor-size and
+// --click set one axis each.
 const asCursor = (value?: CursorStyle | CursorOptions) =>
   typeof value === 'string' ? { style: value } : (value ?? {})
 const pointer: CursorOptions = {
@@ -349,6 +352,7 @@ const pointer: CursorOptions = {
   ...asCursor(config.cursor),
   ...asCursor(style.cursor),
   ...(flags.cursor === undefined ? {} : { style: flags.cursor as CursorStyle }),
+  ...(flags['cursor-size'] === undefined ? {} : { size: flags['cursor-size'] as CursorSize }),
   ...(flags.click === undefined ? {} : { click: flags.click as ClickEffect }),
 }
 cursorScript('ease', pointer) // fails early on an unknown name or a missing avatar

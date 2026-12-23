@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 
 /**
- * The cursor a recording shows, on three axes that combine freely: what it looks like (`style`), who it belongs to
- * (`name`, `avatar`) and what a press does (`click`). Each axis is a table below: a new pointer or press effect is
+ * The cursor a recording shows, on four axes that combine freely: what it looks like (`style`), how large it is
+ * (`size`), who it belongs to (`name`, `avatar`) and what a press does (`click`). Each axis is a table below: a new pointer or press effect is
  * a new entry there, and nothing else changes.
  */
 
@@ -23,8 +23,13 @@ export type CursorStyle = 'arrow' | 'system' | 'dot' | 'touch'
  */
 export type ClickEffect = 'ring' | 'ripple' | 'ink' | 'none'
 
+/** `small`, `medium` (default) and `large`, or a number: 1 is `medium`, 2 twice that. */
+export type CursorSize = 'small' | 'medium' | 'large' | number
+
 export interface CursorOptions {
   style?: CursorStyle
+  /** Scales the pointer, its tag and the press together. */
+  size?: CursorSize
   /** Any CSS colour, for the pointer, the name tag and the press. Default a neutral near-black. */
   color?: string
   /** A name tag beside the cursor. */
@@ -74,14 +79,21 @@ const POINTERS: Record<CursorStyle, Pointer> = {
 
 /** What a press adds to the page: an element per press, styled here and removed when its animation is over. */
 const EFFECTS: Record<ClickEffect, string> = {
-  ring: `width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 2px solid var(--c);
+  ring: `width: calc(44px * var(--k)); height: calc(44px * var(--k)); margin: calc(-22px * var(--k)) 0 0 calc(-22px * var(--k));
+    border-radius: 50%; border: calc(2px * var(--k)) solid var(--c);
     box-shadow: 0 0 0 1px var(--halo); animation: demo-ring .5s var(--ease) forwards;`,
-  ripple: `width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: var(--c);
+  ripple: `width: calc(72px * var(--k)); height: calc(72px * var(--k)); margin: calc(-36px * var(--k)) 0 0 calc(-36px * var(--k));
+    border-radius: 50%; background: var(--c);
     animation: demo-ripple .6s var(--ease) forwards;`,
   ink: `overflow: hidden; animation: demo-ink-out .7s linear forwards;`,
   none: '',
 }
 
+const SIZES = { small: 0.75, medium: 1, large: 1.5 } as const
+/** Smaller can't be seen in a feed, larger covers what it points at. */
+const SIZE_RANGE = [0.5, 4] as const
+
+export const CURSOR_SIZES = Object.keys(SIZES) as (keyof typeof SIZES)[]
 export const CURSOR_STYLES = Object.keys(POINTERS) as CursorStyle[]
 export const CLICK_EFFECTS = Object.keys(EFFECTS) as ClickEffect[]
 
@@ -111,7 +123,14 @@ export function resolveCursor(value: CursorStyle | CursorOptions = {}) {
     throw new Error(`unknown cursor "${style}": use ${CURSOR_STYLES.join(', ')}`)
   if (!CLICK_EFFECTS.includes(click))
     throw new Error(`unknown click effect "${click}": use ${CLICK_EFFECTS.join(', ')}`)
-  return { ...options, style, click, color: options.color ?? DEFAULT_CURSOR_COLOR }
+  const named = options.size ?? 'medium'
+  const size =
+    typeof named === 'string' && Object.hasOwn(SIZES, named) ? SIZES[named as keyof typeof SIZES] : Number(named)
+  if (!(size >= SIZE_RANGE[0] && size <= SIZE_RANGE[1]))
+    throw new Error(
+      `cursor size "${named}": use ${CURSOR_SIZES.join(', ')} or a number from ${SIZE_RANGE.join(' to ')}`
+    )
+  return { ...options, style, click, size, color: options.color ?? DEFAULT_CURSOR_COLOR }
 }
 
 /** Draws the cursor and its presses above everything in the page. An init script for every filmed page. */
@@ -122,26 +141,28 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
     html: pointer.html,
     hides: pointer.hides ?? false,
     click: options.click,
+    size: options.size,
     color: options.color,
     name: options.name ?? '',
     avatar: options.avatar ? avatarUrl(options.avatar) : '',
   }
   const css = `
-      #demo-cursor, .demo-press { --c: ${options.color}; --edge: #fff; --on: #fff; --halo: rgb(255 255 255 / .8); --ease: ${ease}; }
+      #demo-cursor, .demo-press { --c: ${options.color}; --edge: #fff; --on: #fff; --halo: rgb(255 255 255 / .8); --k: ${options.size}; --ease: ${ease}; }
       #demo-cursor[data-pale], .demo-press[data-pale] { --edge: #18181b; --on: #18181b; --halo: rgb(0 0 0 / .25); }
       #demo-cursor { position: fixed; left: 0; top: 0; width: 26px; height: 26px; z-index: 2147483647;
         pointer-events: none; transform: translate(-200px, -200px); transition: opacity .2s; will-change: transform; }
       #demo-cursor[data-rest] { opacity: 0; }
-      #demo-cursor > * { transform-origin: 0 0; transition: transform .12s ease-out, background-color .12s; }
-      #demo-cursor > svg { position: absolute; overflow: visible; filter: drop-shadow(0 1.5px 3px rgb(0 0 0 / .28)); }
-      #demo-cursor[data-down] > * { transform: scale(.86); }
+      #demo-cursor > div { position: absolute; left: 0; top: 0; zoom: var(--k); }
+      #demo-cursor > div > * { transform-origin: 0 0; transition: transform .12s ease-out, background-color .12s; }
+      #demo-cursor svg { position: absolute; overflow: visible; filter: drop-shadow(0 1.5px 3px rgb(0 0 0 / .28)); }
+      #demo-cursor[data-down] > div > * { transform: scale(.86); }
       .demo-cursor__dot { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; box-sizing: border-box;
         border-radius: 50%; background: var(--c); border: 2.5px solid var(--edge); box-shadow: 0 1.5px 5px rgb(0 0 0 / .3); }
       .demo-cursor__touch { position: absolute; left: -21px; top: -21px; width: 42px; height: 42px; box-sizing: border-box;
         border-radius: 50%; background: color-mix(in srgb, var(--c) 26%, transparent); border: 2px solid var(--halo);
         box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 3px 10px rgb(0 0 0 / .18); }
-      #demo-cursor > .demo-cursor__dot, #demo-cursor > .demo-cursor__touch { transform-origin: 50% 50%; }
-      #demo-cursor[data-down] > .demo-cursor__touch { transform: scale(.8);
+      #demo-cursor > div > .demo-cursor__dot, #demo-cursor > div > .demo-cursor__touch { transform-origin: 50% 50%; }
+      #demo-cursor[data-down] > div > .demo-cursor__touch { transform: scale(.8);
         background: color-mix(in srgb, var(--c) 52%, transparent); }
       .demo-cursor__tag { position: absolute; left: ${pointer.tag.x}px; top: ${pointer.tag.y}px; display: flex; align-items: center;
         gap: 5px; padding: 3px 7px; border-radius: 999px; background: var(--c); color: var(--on);
@@ -176,7 +197,11 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
     const pale = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7
     const cursor = document.createElement('div')
     cursor.id = 'demo-cursor'
-    cursor.innerHTML = o.html
+    // The body is scaled, not the cursor: its place on the page stays in page pixels.
+    const body = document.createElement('div')
+    body.innerHTML = o.html
+    cursor.appendChild(body)
+    window.__demoCursorSize = o.size
     cursor.toggleAttribute('data-pale', pale)
     if (o.name || o.avatar) {
       const tag = document.createElement('div')
@@ -188,7 +213,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
         tag.dataset.avatar = o.name ? 'named' : 'only'
       }
       if (o.name) tag.append(o.name)
-      cursor.appendChild(tag)
+      body.appendChild(tag)
     }
     document.body.appendChild(cursor)
     // A fingertip leaves the glass when it rests.

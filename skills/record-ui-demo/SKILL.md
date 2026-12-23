@@ -38,7 +38,7 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    three or more captioned beats; `night` a dark UI (set `context: { colorScheme: 'dark' }`). Set `look: { name, accent }`
    in the config with the product's own brand colour as `accent`: read it from its CSS, don't guess. Record two looks as
    previews and let the user choose when they haven't. `--style square` and `--style vertical` give 1:1 and 9:16.
-   `cursor: 'touch'` for a touch UI. `--frame browser` is a plain window with an address bar, `--frame none` the bare page. Videos are silent; add `--click-sound` only when the user wants clicks heard.
+   `cursor: 'touch'` for a touch UI, `size: 'large'` in `cursor` for a small embed or a phone. `--frame browser` is a plain window with an address bar, `--frame none` the bare page. Videos are silent; add `--click-sound` only when the user wants clicks heard.
    Keep the user's `look`, `cursor` and `frame` settings unless they ask for another.
 4. **Deliver.** `--publish <dir>` copies MP4s, GIFs and covers out. Send each video on its own. Videos are
    gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green. If the

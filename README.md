@@ -60,6 +60,7 @@ missing piece of the machine with the command that fixes it.
 | `evertake --look <name>` | the finished look: `aura` (default), `poster`, `blueprint`, `steps` or `night` |
 | `evertake --accent <colour>` | the brand colour the look is built from |
 | `evertake --cursor <style>` | `arrow` (default), `system`, `dot` or `touch` |
+| `evertake --cursor-size <size>` | `small`, `medium` (default), `large`, or a number such as `2` |
 | `evertake --click <effect>` | what a press shows: `ring` (default), `ripple`, `ink` or `none` |
 | `evertake --style square` | 1:1, 1440×1440, for feeds |
 | `evertake --style vertical` | 9:16, 1080×1920, for Shorts, Reels and TikTok |
@@ -115,7 +116,7 @@ export default defineConfig({
   server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
   motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
   look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', or one of your `looks`
-  cursor: { style: 'arrow', name: 'Mia', avatar: 'mia.png', click: 'ripple' }, // optional
+  cursor: { style: 'arrow', size: 'large', name: 'Mia', avatar: 'mia.png', click: 'ripple' }, // optional
   clickSound: true,                            // optional: or 'click.wav', or { file, volume } (default: no audio)
   sceneFiles: ['demo/scenes.ts'],
 })

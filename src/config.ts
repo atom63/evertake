@@ -99,8 +99,8 @@ export interface DemoConfig {
   /** With `clock: 'slowmo'`: how many times slower than real time the page plays. Default 4; 1 is real time. */
   slowmo?: number
   /**
-   * The cursor: `arrow` (default), `system`, `dot` or `touch`, or options for its colour, a name and avatar beside
-   * it, and what a press shows (`click`: `ring`, `ripple`, `ink` or `none`).
+   * The cursor: `arrow` (default), `system`, `dot` or `touch`, or options for its `size`, its colour, a name and
+   * avatar beside it, and what a press shows (`click`: `ring`, `ripple`, `ink` or `none`).
    */
   cursor?: CursorStyle | CursorOptions
   /** Short for `cursor: { name }`. */

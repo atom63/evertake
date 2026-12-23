@@ -87,10 +87,12 @@ A **frame** is the plain choice in place of a look: `frame: 'studio'` (a rounded
 (the page edge to edge), or `--frame` for one run. The page keeps the style's `viewport`, and captions go in a band
 under it (`captions`). Comparison videos keep their own stage and take neither.
 
-The **cursor** has three settings that combine freely, in `cursor` or by flag:
+The **cursor** has four settings that combine freely, in `cursor` or by flag:
 
 - `style` (`--cursor`): `arrow` (default), `system`, `dot`, or `touch`, a fingertip that darkens on a press and leaves
   when it rests.
+- `size` (`--cursor-size`): `small`, `medium` (default) or `large`, or a number, where 2 is twice `medium`. The pointer,
+  its tag and the press scale together. `large` reads better in a small embed or on a phone.
 - `name` and `avatar`: a tag beside it, with either or both. The avatar is an image file or a URL.
 - `click` (`--click`): `ring` (default), `ripple`, a disc that spreads from the press, `ink`, colour that floods the
   pressed control, or `none`.
