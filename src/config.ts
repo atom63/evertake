@@ -69,7 +69,13 @@ export interface DemoConfig {
   workDir?: string
   /** Output frame rate. Default 60. */
   fps?: number
-  /** How many times slower than real time the page plays while filming. Default 4; 1 films in real time. */
+  /**
+   * How time passes while filming. `frames` (default): the page's clock stands still and moves 1 / fps per frame,
+   * so every frame of the video is its own moment and each run films the same frames. `slowmo`: the page plays
+   * `slowmo` times slower than real time and frames are captured back to back (the engine before 0.x).
+   */
+  clock?: 'frames' | 'slowmo'
+  /** With `clock: 'slowmo'`: how many times slower than real time the page plays. Default 4; 1 is real time. */
   slowmo?: number
   /** A name tag beside the cursor, like a multiplayer cursor, or `false` for the bare arrow. Default `false`. */
   cursorLabel?: string | false

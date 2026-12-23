@@ -7,8 +7,9 @@ import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/capti
 import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
 import { captureScale } from '../src/director.ts'
+import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
-import { addDevCommand, guessApp } from '../src/setup.ts'
+import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -252,10 +253,68 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
   for (const [url, want] of addresses)
     if (barAddress(url) !== want) failures.push(`barAddress(${url}) = ${barAddress(url)}`)
 }
+// The stepped clock: whole frames for each wait, no drift across many short waits.
+if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 frames at 60 fps')
+{
+  let frame = 0
+  let elapsed = 0
+  for (let i = 0; i < 100; i += 1) {
+    frame += framesFor(frame, elapsed, 18, 60)
+    elapsed += 18
+  }
+  if (frame !== 108) failures.push(`framesFor drifted: 100 × 18 ms filmed ${frame} frames, not 108`)
+}
+// The page clock, against a fake window: paused, only advance() moves it, timers fire in order at their own
+// moment, intervals repeat, animation frames get the frame's time and running animations move on with it.
+{
+  let real = 1000
+  const realTimers: (() => void)[] = []
+  const animation = { playState: 'running', currentTime: 0 as unknown, playbackRate: 2 }
+  const win = {
+    performance: { now: () => real },
+    Date,
+    setTimeout: (fn: () => void) => realTimers.push(fn),
+    clearTimeout: () => undefined,
+    setInterval: () => 0,
+    clearInterval: () => undefined,
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => undefined,
+    document: { getAnimations: () => [animation] },
+    visualViewport: { pageLeft: 0, pageTop: 40 },
+  } as unknown as ClockWindow
+  installClock(win)
+  const clock = win.__demoClock!
+  clock.pause()
+  real += 5000
+  const log: string[] = []
+  win.setTimeout(() => log.push(`b@${win.performance.now()}`), 20)
+  win.setTimeout(() => log.push(`a@${win.performance.now()}`), 10)
+  const every = win.setInterval(() => log.push(`i@${win.performance.now()}`), 15)
+  win.requestAnimationFrame(time => log.push(`raf@${time}`))
+  const offset = clock.advance(32)
+  win.clearInterval(every)
+  clock.advance(32)
+  const want = 'a@1010 i@1015 b@1020 i@1030 raf@1032'
+  if (log.join(' ') !== want) failures.push(`clock fired "${log.join(' ')}", not "${want}"`)
+  if (clock.now() !== 1064) failures.push(`paused clock read ${clock.now()} after 64 ms, not 1064`)
+  if (animation.currentTime !== 128) failures.push('clock did not move a running animation on at its rate')
+  if (offset.y !== 40) failures.push('clock.advance lost the page offset')
+  for (const fire of realTimers) fire()
+  if (log.length !== 5) failures.push('a real timer fired while the clock was paused')
+}
+// Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), no GPU.
+{
+  const options = launchOptions({})
+  if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
+  if (!options.args.includes('--disable-gpu'))
+    failures.push('launchOptions turned the GPU back on (frames differ run to run on a busy Mac)')
+  if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
+    failures.push('launchOptions ignored CHROMIUM_PATH')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; annotation layout; pr classify and comment; init app guess; frame layout`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout`
 )

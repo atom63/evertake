@@ -13,6 +13,7 @@ import {
   annotationScript,
 } from './annotate.ts'
 import { type CameraMove, cameraFilter, cameraLegs, settle } from './camera.ts'
+import { type ClockControl, clockScript, framesFor } from './clock.ts'
 import {
   bandHeight,
   CAPTION_THEMES,
@@ -42,10 +43,13 @@ import { revealDelta, wheelMoved } from './reveal.ts'
  *   wheel scrolls drive the actual UI and the cursor shows exactly what happened.
  * - Frames are CDP screenshots rendered at the scale the shot needs (the output width, times the camera's
  *   zoom), not the screencast or `recordVideo`, which only give CSS-pixel frames however high the device
- *   scale factor, so a push-in stayed soft. They are re-timed to constant 60 fps by ffmpeg.
- * - The page plays `slowmo` times slower than real time while filming (CSS and Web Animations through CDP, the
- *   page's clock, timers and animation frames through an init script), and the director's own clock and pauses
- *   slow with it, so a screenshot that takes 60 ms still catches every frame of a transition.
+ *   scale factor, so a push-in stayed soft.
+ * - `clock: 'frames'` (the default) films frame by frame: the page's clock stands still while filming (timers,
+ *   animation frames, `Date`, `performance.now()` through an init script, CSS and Web Animations through CDP) and
+ *   the director moves it on 1 / fps at a time, taking one screenshot per step. Every frame of the video is its own
+ *   moment, however slow the screenshot, and the same script films the same frames each run.
+ * - `clock: 'slowmo'` films in (slowed) real time: the page plays `slowmo` times slower than real time and frames
+ *   are captured back to back, then re-timed to a constant frame rate by ffmpeg.
  * - A camera track (zoom + focus point) is recorded as moves on the same clock and rendered by ffmpeg
  *   `zoompan`, so pushing in on a control never changes what the page sees.
  */
@@ -53,6 +57,12 @@ import { revealDelta, wheelMoved } from './reveal.ts'
 export interface DirectorOptions {
   /** Output frame rate. Default 60. */
   fps?: number
+  /**
+   * How time passes while filming. `frames` (default): the page's clock stands still and the director steps it
+   * 1 / fps per screenshot, so every frame is a new moment and a script films the same frames on every run.
+   * `slowmo`: the page plays `slowmo` times slower than real time and frames are captured back to back.
+   */
+  clock?: 'frames' | 'slowmo'
   /**
    * How many times slower than real time the page plays while filming. The video plays at true speed; a higher
    * value catches more frames of each animation and takes longer to record. Default 4; 1 films in real time.
@@ -189,7 +199,7 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
         border-radius: 50%; border: 2px solid ${color}; box-shadow: 0 0 0 1px rgb(255 255 255 / .8);
         animation: demo-ring .5s ${ease} forwards; }
       @keyframes demo-ring { from { transform: scale(.3); opacity: .95 } to { transform: scale(1.15); opacity: 0 } }
-      * { cursor: none !important; }
+      * { cursor: none !important; caret-animation: manual; }
     \`
     document.head.appendChild(style)
     const cursor = document.createElement('div')
@@ -203,11 +213,17 @@ const cursorScript = (ease: string, label: string | false, color: string) => `
       cursor.appendChild(tag)
     }
     document.body.appendChild(cursor)
-    const place = (e) => { cursor.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)' }
+    // On the stepped clock the director places the cursor itself, at sub-pixel positions (mouse events carry whole
+    // pixels, so the end of a slow ease would hold still for frames at a time).
+    let pinned = false
+    const moveTo = (x, y) => { cursor.style.transform = 'translate(' + x + 'px,' + y + 'px)' }
+    window.__demoCursorAt = (x, y) => { pinned = true; moveTo(x, y) }
+    const place = (e) => { if (!pinned) moveTo(e.clientX, e.clientY) }
     window.addEventListener('mousemove', place, true)
     window.addEventListener('pointermove', place, true)
     window.addEventListener('mousedown', (e) => {
       place(e)
+      if (pinned) { const box = cursor.getBoundingClientRect(); e = { clientX: box.left, clientY: box.top } }
       cursor.setAttribute('data-down', '')
       const ring = document.createElement('div')
       ring.className = 'demo-ring'
@@ -363,6 +379,14 @@ export class Director {
   readonly motion: CameraMotion
   readonly ui: UiAdapter
   private fps: number
+  private stepped: boolean
+  /** Frames filmed so far on the stepped clock: the scene time is `frameIndex / fps`. */
+  private frameIndex = 0
+  /** The stepped scene clock in exact milliseconds; the frame count follows it. */
+  private elapsed = 0
+  private lastHash = ''
+  private lastScale = 0
+  private timing = { advance: 0, shoot: 0, png: 0 }
   private slowmo: number
   private maxStall: number
   private captionOptions: CaptionOptions | false
@@ -372,7 +396,8 @@ export class Director {
   constructor(page: Page, workDir: string, options: DirectorOptions = {}) {
     this.page = page
     this.fps = options.fps ?? 60
-    this.slowmo = Math.max(1, options.slowmo ?? 4)
+    this.stepped = (options.clock ?? 'frames') === 'frames'
+    this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
     this.cursorLabel = options.cursorLabel ?? false
     this.cursorColor = options.cursorColor ?? DEFAULT_CURSOR_COLOR
     this.maxStall = options.maxStall ?? 0.12
@@ -398,17 +423,98 @@ export class Director {
     cursorColor: string = DEFAULT_CURSOR_COLOR
   ) {
     await page.addInitScript(timeScript)
+    await page.addInitScript(clockScript)
     await page.addInitScript(cursorScript(motion.ease.css, cursorLabel, cursorColor))
   }
 
-  /** Seconds since recording started, on the scene clock (real time slowed by `slowmo`). */
+  /** Seconds since recording started, on the scene clock (frames filmed / fps, or real time slowed by `slowmo`). */
   now() {
+    if (this.stepped) return this.frameIndex / this.fps
     return (Date.now() / 1000 - this.t0) / this.slowmo
   }
 
-  /** Waits `ms` of scene time. Scene scripts pause with `hold()`. */
-  private wait(ms: number) {
-    return sleep(ms * this.slowmo)
+  /** Waits `ms` of scene time: on the stepped clock, films that many frames. Scene scripts pause with `hold()`. */
+  private async wait(ms: number) {
+    if (!this.stepped) return sleep(ms * this.slowmo)
+    const target = this.elapsed + Math.max(0, ms)
+    for (let i = framesFor(this.frameIndex, this.elapsed, ms, this.fps); i > 0; i -= 1) await this.step()
+    this.elapsed = target
+  }
+
+  /**
+   * Waits until `ready` holds, filming frames meanwhile, so a page that needs its (stopped) clock to get there
+   * can. Up to `ms` of scene time; throws `message` past that.
+   */
+  async until(ready: () => Promise<boolean>, message: string, ms = 10_000) {
+    for (let waited = 0; ; waited += 1000 / this.fps) {
+      if (await ready()) return
+      if (waited > ms) throw new Error(message)
+      if (this.stepped) await this.step()
+      else await this.wait(1000 / this.fps)
+    }
+  }
+
+  /** The stepped clock: moves the page on one frame, then films it. */
+  private async step(ms = 1000 / this.fps) {
+    const t0 = performance.now()
+    const offset = await this.page.evaluate(
+      ([ms, x, y]) => {
+        const w = window as unknown as {
+          __demoClock: ClockControl
+          __demoCursorAt?: (x: number, y: number) => void
+        }
+        w.__demoCursorAt?.(x, y)
+        return w.__demoClock.advance(ms)
+      },
+      [ms, this.x, this.y] as const
+    )
+    if (ms > 0) {
+      this.frameIndex += 1
+      this.elapsed = Math.max(this.elapsed, (this.frameIndex * 1000) / this.fps)
+    }
+    const t1 = performance.now()
+    await this.shoot(offset)
+    this.timing.advance += t1 - t0
+    this.timing.shoot += performance.now() - t1
+  }
+
+  /** One frame on the stepped clock, at the scale its shot needs (no time budget: the clock waits for it). */
+  private async shoot(offset: { x: number; y: number }) {
+    const scale = captureScale({
+      width: this.captureWidth,
+      viewport: this.viewport.width,
+      zoom: this.camera.zoom,
+      maxScale: this.maxScale,
+    })
+    const t = performance.now()
+    const capture = async () =>
+      (
+        await this.cdp!.send('Page.captureScreenshot', {
+          format: 'jpeg',
+          quality: 92,
+          optimizeForSpeed: true,
+          clip: { x: offset.x, y: offset.y, width: this.viewport.width, height: this.viewport.height, scale },
+        })
+      ).data
+    let data = await capture()
+    // At a new scale Chromium may still draw some layers from tiles rastered at the old one, and how many depends on
+    // how busy the machine is, so the same frame came out a few slightly different ways. Shoot again until two
+    // shots agree (the page's clock is stopped, so only the raster can change).
+    if (scale !== this.lastScale)
+      for (let tries = 0; tries < 8; tries += 1) {
+        const again = await capture()
+        if (again === data) break
+        data = again
+      }
+    this.lastScale = scale
+    this.timing.png += performance.now() - t
+    // A frame like the last one is not written: the last one is held (its time is that of its first showing).
+    const hash = createHash('md5').update(data).digest('hex')
+    if (hash === this.lastHash) return
+    this.lastHash = hash
+    const file = join(this.frameDir, `${String(this.frames.length).padStart(5, '0')}.jpg`)
+    this.frames.push({ file, time: this.now(), scale })
+    this.writes.push(writeFile(file, Buffer.from(data, 'base64')))
   }
 
   async start() {
@@ -419,6 +525,20 @@ export class Director {
     await this.page.mouse.move(this.x, this.y)
     this.cdp = await this.page.context().newCDPSession(this.page)
     await this.cdp.send('Animation.enable')
+    if (this.stepped) {
+      await this.page.evaluate(clockScript)
+      // Freeze the document timeline; `advance()` moves each animation on itself.
+      await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
+      await this.page.evaluate(() =>
+        (window as unknown as { __demoClock: ClockControl }).__demoClock.pause()
+      )
+      this.frameIndex = 0
+      this.elapsed = 0
+      this.lastHash = ''
+      this.lastScale = 0
+      await this.step(0)
+      return
+    }
     await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / this.slowmo })
     await this.page.evaluate(
       k => (window as unknown as { __demoTimeScale: (k: number) => void }).__demoTimeScale(k),
@@ -501,7 +621,8 @@ export class Director {
     const start = this.now()
     const seconds = await run()
     const end = this.now()
-    if (end > start && seconds > 0)
+    // On the stepped clock the stretch already lasts as long as the page's own time did.
+    if (!this.stepped && end > start && seconds > 0)
       this.segments.push({ start, end, scale: seconds / (end - start) })
     if (process.env.DEMO_DEBUG)
       console.log(`animate ${start.toFixed(2)}–${end.toFixed(2)} s -> ${seconds.toFixed(2)} s`)
@@ -514,7 +635,10 @@ export class Director {
     const fromY = this.y
     const distance = Math.hypot(x - fromX, y - fromY)
     const ms = Math.max(160, Math.min(duration, 260 + distance * 0.9))
-    const steps = Math.max(4, Math.round(ms / 16))
+    // One step per frame on the stepped clock; about one per 16 ms in real time.
+    const steps = this.stepped
+      ? Math.max(1, Math.round((ms / 1000) * this.fps))
+      : Math.max(4, Math.round(ms / 16))
     // A slight arc reads as a hand, not a robot.
     const bow = Math.min(40, distance * 0.08)
     const nx = -(y - fromY) / (distance || 1)
@@ -526,6 +650,11 @@ export class Director {
       this.x = fromX + (x - fromX) * t + nx * arc
       this.y = fromY + (y - fromY) * t + ny * arc
       await this.page.mouse.move(this.x, this.y)
+      // Stepped: exactly one frame per step, so the cursor never moves twice in one frame and holds in the next.
+      if (this.stepped) {
+        await this.step()
+        continue
+      }
       const due = begin + (ms * i) / steps / 1000
       const wait = (due - this.now()) * 1000
       if (wait > 0) await this.wait(wait)
@@ -536,7 +665,7 @@ export class Director {
   }
 
   private async center(target: Locator, ax = 0.5, ay = 0.5) {
-    await target.waitFor({ state: 'visible', timeout: 30_000 })
+    await this.visible(target)
     await this.reveal(target)
     const box = await target.boundingBox()
     if (!box) throw new Error(`no box for ${target}`)
@@ -622,13 +751,22 @@ export class Director {
   }
 
   /** Opens a custom select by its trigger id and picks the option with `value` (see `UiAdapter`). */
+  /** Waits, filming, until `target` is visible (30 s of scene time at most). */
+  private async visible(target: Locator) {
+    await this.until(
+      () => target.isVisible(),
+      `${target} did not become visible within 30 s`,
+      30_000
+    )
+  }
+
   async select(id: string, value: string) {
     await this.click(this.ui.selectTrigger(this.page, id))
     const option = this.ui.option(this.page, value)
-    await option.waitFor({ state: 'visible' })
+    await this.visible(option)
     await this.wait(220)
     await this.click(option)
-    await option.waitFor({ state: 'detached' }).catch(() => undefined)
+    await this.until(async () => (await option.count()) === 0, '', 2000).catch(() => undefined)
   }
 
   /**
@@ -640,7 +778,7 @@ export class Director {
     stops: number[],
     options: { msPerStop?: number; pause?: number } = {}
   ) {
-    await slider.waitFor({ state: 'attached', timeout: 30_000 })
+    await this.until(async () => (await slider.count()) > 0, `${slider} is not on the page`, 30_000)
     const thumb = await firstPresent([this.ui.sliderThumb(slider)], slider)
     const track = await firstPresent([this.ui.sliderTrack(slider)], slider)
     await this.reveal(track)
@@ -779,7 +917,7 @@ export class Director {
    */
   async mark(target: Locator, label: string, options: { guides?: boolean } = {}) {
     const id = `m${(this.specCount += 1)}`
-    await target.waitFor({ state: 'visible', timeout: 30_000 })
+    await this.visible(target)
     await this.page.evaluate(specScript(this.motion.ease.css))
     await target.evaluate((el, value) => el.setAttribute('data-demo-spec', value), id)
     await this.page.evaluate(
@@ -892,9 +1030,17 @@ export class Director {
     await this.wait(200)
     this.stopping = true
     await this.capturing
+    if (this.stepped) {
+      await this.cdp?.send('Animation.setPlaybackRate', { playbackRate: 1 }).catch(() => undefined)
+      await this.page
+        .evaluate(() => (window as unknown as { __demoClock: ClockControl }).__demoClock.resume())
+        .catch(() => undefined)
+    }
     await Promise.all(this.writes)
     await this.cdp?.detach().catch(() => undefined)
     const end = this.now()
+    if (process.env.DEMO_DEBUG)
+      console.log(`stepped: ${this.frameIndex} frames, ${JSON.stringify(this.timing)}`)
     this.caption()
     const open = this.notes[this.notes.length - 1]
     if (open && open.end === undefined) open.end = end
@@ -908,6 +1054,8 @@ export class Director {
    * video shows the result, not the wait.
    */
   private timewarp(frames: { time: number }[]) {
+    // The stepped clock has no stalls to squeeze: a frame's time is its time in the video.
+    if (this.stepped) return (t: number) => t - frames[0].time
     const MAX_STALL = this.maxStall
     const capture = [frames[0].time]
     const output = [0]
@@ -983,10 +1131,13 @@ export class Director {
       const next = i + 1 < frames.length ? times[i + 1] : end
       lines.push(
         `file '${frames[i].file}'`,
-        `duration ${Math.max(next - times[i], 0.001).toFixed(4)}`
+        // A still image's timestamps are on its demuxer's clock, 1/25 s unless told otherwise: that rounded
+        // every frame to 40 ms steps and the fps filter then dropped most of them. 1/6000 s holds a 60 fps grid exactly.
+        'option framerate 6000',
+        `duration ${Math.max(next - times[i], 0.001).toFixed(6)}`
       )
     }
-    lines.push(`file '${frames[frames.length - 1].file}'`)
+    lines.push(`file '${frames[frames.length - 1].file}'`, 'option framerate 6000')
     const list = join(this.frameDir, 'list.txt')
     writeFileSync(list, lines.join('\n'))
 

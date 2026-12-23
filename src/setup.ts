@@ -203,12 +203,28 @@ export function installChromium(dir: string, cli = playwrightCli(dir)): boolean 
 }
 
 /**
+ * How evertake launches Chromium: the full browser in new headless mode (`channel: 'chromium'`), not the headless
+ * shell, which hangs on its first screenshot on some Macs (Apple M4, Playwright 1.66), and without the GPU, so the
+ * same page at the same moment is the same bytes on every run. On the M4 with only GPU rasterization and GPU 2D
+ * canvas off, a push-in's frames still came out differently from run to run whenever the machine was busy (edge
+ * anti-aliasing from GPU compositing); software rendering costs about 20% more per screenshot there. `CHROMIUM_PATH`
+ * picks the binary.
+ */
+export function launchOptions(env: Record<string, string | undefined> = process.env) {
+  return {
+    channel: 'chromium',
+    executablePath: env.CHROMIUM_PATH || undefined,
+    args: ['--disable-gpu'],
+  }
+}
+
+/**
  * Launch Chromium. When Playwright's browser has not been downloaded yet, download it once and try again,
  * so the first `evertake` on a new machine just works.
  */
 export async function launchChromium(): Promise<Browser> {
   const { chromium } = await import('playwright')
-  const launch = () => chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  const launch = () => chromium.launch(launchOptions())
   try {
     return await launch()
   } catch (error) {
