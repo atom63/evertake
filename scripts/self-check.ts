@@ -10,6 +10,7 @@ import { captureScale } from '../src/director.ts'
 import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, guessApp, launchOptions } from '../src/setup.ts'
+import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -311,10 +312,48 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }
+// Click sound: off by default; the silence before a sound is cut and its first peak lands on the press.
+{
+  if (resolveClickSound() || resolveClickSound(false)) failures.push('the click sound is on by default')
+  if (clickTrack(undefined, [1], 2, '/nowhere/x.wav', 1).output.length) failures.push('clickTrack adds audio when off')
+  if (resolveClickSound('a.wav')?.file !== 'a.wav' || resolveClickSound(true)?.volume !== 0.5)
+    failures.push('resolveClickSound defaults')
+  for (const volume of [0, 1.5, Number.NaN])
+    try {
+      resolveClickSound({ volume })
+      failures.push(`resolveClickSound accepts volume ${volume}`)
+    } catch {}
+  // A recording: 100 ms of faint noise, the press, and a louder release 80 ms later.
+  const click = builtInClick()
+  const recording = new Float32Array(SOUND_RATE / 2).map((_, i) => (i % 2 ? 0.0005 : -0.0005))
+  click.forEach((value, i) => {
+    recording[4800 + i] += value * 0.3
+    recording[8640 + i] += value * 0.5
+  })
+  const loudestAt = (samples: Float32Array, from: number, to: number) => {
+    let at = from
+    for (let i = from; i < to; i += 1) if (Math.abs(samples[i]) > Math.abs(samples[at])) at = i
+    return at
+  }
+  const sound = alignSound(recording, 0.5)
+  if (sound.peak > SOUND_RATE * 0.01) failures.push(`alignSound left ${sound.peak} samples before the first peak`)
+  if (sound.peak !== loudestAt(sound.samples, 0, 1000)) failures.push('alignSound missed the press for the release')
+  if (Math.abs(sound.samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0) - 0.5) > 1e-6)
+    failures.push('alignSound does not set the peak level')
+  const track = mixClicks([0, 0.5, 1.99], sound, 2)
+  if (track.length !== 2 * SOUND_RATE) failures.push('mixClicks changed the length')
+  if (loudestAt(track, 23_000, 25_000) !== 24_000) failures.push('mixClicks put the first peak off the press')
+  if (toWav(track).length !== 44 + track.length * 2) failures.push('toWav length')
+  try {
+    alignSound(new Float32Array(100), 0.5)
+    failures.push('alignSound accepts silence')
+  } catch {}
+  if (mergeClicks([1, 3], [1.02, 2, 3.5]).join() !== '1,2,3,3.5') failures.push('mergeClicks')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound`
 )

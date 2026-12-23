@@ -11,6 +11,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/camera.ts`, `src/motion.ts` | the one camera move and its curve, and the ffmpeg filter that renders it |
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
 | `src/frame.ts` | the window around a recording (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
+| `src/sound.ts` | the optional click sound: the built-in click, trimming and aligning a file, the mixed track |
 | `src/compare.ts` | before and after videos (`recordComparison`, `composeComparison`) |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
 | `src/setup.ts`, `src/serve.ts` | `init`, `doctor`, the Chromium launch, and `serve()` for dev commands |

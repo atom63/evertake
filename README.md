@@ -57,6 +57,7 @@ missing piece of the machine with the command that fixes it.
 | `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
 | `evertake --style vertical` | 9:16, 1080×1920, for Shorts, Reels and TikTok |
 | `evertake --gif` | a GIF next to each video, for READMEs and issues |
+| `evertake --click-sound` | a click sound on every mouse press (default: no audio) |
 | `evertake --frame <style>` | the window around the page: `studio` (default), `browser`, `bare` or `none` |
 | `evertake sheet <video>` | a contact sheet of a video, to review it |
 | `evertake pr --head … --base …` | a pull request's changed demos side by side, and its comment |
@@ -100,6 +101,7 @@ export default defineConfig({
   motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
   cursorColor: '#2C7FFF',                      // optional: your brand colour (default near-black)
   frame: 'studio',                             // optional: 'browser', 'bare', 'none', or { style, theme, background, url }
+  clickSound: true,                            // optional: or 'click.wav', or { file, volume } (default: no audio)
   sceneFiles: ['demo/scenes.ts'],
 })
 ```

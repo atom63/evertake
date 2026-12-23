@@ -18,6 +18,8 @@ export type {
 } from './compare.ts'
 export { barAddress, frameLayout, resolveFrame } from './frame.ts'
 export type { Frame, FrameLayout, FrameOptions, FrameStyle } from './frame.ts'
+export { resolveClickSound } from './sound.ts'
+export type { ClickSound, ClickSoundOptions } from './sound.ts'
 export { bandHeight, captionWarnings, readingSeconds, toSrt } from './captions.ts'
 export type { CaptionCue, CaptionOptions, CaptionPlace, CaptionTheme } from './captions.ts'
 export {

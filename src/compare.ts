@@ -14,6 +14,7 @@ import {
 import { Director, type DirectorOptions } from './director.ts'
 import { installedFilterFileOption } from './ffmpeg.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
+import { clickTrack, mergeClicks } from './sound.ts'
 
 /** One side of a comparison: the page it records and what is written under it. */
 export interface ComparisonSide {
@@ -291,6 +292,13 @@ export type ComparisonLayout = Pick<
 /** Options to lay two finished clips on a comparison stage. */
 export type ComposeComparisonOptions = Omit<RecordComparisonOptions, 'baseUrl' | 'context' | 'deviceScaleFactor'>
 
+/** One side's finished video; `clicks` are its mouse presses in seconds, for the click sound. */
+export interface Clip {
+  file: string
+  length: number
+  clicks?: number[]
+}
+
 interface Staged {
   boxes: { x: number; y: number; width: number; height: number }[]
   stagePng: string
@@ -369,7 +377,7 @@ export async function recordComparison(
   const { boxes } = staged
 
   // 2. The same script on each side, one after the other so neither competes with the other for the CPU.
-  const clips: { file: string; length: number }[] = []
+  const clips: Clip[] = []
   for (const [index, side] of [scene.before, scene.after].entries()) {
     const context = await browser.newContext({
       colorScheme: 'dark',
@@ -391,6 +399,7 @@ export async function recordComparison(
         ...options.director,
         cursor: scene.cursor,
         captions: false,
+        clickSound: false, // the composite adds it, on its own timeline
         capture: { width: boxes[index].width },
       })
       await director.start()
@@ -403,7 +412,7 @@ export async function recordComparison(
         crf: 12,
         cover: false,
       })
-      clips.push({ file, length })
+      clips.push({ file, length, clicks: director.clicks })
     } finally {
       await context.close()
     }
@@ -420,7 +429,7 @@ export async function recordComparison(
 export async function composeComparison(
   browser: Browser,
   scene: ComparisonLayout,
-  clips: [{ file: string; length: number }, { file: string; length: number }],
+  clips: [Clip, Clip],
   ratio: number,
   outFile: string,
   options: ComposeComparisonOptions
@@ -433,7 +442,7 @@ export async function composeComparison(
 async function composite(
   browser: Browser,
   scene: ComparisonLayout,
-  clips: { file: string; length: number }[],
+  clips: Clip[],
   outFile: string,
   options: ComposeComparisonOptions,
   staged: Staged
@@ -542,6 +551,17 @@ async function composite(
   })
   chains.push(...captioned.chains)
   for (const warning of captionWarnings(cues)) console.warn(`  ${warning}`)
+  // The click sound: each side's presses where that side plays.
+  const [pressesBefore, pressesAfter] = clips.map((clip, i) =>
+    (clip.clicks ?? []).map(time => starts[i] + time)
+  )
+  const audio = clickTrack(
+    options.director?.clickSound,
+    sequential ? [...pressesBefore, ...pressesAfter] : mergeClicks(pressesBefore, pressesAfter),
+    total,
+    join(options.workDir, 'clicks.wav'),
+    4 + cues.length
+  )
   const filterFile = join(options.workDir, 'filter.txt')
   writeFileSync(filterFile, chains.join(';\n'))
   const still = (file: string) => [
@@ -567,10 +587,12 @@ async function composite(
       after.file,
       ...still(maskPng),
       ...captioned.inputs,
+      ...audio.inputs,
       installedFilterFileOption(),
       filterFile,
       '-map',
       '[v]',
+      ...audio.output,
       '-t',
       total.toFixed(3),
       '-c:v',
