@@ -21,6 +21,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `fonts/` | the looks' typefaces (woff2, SIL OFL; keep each licence file) |
 | `src/sound.ts` | the optional click sound: the built-in click, trimming and aligning a file, the mixed track |
 | `src/compare.ts` | before and after videos (`recordComparison`, `composeComparison`) |
+| `src/pair.ts` | a comparison in a look: where its two windows, labels, code cards and headline go, and their type |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
 | `src/setup.ts`, `src/serve.ts` | `init`, `doctor`, the Chromium launch, `serve()` for dev commands and `serveFolder()` for plain files |
 | `src/sheet.ts` | the grid of `evertake sheet` |
@@ -37,7 +38,7 @@ Each axis is a table, and `pnpm test` checks every entry in it:
 - **A look:** a file in `src/looks/` that exports a `Look`, and a line in `src/looks/index.ts`. Give all three formats,
   keep `captions` clear of `window`, build colours from `--accent` with `oklch(from …)`, and write the caption's
   entrance as a CSS animation. Preview it in `default`, `square` and `vertical`, with a long caption, a Chinese one and
-  none at all.
+  none at all, then a comparison in each format (`src/pair.ts` places it; the look needs no code for it).
 - **A camera movement style:** an entry in `MOVEMENTS` in `src/movement.ts`, every number from a token table, and a row in
   SOP.md's "Camera movement" table.
 - **A pointer or a press effect:** an entry in `POINTERS` or `EFFECTS` in `src/cursor.ts`.

@@ -33,7 +33,7 @@ run(['--out', join(example, 'demos/final'), 'pages'])
 }
 run(['--preview', '--style', 'spec', 'rings'])
 run(['--preview', '--style', 'vertical', '--gif', 'rings'])
-run(['--preview', '--style', 'square', '--look', 'steps', 'rings'])
+run(['--preview', '--style', 'square', '--look', 'steps', 'rings', 'divider'])
 const posterOut = join(example, 'demos/poster')
 run(['--preview', '--look', 'poster', '--accent', '#2453d6', '--cursor', 'touch', '--click', 'ink', '--out', posterOut, 'rings'])
 const browserOut = join(example, 'demos/browser')

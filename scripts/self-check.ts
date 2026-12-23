@@ -22,6 +22,7 @@ import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
 import { CLICK_EFFECTS, CURSOR_STYLES, cursorScript, resolveCursor } from '../src/cursor.ts'
 import { captionState, formatOf, lookLayout, lookPage, resolveLook, STAGES, type Box, type Format } from '../src/look.ts'
 import { DEFAULT_LOOK, LOOKS } from '../src/looks/index.ts'
+import { pairLayout } from '../src/pair.ts'
 import { barAddress, frameLayout, resolveFrame } from '../src/frame.ts'
 
 const failures = verifyMotion({
@@ -511,6 +512,22 @@ if (framesFor(0, 0, 500, 60) !== 30) failures.push('framesFor: 500 ms is not 30 
       if (bare.captions || Math.abs(bare.content.x * 2 + bare.content.width - STAGES[format].width) > 2 || bare.corners.includes(' '))
         failures.push(`${at}: no captions, and the window is not centred`)
     }
+  // Comparisons: both windows keep the page's shape and stay clear of each other, the words and the captions.
+  for (const [name, look] of Object.entries(LOOKS))
+    for (const format of Object.keys(STAGES) as Format[])
+      for (const ratio of [0.6, 4 / 3, 1.6])
+        for (const [captions, headline, codeLines] of [[true, false, 5], [true, true, 0], [false, true, 0]] as const) {
+          const at = `pair ${name} ${format} ${ratio.toFixed(2)} ${captions ? 'captions' : 'bare'} ${codeLines}`
+          const pair = pairLayout(look, { format, width: STAGES[format].width, ratio, captions, headline, codeLines })
+          const boxes = [...pair.windows, ...pair.notes, pair.headline, pair.captions].filter(box => box !== undefined)
+          if (!boxes.every(box => inside(box, { width: STAGES[format].width + 1, height: STAGES[format].height + 1 })))
+            failures.push(`${at}: off the stage`)
+          // Even pixels may overlap by one.
+          const shrunk = boxes.map(box => ({ x: box.x + 1, y: box.y + 1, width: box.width - 2, height: box.height - 2 }))
+          if (shrunk.some((a, i) => shrunk.some((b, j) => i < j && !apart(a, b)))) failures.push(`${at}: boxes overlap`)
+          if (pair.windows.some(box => box.width % 2 || box.height % 2 || Math.abs(box.width / box.height - ratio) > 0.02))
+            failures.push(`${at}: a window is not the page's shape`)
+        }
   // A page of its own shape keeps it.
   const own = lookLayout(LOOKS.aura!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
   if (own.width !== own.height) failures.push('lookLayout stretched a square page')

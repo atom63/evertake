@@ -406,8 +406,9 @@ const note = (entry: ManifestScene) => manifest.push(entry)
 try {
   for (const scene of chosen) {
     if (isComparison(scene)) {
-      // A comparison has one look of its own (a stage with two panels): it records in the default style only.
-      if (styleName !== 'default') {
+      // A look sets a comparison in any format. On the plain stage, which has one shape, only the default style has it.
+      const look = scene.stage && flags.look === undefined ? undefined : chosenLook
+      if (styleName !== 'default' && !(look && style.format)) {
         note({ id: scene.id, title: scene.title, kind: 'comparison', status: 'skipped' })
         console.log(`- ${scene.id}: skipped (a comparison has no ${styleName} style)`)
         continue
@@ -415,7 +416,8 @@ try {
       const started = Date.now()
       const file = join(outDir, fileOf(scene.id))
       try {
-        const length = await recordComparison(browser, scene, file, {
+        const length = await recordComparison(browser, look ? { ...scene, stage: undefined } : scene, file, {
+          look,
           baseUrl: server.url,
           workDir: join(workRoot, scene.id),
           context: config.context,

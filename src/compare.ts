@@ -13,6 +13,8 @@ import {
 } from './captions.ts'
 import { Director, type DirectorOptions } from './director.ts'
 import { installedFilterFileOption } from './ffmpeg.ts'
+import { formatOf, lookCaptionFilter, renderLook, type ResolvedLook, STAGES } from './look.ts'
+import { dressPair, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { clickTrack, mergeClicks } from './sound.ts'
 
@@ -33,12 +35,13 @@ export interface ComparisonSide {
 
 /**
  * A before/after video: the same `run` script is recorded once on each side's page, and the two recordings play
- * in two panels on a stage, side by side, with a headline above and a label (and optional code card) under each.
+ * in two panels, side by side (or stacked, where a look's format makes that larger), with a headline and a label
+ * (and optional code card) for each. The panels sit in the project's look, or on a plain stage of their own.
  */
 export interface ComparisonScene {
   id: string
   title: string
-  /** One line above the panels: what the comparison is about. */
+  /** One line: what the comparison is about. A look sets it as the caption when there are no `captions`. */
   headline?: string
   /**
    * `title` (default): a sans headline. `prompt`: a mono command line (`> /skill what is wrong`), its first word
@@ -52,7 +55,10 @@ export interface ComparisonScene {
   mode?: 'together' | 'sequential'
   /** Each side's page, in CSS pixels. Default 640 × 480. */
   panel?: { width: number; height: number }
-  /** The stage, in CSS pixels (the video keeps its aspect ratio). Default 1280 × 720. `theme` default `light`. */
+  /**
+   * A plain stage in place of the look, in CSS pixels (the video keeps its aspect ratio). Default 1280 × 720.
+   * `theme` default `light`.
+   */
   stage?: { width?: number; height?: number; theme?: 'light' | 'dark' }
   before: ComparisonSide
   after: ComparisonSide
@@ -61,7 +67,7 @@ export interface ComparisonScene {
   /** Where the cursor rests when each side starts filming, in the panel's CSS pixels. */
   cursor?: { x: number; y: number }
   /**
-   * Caption cards by phase, in the stage colours. Each lasts until the next one given. `intro` opens the video
+   * Captions by phase, in the look's type or in the stage colours. Each lasts until the next one given. `intro` opens the video
    * and `end` sits on the two outcomes; `before` and `after` follow the spotlight, so they need `mode:
    * 'sequential'`. `run` can't call `caption()`: it plays once on each side.
    */
@@ -121,6 +127,8 @@ export interface RecordComparisonOptions {
   /** Browser context for both sides (colour scheme, locale). Viewport and scale are set here. */
   context?: BrowserContextOptions
   director?: DirectorOptions
+  /** Set the two panels in a look. Without one, or with the scene's own `stage`, they sit on a plain stage. */
+  look?: ResolvedLook
   /** 2 for finals, 1 for previews. */
   deviceScaleFactor: number
   /** Where the scene's `captions` go. Default `band`, under the stage in its colours. */
@@ -290,7 +298,10 @@ export type ComparisonLayout = Pick<
 }
 
 /** Options to lay two finished clips on a comparison stage. */
-export type ComposeComparisonOptions = Omit<RecordComparisonOptions, 'baseUrl' | 'context' | 'deviceScaleFactor'>
+export type ComposeComparisonOptions = Omit<
+  RecordComparisonOptions,
+  'baseUrl' | 'context' | 'deviceScaleFactor' | 'look'
+>
 
 /** One side's finished video; `clicks` are its mouse presses in seconds, for the click sound. */
 export interface Clip {
@@ -307,6 +318,51 @@ interface Staged {
   scale: number
   stage: { width: number; height: number }
   theme: (typeof THEMES)['light']
+  /** Set in a look: where its things are. */
+  look?: { resolved: ResolvedLook; layout: PairLayout; page: { width: number; height: number } }
+}
+
+/** Both sides' labels and code, with the defaults filled in. */
+const notesOf = (scene: ComparisonLayout) =>
+  [scene.before, scene.after].map((side, i) => ({
+    label: side.label ?? (i ? 'After' : 'Before'),
+    verdict: side.verdict,
+    after: i === 1,
+    code: side.code?.replace(/^\n+|\s+$/g, ''),
+  })) as [PairNote, PairNote]
+
+/** The stage in a look: only the places here, since the captions' times come with the clips. */
+function lookStage(
+  scene: ComparisonLayout,
+  panel: { width: number; height: number },
+  resolved: ResolvedLook,
+  options: ComposeComparisonOptions
+): Staged {
+  const format = resolved.format ?? formatOf(STAGES.wide)
+  const headline = Boolean(scene.headline)
+  const hasCaptions = Object.values(scene.captions ?? {}).some(Boolean)
+  // The headline is the caption when there are no others; a command line always has a line of its own.
+  const ownLine = headline && (hasCaptions || scene.headlineStyle === 'prompt')
+  const layout = pairLayout(resolved.look, {
+    format,
+    width: options.encode.width,
+    ratio: panel.width / panel.height,
+    captions: hasCaptions || (headline && !ownLine),
+    headline: ownLine,
+    codeLines: Math.max(0, ...notesOf(scene).map(note => note.code?.split('\n').length ?? 0)),
+  })
+  rmSync(options.workDir, { recursive: true, force: true })
+  mkdirSync(options.workDir, { recursive: true })
+  return {
+    boxes: layout.windows,
+    stagePng: join(options.workDir, 'look-stage.png'),
+    maskPng: join(options.workDir, 'look-mask.png'),
+    out: layout.size,
+    scale: layout.scale,
+    stage: STAGES[format],
+    theme: THEMES.light,
+    look: { resolved, layout, page: panel },
+  }
 }
 
 const even = (n: number) => Math.round(n / 2) * 2
@@ -335,14 +391,11 @@ async function drawStage(
     const page = await stageContext.newPage()
     await page.setContent(stageHtml(theme, ratio))
     await page.evaluate(() => document.fonts.ready)
-    const sides = [
-      { side: scene.before, label: 'Before', pill: 'neutral' },
-      { side: scene.after, label: 'After', pill: 'accent' },
-    ].map(({ side, label, pill }) => ({
-      label: side.label ?? label,
-      verdict: side.verdict ?? '',
-      code: side.code?.replace(/^\n+|\s+$/g, '') ?? '',
-      pill,
+    const sides = notesOf(scene).map(({ label, verdict, code, after }) => ({
+      label,
+      verdict: verdict ?? '',
+      code: code ?? '',
+      pill: after ? 'accent' : 'neutral',
     }))
     const css = await page.evaluate(layOut, {
       headline: scene.headline ?? '',
@@ -373,7 +426,10 @@ export async function recordComparison(
   options: RecordComparisonOptions
 ) {
   const panel = scene.panel ?? { width: 640, height: 480 }
-  const staged = await drawStage(browser, scene, panel.width / panel.height, options)
+  const staged =
+    options.look && !scene.stage
+      ? lookStage(scene, panel, options.look, options)
+      : await drawStage(browser, scene, panel.width / panel.height, options)
   const { boxes } = staged
 
   // 2. The same script on each side, one after the other so neither competes with the other for the CPU.
@@ -411,6 +467,7 @@ export async function recordComparison(
         preset: options.encode.preset,
         crf: 12,
         cover: false,
+        keys: staged.look?.resolved.look.keys,
       })
       clips.push({ file, length, clicks: director.clicks })
     } finally {
@@ -447,10 +504,11 @@ async function composite(
   options: ComposeComparisonOptions,
   staged: Staged
 ) {
-  const { boxes, stagePng, maskPng, out, scale, stage, theme } = staged
+  const { boxes, stagePng, maskPng, out, scale, stage, theme, look } = staged
   const place = options.captionPlace ?? 'band'
   // 3. Timing: both panels start together, or after waits for before to finish. Then both outcomes side by
-  // side, and a fade back to the stage, so chapters joined with `--reel` dip through it instead of cutting.
+  // side, and a fade back to the stage, so chapters joined with `--reel` dip through it instead of cutting. A look
+  // opens and ends on the full picture, as it does for any scene, so its first frame and cover are never empty.
   const motion = options.director?.motion ?? DEFAULT_MOTION
   const S = motion.seconds
   const [before, after] = clips
@@ -461,7 +519,7 @@ async function composite(
   const settled = Math.max(...ends) + (sequential ? S : 0) // the spotlight has lifted
   const fadeOut = settled + HOLD
   const total = fadeOut + S
-  const cover = fadeOut - 0.05
+  const cover = look ? total - 0.1 : fadeOut - 0.05
 
   // Sequential: a spotlight. The side that is not playing sits faded toward the stage, and the fade moves
   // across as the turn passes; at the end both come back up to compare.
@@ -483,7 +541,10 @@ async function composite(
   const fps = options.director?.fps ?? 60
   const bg = `0x${theme.bg.slice(1)}`
   const len = total.toFixed(3)
-  const chains: string[] = ['[3:v]split[mask0][mask1]']
+  const chains: string[] = [
+    '[3:v]split[mask0][mask1]',
+    `[0:v]scale=${out.width}:${out.height},trim=duration=${len},format=gbrp${look && sequential ? ',split=3[s0][back0][back1]' : '[s0]'}`,
+  ]
   clips.forEach((_clip, i) => {
     const box = boxes[i]
     chains.push(
@@ -492,7 +553,9 @@ async function composite(
         `trim=duration=${len},setpts=PTS-STARTPTS,format=gbrp[r${i}]`,
       ...(sequential
         ? [
-            `color=c=${bg}:s=${box.width}x${box.height}:r=${fps}:d=${len},format=gbrp[c${i}]`,
+            look
+              ? `[back${i}]crop=${box.width}:${box.height}:${box.x}:${box.y}[c${i}]`
+              : `color=c=${bg}:s=${box.width}x${box.height}:r=${fps}:d=${len},format=gbrp[c${i}]`,
             `[r${i}][c${i}]blend=all_expr='A+(B-A)*(${dims[i]})',format=rgba[p${i}]`,
           ]
         : [`[r${i}]format=rgba[p${i}]`]),
@@ -502,11 +565,13 @@ async function composite(
   })
   // The panels rise into place as the frame fades in from the stage colour; before leads after by a beat.
   const rise = (i: number) =>
-    `${boxes[i].y}+${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
+    look ? `${boxes[i].y}` : `${boxes[i].y}+${(RISE * scale).toFixed(1)}*(1-${motion.ease.expr(`clip((t-${(i * STAGGER).toFixed(3)})/${S},0,1)`)})`
   chains.push(
-    `[0:v]scale=${out.width}:${out.height},trim=duration=${len},format=gbrp[s0]`,
     `[s0][q0]overlay=x=${boxes[0].x}:y='${rise(0)}':eval=frame:format=gbrp[s1]`,
-    `[s1][q1]overlay=x=${boxes[1].x}:y='${rise(1)}':eval=frame:format=gbrp[s2]`,
+    `[s1][q1]overlay=x=${boxes[1].x}:y='${rise(1)}':eval=frame:format=gbrp${look ? '[staged]' : '[s2]'}`
+  )
+  if (!look)
+    chains.push(
     `color=c=${bg}:s=${out.width}x${out.height}:r=${fps}:d=${len},format=gbrp[bg]`,
     `[s2][bg]blend=all_expr='A+(B-A)*(${eased(
       1,
@@ -517,7 +582,7 @@ async function composite(
       motion
     )})':` + `enable='lt(t,${S})+gte(t,${fadeOut.toFixed(3)})'[staged]`
   )
-  // 5. Caption cards, in a band under the stage (its colours) or over its bottom.
+  // 5. The captions: the look's own, or cards in a band under the stage (its colours) or over its bottom.
   const cueTexts = comparisonCues(scene.captions ?? {}, {
     sequential,
     beforeStart: starts[0],
@@ -525,10 +590,39 @@ async function composite(
     settled,
     total,
   })
-  const cueContext = await browser.newContext({ deviceScaleFactor: scale })
-  let files: string[]
+  const cueContext = await browser.newContext({ deviceScaleFactor: look ? 1 : scale })
+  let files: string[] = []
+  let words: { inputs: string[]; chains: string[] } | undefined
   try {
-    files = await renderCaptionCards(cueContext, cueTexts, {
+    if (look) {
+      const { resolved, layout, page } = look
+      const headline = scene.headline ?? ''
+      const prompt = scene.headlineStyle === 'prompt'
+      const notes = notesOf(scene)
+      const drawn = await renderLook(cueContext, resolved, layout, {
+        dir: options.workDir,
+        page,
+        cues: layout.headline || !headline ? cueTexts : [{ title: headline, start: 0, end: total }],
+        end: total,
+        fps,
+        words: {
+          html: pairHtml(layout, notes, headline, prompt),
+          css: pairCss(layout.format),
+          fonts: prompt || notes.some(note => note.code) ? ['Geist Mono'] : [],
+          dress: dressPair,
+        },
+      })
+      if (drawn.captions && layout.captions)
+        words = lookCaptionFilter({
+          source: '[staged]',
+          list: drawn.captions,
+          box: layout.captions,
+          input: 4,
+          fps,
+          output: '[v]',
+        })
+      else chains.push('[staged]format=yuv420p[v]')
+    } else files = await renderCaptionCards(cueContext, cueTexts, {
       dir: options.workDir,
       width: stage.width,
       height: bandHeight(stage.height),
@@ -538,8 +632,8 @@ async function composite(
   } finally {
     await cueContext.close()
   }
-  const cues = cueTexts.map((cue, i) => ({ ...cue, file: files[i] }))
-  const captioned = captionFilter({
+  const cues = cueTexts.map((cue, i) => ({ ...cue, file: files[i] ?? '' }))
+  const captioned = look ? (words ?? { inputs: [], chains: [] }) : captionFilter({
     source: '[staged]',
     size: out,
     cues,
@@ -560,7 +654,7 @@ async function composite(
     sequential ? [...pressesBefore, ...pressesAfter] : mergeClicks(pressesBefore, pressesAfter),
     total,
     join(options.workDir, 'clicks.wav'),
-    4 + cues.length
+    4 + captioned.inputs.filter(arg => arg === '-i').length
   )
   const filterFile = join(options.workDir, 'filter.txt')
   writeFileSync(filterFile, chains.join(';\n'))

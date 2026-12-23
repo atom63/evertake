@@ -38,7 +38,8 @@ export const night: Look = {
   },
   fonts: ['Geist'],
   css: ({ format, stage, window }) => `
-    main { background: #050607; }
+    main { background: #050607; --mark: oklch(from var(--accent) max(l, .8) c h); --on-mark: #06120d; --mark-text: var(--mark); }
+    .note, .headline { z-index: 1; }
     .glow { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; }
     .glow:nth-child(1) { width: ${window.width * 1.3}px; height: ${stage.height * 0.64}px;
       top: ${window.y + window.height - stage.height * 0.37}px; filter: blur(50px);

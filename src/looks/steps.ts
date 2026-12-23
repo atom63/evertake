@@ -29,9 +29,13 @@ export const steps: Look = {
   },
   fonts: ['Instrument Sans'],
   css: ({ format }) => `
-    main { --ink: oklch(from var(--accent) .22 calc(min(c, .1) * .3) h);
+    main { --mark: oklch(from var(--accent) min(l, .52) c h); --on-mark: #fff; --mark-text: oklch(from var(--accent) min(l, .45) c h);
+      --ink: oklch(from var(--accent) .22 calc(min(c, .1) * .3) h);
       background: oklch(from var(--accent) .925 calc(min(c, .04) * .3) h); }
     .window { box-shadow: 0 0 0 1px rgb(20 26 36 / .08), 0 30px 60px -12px rgb(20 26 36 / .2), 0 6px 16px rgb(20 26 36 / .07); }
+    .note { align-items: flex-start; }
+    .headline { justify-content: flex-start; padding-left: var(--inset); }
+    .code { background: rgb(255 255 255 / .55); }
     .captions { font: 600 calc(${TYPE[format]}px * var(--fit))/1.15 'Instrument Sans', system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
       letter-spacing: -.025em; color: var(--ink); }
     .list { justify-content: center; gap: ${format === 'wide' ? 46 : 30}px; }
