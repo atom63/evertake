@@ -53,6 +53,7 @@ import {
   keyFilter,
   parseKeys,
   renderKeyCaps,
+  type KeyStyle,
 } from './keys.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { revealDelta, wheelMoved } from './reveal.ts'
@@ -198,6 +199,8 @@ export interface EncodeOptions {
    * the place of `frame` and of the caption band. `width` is then the whole picture's.
    */
   look?: ResolvedLook
+  /** The keycaps' colours and type, when there is no look here to give them (a comparison's sides). */
+  keys?: Partial<KeyStyle>
 }
 
 /**
@@ -1436,7 +1439,7 @@ export class Director {
         files: await renderKeyCaps(this.page.context(), keys, {
           dir: this.frameDir,
           size,
-          style: look?.look.keys,
+          style: options.keys ?? look?.look.keys,
         }),
         firstInput: 1 + cues.length,
         bottom:
