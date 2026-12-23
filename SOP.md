@@ -62,6 +62,9 @@ account, and pick the first way your app allows:
    { id: 'roadmap', title: 'Roadmap', setup: signedIn('/roadmap'), async run(d) { /* … */ } }
    ```
 
+   An app whose form posts itself (not JSON) takes `form: { … }` in place of `data`. A wrong password there often answers
+   200 with the login page again, so check `login.url()` too.
+
 2. **The login is a form and nothing else** (a framework's server action, say). Fill it in in `setup` with
    `page.getByLabel(…).fill(…)` and wait for the page after it. Slower, but not filmed either.
 
@@ -426,6 +429,28 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. The look sets it. Rendered by the browser, so any script works. Keep it to a few words. |
 | `mark(locator, label, { guides })` / `unmark()` | Spec marks on a control, and fading them out. |
 
+### A canvas
+
+A whiteboard, a map or a chart has no elements to point at, so give points in page pixels (`d.viewport` has the page's size):
+
+```ts
+const board = d.page.locator('canvas')
+// Draw: from a place on the canvas (fractions of it) to a point.
+await d.dragTo(board, { x: 600, y: 400 }, { grab: { ax: 0.3, ay: 0.3 } })
+// Click a shape.
+await d.moveTo(520, 360)
+await d.press()
+// Drag out and back.
+await d.page.mouse.down()
+for (const y of [200, 500, 360]) await d.moveTo(520, y, 800)
+await d.page.mouse.up()
+// Show a region: its middle, in a shot wide enough for it.
+await d.focus({ x: 640, y: 400 }, 'medium')
+```
+
+An app that names keys by platform in its own hints reads `navigator.platform`; set it in `setup`, with
+`page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }))`, to match ⌘ keycaps.
+
 ### Shortcuts
 
 `d.key('Meta+K')` shows the caps, presses them as the page gets the keys and leaves them up for a second; the next
@@ -513,6 +538,7 @@ ui: {
 
 | Symptom | Fix |
 | --- | --- |
+| `! … a font did not load` | The font's host is blocked or down. Serve the file from `node_modules` with `page.route` in `setup`. |
 | `Executable doesn't exist` | Set `CHROMIUM_PATH`, or `npx playwright install chromium`. |
 | A scene fails with a timeout | Open `demos/<scene>.failed.png`; usually a renamed label or id. |
 | A chart, a map or a canvas is soft or drawn at the wrong size | It reads `devicePixelRatio`: 1 in a preview, 2 in a final. Look at a frame of the final. |

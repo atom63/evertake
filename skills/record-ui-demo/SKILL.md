@@ -25,8 +25,8 @@ cursor or format, or the config has one, keep it.
 | It is for | Record with |
 | --- | --- |
 | a website, docs, a README | the default 16:9 (`--gif` too for a README) |
-| X, LinkedIn, a feed on a phone | `--style square`: the UI is about a third larger than 16:9 there |
-| Shorts, Reels, TikTok, a phone UI | `--style vertical`: the page is about 430 px wide, so check it lays out there |
+| X, LinkedIn | `--style square`: the UI is about a third larger there than in 16:9 |
+| people on phones ("clear on a phone"), Shorts, Reels, TikTok | `--style vertical` when the app has a phone layout: the page is about 430 px wide, so its text is close to real size. Else square, with close shots |
 
 | Look (`look: { name, accent }`) | Pick it when |
 | --- | --- |
@@ -50,8 +50,8 @@ cursor or format, or the config has one, keep it.
 | --- | --- |
 | `style: 'arrow'` (default), `'system'`, `'dot'` | a desktop UI |
 | `style: 'touch'` | `--style vertical`, or an app people use by touch |
-| `size: 'large'` | square, vertical, or a small embed |
-| `click: 'ink'` or `'ripple'` | buttons are dark or coloured, where the default `ring` is faint |
+| `size: 'large'` | square, vertical, a small embed, or dark buttons, on which a small dark pointer gets lost (aim at the edge too: `click(button, { ax: 0.85, ay: 0.7 })`) |
+| `click: 'ring'` (default) | almost always; `'ripple'` and `'ink'` cover what is pressed, so only for large light controls |
 | `name`, `avatar` | the user asks for one, or shows two people at work |
 
 ## 3. Write the scene
@@ -65,7 +65,7 @@ One feature, 12 to 20 s, three or four beats, each one cause and its effect.
   a large page. Name a shot (`'medium'`, `'close'`, `'detail'`) when the default doesn't suit; never pass a zoom,
   duration or curve.
 - **Use the Director for every action,** so it shows: `click`, `type`, `drag` (a slider), `dragTo` (a card, a drawing on
-  a canvas, a dial: to a point `{ x, y }`), `dropFiles`, `select` (native `<select>` too), `key('Meta+K')`. For an app
+  a canvas, a dial: to a point `{ x, y }`; SOP, "A canvas"), `dropFiles`, `select` (native `<select>` too), `key('Meta+K')`. For an app
   that checks the platform, `key('Mod+K', { show: 'Meta+K' })`.
 - **Check each beat** with `await d.until(() => locator.isVisible(), 'what went wrong')`, so a broken flow fails.
 - **Wait with `d.hold(600)`,** never `waitForTimeout`. After a click that opens another page, go on with the next call:
@@ -85,6 +85,8 @@ until all of these hold:
 - The smallest text that matters can be read with the frame shrunk to a phone, about 400 px wide.
 - Each caption is up while its action happens, and there is no `needs … s to read` warning.
 - No stretch over a second where nothing changes, except the end.
+- The app's own fonts and images are there. A cloud machine lacks fonts such as Georgia and may block a CDN: serve a web
+  font from `node_modules` with `page.route` in `setup`, and tell the user when a system font is a substitute.
 - 12 to 20 s, and the last frame could be the poster.
 
 When the user hasn't chosen a look, preview a second one and compare.

@@ -67,6 +67,12 @@ import {
   readPackageJson,
 } from './setup.ts'
 
+// What went wrong, without a stack trace that means nothing to the project. DEMO_DEBUG=1 shows it.
+process.on('uncaughtException', error => {
+  console.error(process.env.DEMO_DEBUG ? error : `✗ ${error instanceof Error ? error.message : error}`)
+  process.exit(1)
+})
+
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const { values: flags, positionals } = parseArgs({
@@ -462,6 +468,12 @@ try {
     const page = await context.newPage()
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
+    // The page falls back to another font without a word, and the video is wrong without an error.
+    const lostFonts = new Set<string>()
+    page.on('requestfailed', request => {
+      if (request.resourceType() !== 'font' || request.failure()?.errorText === 'net::ERR_ABORTED') return
+      lostFonts.add(request.url())
+    })
     const started = Date.now()
     try {
       const movement = movementOf(scene)
@@ -497,6 +509,7 @@ try {
         `✓ ${scene.id}: ${length.toFixed(1)} s video (captured ${end.toFixed(1)} s, ${((Date.now() - started) / 1000).toFixed(0)} s total) -> ${file}`
       )
       if (errors.length) console.warn(`  page errors: ${errors.join(' | ')}`)
+      for (const url of lostFonts) console.warn(`! ${scene.id}: a font did not load, so its text is in another: ${url}`)
     } catch (error) {
       if (error instanceof SkipScene) {
         note({ id: scene.id, title: scene.title, kind: 'scene', status: 'skipped' })
