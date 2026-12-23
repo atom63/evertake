@@ -230,19 +230,19 @@ export async function renderFrame(context: BrowserContext, frame: Frame, layout:
 
 /**
  * ffmpeg chains that put `[source]` (the content, at the layout's content size) into the frame: the mask, cut to
- * the content box, becomes its alpha, and the result goes over the stage. The stage and mask are looped still
+ * the `content` box, becomes its alpha, and the result goes over the stage. The stage and mask are looped still
  * inputs at `firstInput` and the next index. Out to `[output]` in yuv420p.
  */
 export function frameFilter(options: {
   source: string
-  layout: FrameLayout
+  content: FrameLayout['content']
   files: { stage: string; mask: string }
   firstInput: number
   end: number
   fps: number
   output: string
 }) {
-  const { content } = options.layout
+  const { content } = options
   const still = (file: string) => [
     '-framerate',
     String(options.fps),

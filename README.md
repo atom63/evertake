@@ -15,8 +15,10 @@ the same script records it again: on your machine, or on every pull request.
 - **Before and after.** Record the same input on two versions of the UI and get them side by side, with a
   headline, labels and an optional code card.
 - **Made to be watched.** Push-ins are re-rendered at their zoom, not upscaled; every camera move shares one
-  curve; page stalls are cut; captions read with the sound off; the page sits in a rounded window on a soft
-  gradient, ready to post.
+  curve; page stalls are cut; captions read with the sound off.
+- **Designed, not just padded.** Five looks set the ground, the window, the captions' type and how they move, in
+  16:9, 1:1 and 9:16. Give your brand colour and pick one, or write your own in one file. The page is sized to
+  fill its window, so nothing is cropped.
 
 ## Quick start
 
@@ -55,10 +57,16 @@ missing piece of the machine with the command that fixes it.
 | `evertake --list` | lists the scenes |
 | `evertake --preview <scene>` | fast 960 px pass, for writing a scene |
 | `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
+| `evertake --look <name>` | the finished look: `aura` (default), `poster`, `blueprint`, `steps` or `night` |
+| `evertake --accent <colour>` | the brand colour the look is built from |
+| `evertake --cursor <style>` | `arrow` (default), `system`, `dot` or `touch` |
+| `evertake --cursor-size <size>` | `small`, `medium` (default), `large`, or a number such as `2` |
+| `evertake --click <effect>` | what a press shows: `ring` (default), `ripple`, `ink` or `none` |
+| `evertake --style square` | 1:1, 1440×1440, for feeds |
 | `evertake --style vertical` | 9:16, 1080×1920, for Shorts, Reels and TikTok |
 | `evertake --gif` | a GIF next to each video, for READMEs and issues |
 | `evertake --click-sound` | a click sound on every mouse press (default: no audio) |
-| `evertake --frame <style>` | the window around the page: `studio` (default), `browser`, `bare` or `none` |
+| `evertake --frame <style>` | a plain frame in place of a look: `studio`, `browser`, `bare` or `none` |
 | `evertake sheet <video>` | a contact sheet of a video, to review it |
 | `evertake pr --head … --base …` | a pull request's changed demos side by side, and its comment |
 
@@ -107,8 +115,8 @@ export default defineConfig({
   scenes,
   server: 'http://localhost:5173',             // or () => serve('npm run dev', 'http://localhost:3000')
   motion: { ease: EASE_IN_OUT, seconds: 0.8 }, // optional: your app's own motion token
-  cursorColor: '#2C7FFF',                      // optional: your brand colour (default near-black)
-  frame: 'studio',                             // optional: 'browser', 'bare', 'none', or { style, theme, background, url }
+  look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', or one of your `looks`
+  cursor: { style: 'arrow', size: 'large', name: 'Mia', avatar: 'mia.png', click: 'ripple' }, // optional
   clickSound: true,                            // optional: or 'click.wav', or { file, volume } (default: no audio)
   sceneFiles: ['demo/scenes.ts'],
 })

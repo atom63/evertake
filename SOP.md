@@ -45,21 +45,59 @@ npx evertake --style spec <scene>      # the optional spec style (section 4)
 npx evertake --reel <cmp…>             # comparison scenes (section 5), joined as chapters
 npx evertake --style vertical <scene>  # 9:16 cut for Shorts, Reels and TikTok (below)
 npx evertake --gif <scene>             # also write <scene>.gif next to each MP4 (README, issues)
-npx evertake --frame browser <scene>   # another frame around the page (below)
+npx evertake --look poster <scene>     # another look (below)
 npx evertake --click-sound <scene>     # a click sound on every mouse press (below)
 ```
 
-`--style vertical` records every scene again in a 405×720 viewport (the page lays out at 405 CSS px) and
-encodes 1080×1920 with captions drawn over the picture. It reuses the scene's `run`, so the page must lay
+`--style vertical` records every scene again on a phone-width page (about 430 CSS px in a look, 405 without one) and
+encodes 1080×1920; `--style square` does the same at 1440×1440 on a page about 1040 px wide. They reuse the scene's `run`, so the page must lay
 out at phone width; a scene with its own `styles.vertical` uses that instead. `--gif` makes a 720 px,
 12 fps GIF with a palette per clip; keep GIF scenes short, since a GIF is many times the size of the MP4.
 
-Every recording is framed: the page is scaled into a rounded window on a background, and the video keeps its
-size. `studio` (default) is a soft shadow on a gentle light gradient; `browser` adds an address bar (the page's
-URL, or `frame: { style: 'browser', url: 'app.example.com' }`) on a flat ground; `bare` is a hairline on a dark
-ground; `none` is the page edge to edge. Set `frame` in the config or a style, or `--frame` for one run;
-`{ theme: 'dark' }` and `{ background: '<any CSS background>' }` change the colours. Caption bands sit inside
-the window, under the page. Comparison videos keep their own stage and are not framed.
+Every recording is set in a **look**: its ground, window, captions and keycaps, designed together for 16:9, 1:1 and
+9:16. `npx evertake looks` lists them:
+
+| Look | For |
+| --- | --- |
+| `aura` (default) | any product: soft light in your colour, a glass rim, a quiet caption under the window |
+| `poster` | a launch post: your colour edge to edge, a huge headline, the window rising from the bottom |
+| `blueprint` | a design detail: drafting paper, corner marks, the caption's detail in mono |
+| `steps` | a flow: every caption in a list beside the window, bars that fill in real time |
+| `night` | a dark UI: light from under the window, large captions that come into focus |
+
+Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
+The accent is your brand colour; every look builds its palette from it. A look also sizes the page to fill its window
+(about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped; a style of your own without a `format`
+keeps its `viewport` and sits inside the window. One size of type serves all of a video's captions: long ones make it
+smaller, and one that still doesn't fit is an error, so cut the words. In a video with no captions the window moves to
+the middle.
+
+Your own look goes in the config beside the built-in ones; `src/looks/aura.ts` in the evertake repository is a good
+one to start from:
+
+```ts
+import { defineConfig, type Look } from 'evertake'
+
+const paper: Look = { about: '…', accent: '#c2410c', formats: { wide, square, tall }, fonts: ['Geist'], css: () => `…` }
+export default defineConfig({ looks: { paper }, look: 'paper', /* … */ })
+```
+
+A **frame** is the plain choice in place of a look: `frame: 'studio'` (a rounded window on a gradient), `browser`
+(with an address bar: `{ style: 'browser', url: 'app.example.com' }`), `bare` (a hairline on a dark ground) or `none`
+(the page edge to edge), or `--frame` for one run. The page keeps the style's `viewport`, and captions go in a band
+under it (`captions`). Comparison videos keep their own stage and take neither.
+
+The **cursor** has four settings that combine freely, in `cursor` or by flag:
+
+- `style` (`--cursor`): `arrow` (default), `system`, `dot`, or `touch`, a fingertip that darkens on a press and leaves
+  when it rests.
+- `size` (`--cursor-size`): `small`, `medium` (default) or `large`, or a number, where 2 is twice `medium`. The pointer,
+  its tag and the press scale together. `large` reads better in a small embed or on a phone.
+- `name` and `avatar`: a tag beside it, with either or both. The avatar is an image file or a URL.
+- `click` (`--click`): `ring` (default), `ripple`, a disc that spreads from the press, `ink`, colour that floods the
+  pressed control, or `none`.
+
+`color` paints all of it. `cursorColor` and `cursorLabel` still work, short for `cursor: { color, name }`.
 
 Videos have no audio track unless you ask for the click sound: `--click-sound` for one run, or `clickSound: true`
 in the config. Every mouse press sounds once (`click`, `type`, `select`, the start of a `drag`, and
@@ -140,12 +178,14 @@ thing on screen: a note next to the toast reads as part of the demo, a band unde
 `d.caption(title, detail?)` starts a card; it stays until the next `caption()`, `caption()` with no title, or
 the end. A comparison's cards are the scene's `captions` (section 5).
 
-- **Where.** By default in a **band** under the video, in the stage colour (12 % of the page height, 88 CSS px
+- **Where.** The look places them, clear of the window, and sets their type. The rest of this point is for a plain
+  `frame`: by default in a **band** under the video, in the stage colour (12 % of the page height, 88 CSS px
   at least), so no UI is covered; the video grows by the band. Its type is sized for a 900 px page and grows
   with a taller one, never smaller. `captions: { place: 'overlay' }` in
-  `demo.config.ts` draws them as a lower third over the bottom instead (the `spec` style's default). The band
+  `demo.config.ts` draws them as a lower third over the bottom instead (the `spec` and `vertical` styles' default). The band
   takes the context's colour scheme (dark unless set); `captions.theme` overrides it.
-- **Length.** Two lines at most: a longer card is an error, so cut the words. The encode warns, with the
+- **Length.** A few words. One that doesn't fit its look, or runs past two lines in a band, is an error, so cut the
+  words. The encode warns, with the
   seconds to add to the hold, when a card is shown for less time than it takes to read (about 15 characters
   a second in English, 6 in Chinese, 1.5 s at least). It only warns: the script sets the pace.
 - **SRT.** Every captioned video also gets `<scene>.srt`, the same cards as subtitles. Upload it only with a
@@ -155,7 +195,7 @@ the end. A comparison's cards are the scene's `captions` (section 5).
 ## 4. Spec style (optional)
 
 An alternative cut for a feature whose story is "this setting does that": a square frame, one tweak per beat,
-each beat named by a lower-third caption, pink spec marks (dashed box, hairline guides, a mono label) on the
+each beat named by a caption, pink spec marks (dashed box, hairline guides, a mono label) on the
 control that changes. A scene opts in with `styles.spec`; `--style spec` records only scenes that have one.
 
 ```ts
@@ -179,8 +219,7 @@ styles: {
 ```
 
 Rules on top of section 3: 3 to 4 beats, 12 to 18 s; the caption title says what it does and the detail is
-`param  from → to`, the same text as the mark; keep the changed control above the lower fifth (the spec
-style's captions are a lower third over it); the last beat is motion. Add more styles in `demo.config.ts` (`styles: { vertical: { viewport,
+`param  from → to`, the same text as the mark; the last beat is motion. Add more styles in `demo.config.ts` (`styles: { vertical: { viewport,
 width } }`), each with its own scripts.
 
 ## 5. Comparison videos (before / after)
@@ -295,7 +334,7 @@ within 0.3 s. A scene that fails on the branch is reported with its error and sc
 | `frame(parts, { pad, max })` | Camera move that fits the union of some regions, measured live. A part is a selector, or `{ at, axis: 'x' or 'y' }` to count on one axis only (a full-height panel). |
 | `wide()` | Camera back to the full frame. |
 | `annotate(target?, text?, { edge?, at? })` | A dot on the target, a straight line and a bubble with the words; sized for the shot, waits for the camera. Replaces the last one; no target clears it. Not in comparisons. |
-| `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. In a band under the video, or a lower third (`captions.place`). Rendered by the browser, so any script works. Two lines at most. |
+| `caption(title?, detail?)` | Caption card from now until the next one; no title ends it. The look sets it. Rendered by the browser, so any script works. Keep it to a few words. |
 | `mark(locator, label, { guides })` / `unmark()` | Spec marks on a control, and fading them out. |
 
 ### Shortcuts
@@ -330,8 +369,7 @@ ui: {
 
 - **Cursor:** an init script draws a cursor and click ring in the page and moves them on real `mousemove`
   and `mousedown`. Playwright's mouse drives the UI, so what the cursor does is what happened, drags included.
-  The cursor is a solid near-black arrow with a white outline (`cursorColor` for your brand colour) and,
-  if you set `cursorLabel`, a name tag at its lower right like a multiplayer cursor (default: none).
+  Its pointers and press effects are tables in `src/cursor.ts`.
 - **Things in hand:** a native drag's picture is drawn by the operating system, not the page, so no screenshot holds
   it. An init script draws it instead: a copy of the dragged element (or what the page gave `setDragImage`) under the
   cursor. It works for `page.mouse` too. A drag inside an `<iframe>` shows without it.
@@ -364,6 +402,10 @@ ui: {
   space), so the target travels in step with the zoom. ffmpeg's `perspective` filter cuts each frame through
   that shot with sub-pixel corners (`zoompan` rounds position and size to whole pixels separately, which makes
   zoom and pan shimmer), then Lanczos scales it down. The page never zooms, so hit-testing is exact.
+- **Look:** `src/look.ts` lays the look's HTML and CSS out at the video's size. The ground is one still
+  (`look-stage.png`). The captions' box is drawn again for each frame in which it changes, with the look's CSS
+  animations set to that frame's time, and laid over the video by ffmpeg. The page itself goes in through a mask, as
+  in a frame.
 - **Frame:** after the camera and the captions, the content is scaled into the window; the browser draws the
   background and chrome (`frame-stage.png`, the window's inside left transparent) and the window's rounded inside
   (`frame-mask.png`), and ffmpeg uses the mask as the content's alpha and lays it over the stage. The window is

@@ -32,10 +32,14 @@ in the file `demo.config.ts` imports (usually `demo/scenes.ts`).
    a comparison scene with `before` and `after` setups and one `run` (SOP section 5); `mode: 'sequential'`
    for a fix, `'together'` for a tip.
    A 9:16 cut for social posts: `--style vertical` (the same `run` on a phone-width page; check the page
-   lays out at 405 px). A GIF for a README or an issue: add `--gif`.
-   Videos are framed as a rounded window on a soft gradient by default; `--frame browser` adds an address bar,
-   `--frame none` drops the frame. Videos are silent; add `--click-sound` only when the user wants clicks heard.
-   Keep the user's `frame` setting unless they ask for another.
+   lays out at 430 px). A GIF for a README or an issue: add `--gif`.
+   **Look.** `npx evertake looks` lists them. `aura` (default) suits any product; `poster` a short launch clip with a
+   few strong words; `blueprint` a design or CSS detail with values in the caption's second line; `steps` a flow of
+   three or more captioned beats; `night` a dark UI (set `context: { colorScheme: 'dark' }`). Set `look: { name, accent }`
+   in the config with the product's own brand colour as `accent`: read it from its CSS, don't guess. Record two looks as
+   previews and let the user choose when they haven't. `--style square` and `--style vertical` give 1:1 and 9:16.
+   `cursor: 'touch'` for a touch UI, `size: 'large'` in `cursor` for a small embed or a phone. `--frame browser` is a plain window with an address bar, `--frame none` the bare page. Videos are silent; add `--click-sound` only when the user wants clicks heard.
+   Keep the user's `look`, `cursor` and `frame` settings unless they ask for another.
 4. **Deliver.** `--publish <dir>` copies MP4s, GIFs and covers out. Send each video on its own. Videos are
    gitignored; commit only scene and config changes. Keep the motion check (`verifyMotion`) green. If the
    project has `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the

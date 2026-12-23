@@ -106,7 +106,9 @@ export const carryScript = `
       more.textContent = names.length > 1 ? '+' + (names.length - 1) : ''
       const icon = document.createElement('template')
       icon.innerHTML = '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="#71717a" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 3a2 2 0 0 1 2-2H10l4.5 4.5V17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Z" fill="#f4f4f5"/><path d="M10 1v4.5h4.5"/></svg>'
-      show('files', [icon.content, name, ...(names.length > 1 ? [more] : [])], -16, -16)
+      // Clear of the pointer, whatever its size.
+      const gap = 16 * Math.max(1, window.__demoCursorSize ?? 1)
+      show('files', [icon.content, name, ...(names.length > 1 ? [more] : [])], -gap, -gap)
       if (side === 'right') { carried.dx = carried.el.offsetWidth + 4; place() }
       carried.el.animate([{ translate: (side === 'right' ? 320 : -320) + 'px 0' }, { translate: '0 0' }],
         { duration: ${FILE_SLIDE_MS}, easing: 'cubic-bezier(.2,0,0,1)' })

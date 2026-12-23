@@ -12,7 +12,11 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
-| `src/frame.ts` | the window around a recording (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
+| `src/look.ts` | looks: the `Look` contract, layout per format, drawing the ground and captions, caption timing |
+| `src/looks/` | the built-in looks, one file each, and their table |
+| `src/cursor.ts` | the cursor: pointers, sizes, press effects, name and avatar |
+| `src/frame.ts` | plain frames in place of a look (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
+| `fonts/` | the looks' typefaces (woff2, SIL OFL; keep each licence file) |
 | `src/sound.ts` | the optional click sound: the built-in click, trimming and aligning a file, the mixed track |
 | `src/compare.ts` | before and after videos (`recordComparison`, `composeComparison`) |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
@@ -21,6 +25,16 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `action.yml`, `action/` | the GitHub Action (composite) that runs `evertake pr` on pull requests |
 | `templates/`, `skills/` | what `init` copies into a project |
 | `examples/basic` | the example app and scenes the e2e test records |
+
+## Adding to the video's design
+
+Each axis is a table, and `pnpm test` checks every entry in it:
+
+- **A look:** a file in `src/looks/` that exports a `Look`, and a line in `src/looks/index.ts`. Give all three formats,
+  keep `captions` clear of `window`, build colours from `--accent` with `oklch(from …)`, and write the caption's
+  entrance as a CSS animation. Preview it in `default`, `square` and `vertical`, with a long caption, a Chinese one and
+  none at all.
+- **A pointer or a press effect:** an entry in `POINTERS` or `EFFECTS` in `src/cursor.ts`.
 
 ## Checks
 
