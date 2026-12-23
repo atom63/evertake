@@ -29,7 +29,8 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/pair.ts` | a comparison in a look: where its two windows, labels, code cards and headline go, and their type |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
 | `src/setup.ts`, `src/serve.ts` | `init`, `doctor`, the Chromium launch, `serve()` for dev commands and `serveFolder()` for plain files |
-| `src/sheet.ts` | the grid of `evertake sheet` |
+| `src/draft.ts` | `--draft`: which moments its storyboard shows, and the checks on a scene |
+| `src/sheet.ts` | the pictures of `evertake sheet` and the storyboard |
 | `src/cli.ts` | the CLI; its help is the doc comment at the top |
 | `action.yml`, `action/` | the GitHub Action (composite) that runs `evertake pr` on pull requests |
 | `templates/`, `skills/` | what `init` copies into a project |

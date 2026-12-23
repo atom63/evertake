@@ -16,6 +16,7 @@ import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } fr
 import { addDevCommand, configWithServer, guessApp, launchOptions } from '../src/setup.ts'
 import { urlIn } from '../src/serve.ts'
 import { sheetGrid } from '../src/sheet.ts'
+import { draftProblems, stillStretches, storyboardTimes } from '../src/draft.ts'
 import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
 import { keepCursorIn } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
@@ -131,6 +132,24 @@ if (Math.abs(readingSeconds('a'.repeat(45)) - 3) > 0.01)
   failures.push('readingSeconds no longer reads 15 characters a second')
 if (Math.abs(readingSeconds('文字和按钮居中对齐了') - 10 / 6) > 0.01)
   failures.push('readingSeconds no longer reads 6 Chinese characters a second')
+// A draft: each beat gets a tile, before and after it, never more than the sheet holds; and what is measured is reported.
+{
+  const times = storyboardTimes([0, 1.4, 4], 9, 20)
+  if (times[0] !== 0 || Math.abs(times.at(-1)! - 8.9) > 1e-9) failures.push('storyboard: no first or last frame')
+  for (const time of [1.3, 3.9]) if (!times.some(at => Math.abs(at - time) < 1e-9)) failures.push(`storyboard: no tile before ${time}`)
+  if (times.some((at, i) => i > 0 && (at <= times[i - 1] || at - times[i - 1] > 1.51))) failures.push('storyboard: a gap, or out of order')
+  const busy = Array.from({ length: 60 }, (_, i) => i * 0.4)
+  if (storyboardTimes(busy, 24, 10).length > 10) failures.push('storyboard: more tiles than the sheet holds')
+  if (storyboardTimes([], 0.5, 10).length !== 2) failures.push('storyboard: a very short video')
+  const still = stillStretches([0, 0.5, 4], [{ start: 1, end: 1.8 }], 5)
+  const lengths = still.map(({ start, end }) => (end - start).toFixed(1)).join()
+  if (lengths !== '0.5,0.5,2.2,1.0') failures.push(`stillStretches: ${lengths}`)
+  const pressed = [{ time: 2, what: 'click a', cut: true, text: 13 }]
+  const draft = { end: 5, still, pressed, scale: 0.33, phone: true, sideways: 40 }
+  if (draftProblems(draft).length !== 4) failures.push(`draftProblems: ${draftProblems(draft).join(' | ')}`)
+  const fine = { ...draft, still: [{ start: 3, end: 5 }], pressed: [{ ...pressed[0], cut: false, text: 26 }], sideways: 0 }
+  if (draftProblems(fine).length) failures.push(`draftProblems flagged a fine draft: ${draftProblems(fine).join(' | ')}`)
+}
 if (captionWarnings([{ start: 0, end: 1, title: 'One-line toasts sit 2px high' }]).length !== 1)
   failures.push('captionWarnings missed a card shown for 1 s')
 if (captionWarnings([{ start: 0, end: 2, title: 'Short' }]).length)
@@ -600,5 +619,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor; movement styles`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; draft storyboard and checks; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor; movement styles`
 )

@@ -455,7 +455,8 @@ async function composite(
   // Both panels start together, or after waits for before to finish. Then both outcomes side by side, and a fade back
   // to the stage, so chapters joined with `--reel` dip through it instead of cutting. A look opens and ends on the full
   // picture, as it does for any scene, so its first frame and cover are never empty.
-  const { motion = DEFAULT_MOTION, fps = 60, clickSound } = options.director ?? {}
+  const { motion = DEFAULT_MOTION, every = 1, clickSound } = options.director ?? {}
+  const fps = (options.director?.fps ?? 60) / every
   const S = motion.seconds
   const [before, after] = clips
   const lead = S + STAGGER + READ

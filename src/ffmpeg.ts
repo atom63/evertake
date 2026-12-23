@@ -15,15 +15,17 @@ export function hasFfmpeg() {
   }
 }
 
-/** A video's size, and its length in seconds. */
+/** A video's size, its length in seconds and its frames a second. */
 export function probe(file: string) {
-  const entries = 'stream=width,height:format=duration'
+  const entries = 'stream=width,height,r_frame_rate:format=duration'
   const args = ['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', 'json', file]
   const { streams, format } = JSON.parse(execFileSync('ffprobe', args, { encoding: 'utf8' })) as {
-    streams: { width: number; height: number }[]
+    streams: { width: number; height: number; r_frame_rate: string }[]
     format: { duration: string }
   }
-  return { ...streams[0], seconds: Number(format.duration) }
+  const [{ width, height, r_frame_rate }] = streams
+  const [frames, per] = r_frame_rate.split('/').map(Number)
+  return { width, height, seconds: Number(format.duration), fps: frames / per }
 }
 
 /**

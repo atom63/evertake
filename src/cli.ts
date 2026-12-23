@@ -2,7 +2,9 @@
  * evertake: records the scenes of a project's `demo.config.ts` to MP4. SOP: SOP.md in this package.
  *
  *   evertake --list                      # scene ids (and which styles each has)
- *   evertake --preview <scene>           # fast 960 px pass to demos/preview/, while writing a scene
+ *   evertake --draft <scene>             # about 10 s: a storyboard of the scene's beats and a list of what to fix,
+ *                                        # to demos/draft/, while writing a scene
+ *   evertake --preview <scene>           # fast 960 px pass to demos/preview/, to see it move
  *   evertake <scene…>                    # final videos, one MP4 + JPEG cover per scene
  *   evertake                             # every scene
  *   evertake --style spec <scene>        # another style (square, captioned beats, spec marks)
@@ -22,7 +24,7 @@
  *   evertake --reel <cmp…>               # comparison scenes, joined as chapters of one video
  *   evertake --publish <dir>             # also copy the MP4s and covers there
  *   evertake --reel                      # optional: also join this run's videos into reel.mp4
- *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet, to review a preview
+ *   evertake sheet <video.mp4> [out.jpg] # timestamped contact sheet of any video
  *   evertake init                        # set a project up: dev dependencies, demo.config.ts that starts
  *                                        # your app, a first scene, the agent skill, a PR workflow, Chromium
  *   evertake doctor                      # what this machine and project still need, with the fix for each
@@ -45,8 +47,9 @@ import type { Browser } from 'playwright'
 import { type ComparisonScene, isComparison, recordComparison } from './compare.ts'
 import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.ts'
 import { type ClickEffect, type CursorOptions, cursorScript, type CursorSize, type CursorStyle } from './cursor.ts'
+import { DRAFT_EVERY, draftProblems, PHONE_WIDTH } from './draft.ts'
 import { Director, type DirectorOptions, type Scene, SkipScene } from './director.ts'
-import { coverOf, ffmpeg, hasFfmpeg, probe } from './ffmpeg.ts'
+import { coverOf, ffmpeg, hasFfmpeg } from './ffmpeg.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
@@ -67,7 +70,7 @@ import {
   packageManagerOf,
   readPackageJson,
 } from './setup.ts'
-import { sheetGrid } from './sheet.ts'
+import { makeSheet } from './sheet.ts'
 import { loadClickSound } from './sound.ts'
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -85,6 +88,7 @@ const { values: flags, positionals: words } = parseArgs({
   options: {
     config: { type: 'string', default: 'demo.config.ts' },
     list: { type: 'boolean', default: false },
+    draft: { type: 'boolean', default: false },
     preview: { type: 'boolean', default: false },
     reel: { type: 'boolean', default: false },
     style: { type: 'string', default: 'default' },
@@ -174,7 +178,7 @@ async function init() {
   console.log(ffmpeg.ok ? `✓ ${ffmpeg.detail}` : `✗ ffmpeg ${ffmpeg.detail}: ${ffmpegInstallHint()}`)
 
   console.log(`\nNext: write your first scene in demo/scenes.ts (or ask your coding agent: the skill is in
-.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --preview\`. SOP: node_modules/evertake/SOP.md`)
+.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --draft\`. SOP: node_modules/evertake/SOP.md`)
 }
 
 /** What this machine and project still need. */
@@ -190,17 +194,17 @@ function about(table: Record<string, { about: string }>, fallback: string) {
     console.log(`${name.padEnd(12)}${about}${name === fallback ? ' (default)' : ''}`)
 }
 
+const sheetOf = (video: string) => video.replace(/\.mp4$/, '.sheet.jpg')
+
 /** Contact sheet of a video. */
-function sheet() {
-  const [, video, out = video?.replace(/\.mp4$/, '.sheet.jpg')] = words
+async function sheet() {
+  const [, video, out = video && sheetOf(video)] = words
   if (!video) throw new Error('usage: evertake sheet <video.mp4> [out.jpg]')
   if (!existsSync(video))
     throw new Error(`no video at ${video}; a scene that failed writes demos/<scene>.failed.png instead`)
   needFfmpeg()
-  const size = probe(video)
-  const { step, columns, rows, width } = sheetGrid(size.seconds, size.height > size.width)
-  const time = `drawtext=text='%{pts\\:hms}':x=4:y=4:fontsize=18:fontcolor=yellow:box=1:boxcolor=black`
-  ffmpeg('-i', video, '-vf', `fps=1/${step},scale=${width}:-1,${time},tile=${columns}x${rows}`, '-frames:v', '1', out)
+  const browser = await launchChromium()
+  await makeSheet(browser, video, out!).finally(() => browser.close())
   console.log(`✓ ${out}`)
 }
 
@@ -255,9 +259,13 @@ async function record() {
   const chosen = words.length ? scenes.filter(scene => words.includes(scene.id)) : scenes
   needFfmpeg()
 
-  // Previews go to their own folder so they never overwrite a finished video.
+  const { draft } = flags
+  const quick = draft || flags.preview
+  if (draft && config.clock === 'slowmo')
+    throw new Error("--draft needs the stepped clock (clock: 'frames'); use --preview")
+  // Drafts and previews go to their own folders so they never overwrite a finished video.
   const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
-  const outDir = flags.preview && !flags.out ? join(baseOut, 'preview') : baseOut
+  const outDir = quick && !flags.out ? join(baseOut, draft ? 'draft' : 'preview') : baseOut
   const workRoot = resolve(config.workDir ?? 'node_modules/.cache/evertake')
   mkdirSync(outDir, { recursive: true })
 
@@ -291,8 +299,8 @@ async function record() {
   const viewport = look && style.format ? lookPage(look.look, style.format) : style.viewport
   // A preview is 960 px wide, or 540 for a portrait style, so it is never taller than 960 px.
   const previewWidth = viewport.width / viewport.height < 0.8 ? 540 : 960
-  const deviceScaleFactor = flags.preview ? 1 : 2
-  const encode = flags.preview
+  const deviceScaleFactor = quick ? 1 : 2
+  const encode = quick
     ? { width: previewWidth, preset: 'veryfast', crf: 26 }
     : { width: style.width, preset: 'slow', crf: 18 }
   const captions = {
@@ -329,8 +337,22 @@ async function record() {
   const clickSound = config.clickSound || flags['click-sound']
   loadClickSound(clickSound) // fails early on a missing or unreadable file
   const { ui, fps, slowmo, clock, maxStall } = config
-  const directing: DirectorOptions = { ui, fps, slowmo, clock, maxStall, pointer, clickSound }
+  const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound }
   const fileOf = style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
+
+  /** A draft's storyboard; its beats and what to fix, as lines to print. */
+  async function report(browser: Browser, director: Director, file: string, end: number) {
+    const beats = [...director.beats].sort((a, b) => a.time - b.time)
+    await makeSheet(browser, file, sheetOf(file), beats.map(beat => beat.time))
+    const { still, pressed, sideways } = director
+    const phone = style.format ? style.format !== 'wide' : viewport.width / viewport.height < 1.2
+    const problems = draftProblems({ end, still, pressed, sideways, phone, scale: director.pixelWidth * PHONE_WIDTH })
+    return [
+      ...beats.map(({ time, what }) => `  ${time.toFixed(1).padStart(5)} s  ${what}`),
+      ...problems.map(problem => `  ! ${problem}`),
+      `  storyboard: ${sheetOf(file)}`,
+    ]
+  }
 
   /** Records a comparison; returns its length and what to say about it. */
   async function filmComparison(browser: Browser, baseUrl: string, scene: ComparisonScene, file: string) {
@@ -347,7 +369,8 @@ async function record() {
       encode,
       captionPlace: captions.place,
     })
-    return { seconds, what: 'comparison (', warnings: [] }
+    if (draft) await makeSheet(browser, file, sheetOf(file))
+    return { seconds, what: 'comparison (', notes: draft ? [`  sheet: ${sheetOf(file)}`] : [], warnings: [] }
   }
 
   async function filmScene(browser: Browser, baseUrl: string, scene: Scene, file: string) {
@@ -389,11 +412,13 @@ async function record() {
       await script(director)
       const end = await director.stop()
       const seconds = await director.encode(file, end, { ...encode, frame, look })
+      const notes = director.held.map(held => `  ${held}`)
+      if (draft) notes.push(...(await report(browser, director, file, seconds)))
       const warnings = [...lostFonts].map(
         url => `! ${scene.id}: a font did not load, so its text is in another: ${url}`
       )
       if (errors.length) warnings.unshift(`  page errors: ${errors.join(' | ')}`)
-      return { seconds, what: `video (captured ${end.toFixed(1)} s, `, warnings }
+      return { seconds, what: `video (captured ${end.toFixed(1)} s, `, notes, warnings }
     } catch (error) {
       if (!(error instanceof SkipScene)) await page.screenshot({ path: failedShot(scene) }).catch(() => undefined)
       throw error
@@ -416,13 +441,14 @@ async function record() {
       const started = Date.now()
       const file = join(outDir, fileOf(id))
       try {
-        const { seconds, what, warnings } = isComparison(scene)
+        const { seconds, what, notes, warnings } = isComparison(scene)
           ? await filmComparison(browser, server.url, scene, file)
           : await filmScene(browser, server.url, scene, file)
         recorded.push(file)
         manifest.push({ ...entry, status: 'ok', file, seconds })
         const took = ((Date.now() - started) / 1000).toFixed(0)
         console.log(`✓ ${id}: ${seconds.toFixed(1)} s ${what}${took} s total) -> ${file}`)
+        for (const line of notes) console.log(line)
         for (const warning of warnings) console.warn(warning)
       } catch (thrown) {
         const error = messageOf(thrown)

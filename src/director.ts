@@ -33,12 +33,14 @@ import {
   type CaptionOptions,
   captionWarnings,
   OVERLAY_TEXT_HEIGHT,
+  readingSeconds,
   renderCaptionCards,
   writeSrt,
 } from './captions.ts'
 import { carryScript, FILE_SLIDE_MS } from './carry.ts'
 import { clockScript, framesFor } from './clock.ts'
 import { cursorScript, type CursorOptions, type CursorStyle } from './cursor.ts'
+import { type Beat, type Pressed, stillStretches } from './draft.ts'
 import { type Box, clamp, even, type Point, pointIn, type Size } from './draw.ts'
 import { coverOf, Graph, writeCover, writePictureList } from './ffmpeg.ts'
 import { addFrame, type FrameOptions, type FrameStyle, barAddress, frameLayout, renderFrame, resolveFrame } from './frame.ts'
@@ -73,6 +75,11 @@ import { specScript } from './spec.ts'
 export interface DirectorOptions {
   /** Output frame rate. Default 60. */
   fps?: number
+  /**
+   * Films one frame in this many, for a draft: the page goes through every frame as in the final, on the stepped clock.
+   * Default 1.
+   */
+  every?: number
   /**
    * How time passes while filming. `frames` (default): the page's clock stands still and the director steps it
    * 1 / fps per screenshot, so every frame is a new moment and a script films the same frames on every run.
@@ -239,12 +246,6 @@ const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions
 /** A caption card for one beat, on the screencast clock. */
 type Caption = { start: number; end?: number; title: string; detail?: string }
 
-/** Ends a card that is still open. */
-const close = (cards: Caption[], end: number) => {
-  const open = cards.at(-1)
-  if (open) open.end ??= end
-}
-
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
@@ -305,12 +306,25 @@ export class Director {
   private files?: { paths: string[]; entered: boolean }
   /** When each mouse press shows, in video seconds. Set by `encode()`. */
   clicks: number[] = []
+  /** What the script did and when: camera moves and captions, and each control it pressed. */
+  readonly beats: Beat[] = []
+  readonly pressed: Pressed[] = []
+  /** Captions that stayed up longer than the script said, to be read. */
+  readonly held: string[] = []
+  /** Stretches of the video in which nothing changes, and how wide a page pixel is as a part of the video's width. Set by `encode()`. */
+  still: { start: number; end: number }[] = []
+  pixelWidth = 0
+  /** How far the page scrolls sideways when filming starts, in CSS pixels. */
+  sideways = 0
+  /** Until when the last caption has to stay up. What comes after it waits. */
+  private readUntil = 0
   readonly page: Page
   readonly viewport: Size
   readonly motion: CameraMotion
   readonly movement: Movement
   readonly ui: UiAdapter
   private fps: number
+  private every: number
   private stepped: boolean
   /** Frames filmed so far on the stepped clock: the scene time is `frameIndex / fps`. */
   private frameIndex = 0
@@ -332,6 +346,7 @@ export class Director {
     this.page = page
     this.fps = options.fps ?? 60
     this.stepped = (options.clock ?? 'frames') === 'frames'
+    this.every = this.stepped ? (options.every ?? 1) : 1
     this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
     this.pointer = options.pointer
     this.maxStall = options.maxStall ?? 0.12
@@ -369,10 +384,32 @@ export class Director {
 
   /** Waits `ms` of scene time: on the stepped clock, films that many frames. Scene scripts pause with `hold()`. */
   private async wait(ms: number) {
+    await this.read()
     if (!this.stepped) return sleep(ms * this.slowmo)
     const target = this.elapsed + Math.max(0, ms)
     for (let i = framesFor(this.frameIndex, this.elapsed, ms, this.fps); i > 0; i -= 1) await this.step()
     this.elapsed = target
+  }
+
+  /** Films until the caption before the current beat has been up for long enough to read. */
+  private async read() {
+    const left = this.readUntil - this.now()
+    this.readUntil = 0
+    if (left <= 0) return
+    // Kept at full length in real time too, unless it is part of a stretch that is.
+    if (this.segments.at(-1)?.end === Infinity) await this.wait(left * 1000)
+    else await this.hold(left * 1000)
+  }
+
+  /** Ends a caption or an annotation, not before it can be read, and returns when. */
+  private endCard(card: Caption | undefined) {
+    const now = Math.max(this.now(), this.readUntil)
+    if (!card || card.end !== undefined) return now
+    card.end = Math.max(now, card.start + readingSeconds(card.title, card.detail))
+    if (card.end - now <= 0.05) return (card.end = now)
+    this.held.push(`"${card.title}" stays up ${(card.end - now).toFixed(1)} s longer than the script says, so it can be read`)
+    this.readUntil = card.end
+    return card.end
   }
 
   /**
@@ -435,7 +472,7 @@ export class Director {
       if (pressed) this.presses.push(this.now())
     }
     const t1 = performance.now()
-    await this.shoot(offset)
+    if (this.frameIndex % this.every === 0) await this.shoot(offset)
     this.timing.advance += t1 - t0
     this.timing.shoot += performance.now() - t1
   }
@@ -509,6 +546,11 @@ export class Director {
     mkdirSync(this.frameDir, { recursive: true })
     for (const script of pageScripts(this.motion, this.pointer)) await this.page.evaluate(script)
     await this.page.mouse.move(this.x, this.y)
+    this.sideways = await this.page.evaluate(() => {
+      const root = document.documentElement
+      const cut = [root, document.body].some(el => /hidden|clip/.test(getComputedStyle(el).overflowX))
+      return cut ? 0 : root.scrollWidth - root.clientWidth
+    })
     this.presses = []
     await this.takePresses() // the clicks `setup` made
     this.cdp = await this.page.context().newCDPSession(this.page)
@@ -603,6 +645,7 @@ export class Director {
    * known while it lasts.
    */
   private async timed(run: () => Promise<unknown>) {
+    await this.read()
     const segment = { start: this.now(), end: Infinity, scale: 1 }
     this.segments.push(segment)
     await run()
@@ -690,6 +733,7 @@ export class Director {
    * is out of it, and while the camera is moving the cursor waits at the edge for the point to come into view.
    */
   async moveTo(x: number, y: number, duration = 650) {
+    await this.read()
     this.keepInShot({ x, y }, 0)
     this.moving = true
     try {
@@ -852,19 +896,46 @@ export class Director {
 
   /** Presses and releases the mouse where the cursor is. */
   async press() {
+    await this.read()
     await this.page.mouse.down()
     await this.wait(90)
     await this.page.mouse.up()
   }
 
-  async click(target: Locator, options: { ax?: number; ay?: number; dwell?: number } = {}) {
-    await this.hover(target, options)
-    await this.settledPress(options.dwell)
+  /** Notes a control about to be pressed, and how it looks in the shot. */
+  private async note(what: string, target: Locator) {
+    const seen = await target.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const sizes: number[] = []
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode())
+        if (walker.currentNode.textContent!.trim().length > 1 && walker.currentNode.parentElement?.checkVisibility())
+          sizes.push(parseFloat(getComputedStyle(walker.currentNode.parentElement).fontSize))
+      if (!sizes.length && element.matches('input, textarea, select')) sizes.push(parseFloat(getComputedStyle(element).fontSize))
+      return { width: box.width, height: box.height, text: sizes.length ? Math.min(...sizes) : undefined }
+    }, undefined, { timeout: 1000 }).catch(() => undefined)
+    if (!seen) return // gone from the page: the press goes where it was
+    const box = await target.boundingBox()
+    const shot = shotRect(this.camera, this.viewport)
+    const fits = seen.width < shot.right - shot.left && seen.height < shot.bottom - shot.top
+    const cut =
+      Boolean(box) &&
+      fits &&
+      (box!.x < shot.left - 1 || box!.y < shot.top - 1 || box!.x + box!.width > shot.right + 1 || box!.y + box!.height > shot.bottom + 1)
+    const beat = { time: this.now(), what: `${what} ${target}` }
+    this.beats.push(beat)
+    this.pressed.push({ ...beat, cut, text: seen.text === undefined ? undefined : seen.text * this.camera.zoom })
   }
 
-  private async settledPress(dwell = 140) {
+  async click(target: Locator, options: { ax?: number; ay?: number; dwell?: number } = {}) {
+    await this.hover(target, options)
+    await this.settledPress(options.dwell, () => this.note('click', target))
+  }
+
+  private async settledPress(dwell = 140, note?: () => Promise<void>) {
     await this.wait(dwell)
     await this.landed()
+    await note?.()
     await this.press()
   }
 
@@ -880,6 +951,7 @@ export class Director {
     const { delay = 120, click = true } = typeof options === 'number' ? { delay: options } : options
     if (click) await this.click(target)
     else {
+      await this.read()
       await this.visible(target)
       await target.focus()
     }
@@ -904,7 +976,9 @@ export class Director {
   async key(combo: string, options: { show?: string | false } = {}) {
     const keys = parseKeys(combo)
     const caps = options.show === false ? [] : keyCaps(parseKeys(options.show ?? combo))
+    await this.read()
     const start = this.now()
+    this.beats.push({ time: start, what: `key ${combo}` })
     if (caps.length) {
       const last = this.keys.at(-1)
       const showing = last && last.caps.join() === caps.join() && start < last.up + KEY_LINGER
@@ -953,7 +1027,7 @@ export class Director {
       throw new Error(`${select} has no option with the value ${JSON.stringify(value)}`)
     await this.hover(select)
     await select.evaluate(listScript)
-    await this.settledPress()
+    await this.settledPress(140, () => this.note('select', select))
     const option = this.page.locator(`${NATIVE_LIST} [data-value=${JSON.stringify(value)}]`)
     // A long list shows the part with the option.
     await option.evaluate(row => {
@@ -990,6 +1064,7 @@ export class Director {
     await this.moveTo(from, y)
     await this.wait(160)
     await this.landed()
+    await this.note('drag', track)
     // Every step of a drag re-renders; pace the drag as planned however long the renders take.
     await this.animate(async () => {
       let planned = 0
@@ -1031,6 +1106,7 @@ export class Director {
     await this.hover(source, options.grab)
     await this.wait(160)
     await this.landed()
+    await this.note('drag', source)
     let point = await place()
     // The page re-renders all along a drag; pace it as planned however long that takes.
     await this.animate(async () => {
@@ -1088,6 +1164,7 @@ export class Director {
       return (ms + pause) / 1000
     })
     await this.dragFiles('drop')
+    this.beats.push({ time: this.now(), what: `drop files on ${target}` })
     this.files = undefined
     await this.putDown()
     await this.page.mouse.move(this.x, this.y)
@@ -1114,15 +1191,18 @@ export class Director {
    * Starts a beat's caption card: a title and an optional detail line ("shift 0 → 1"), in a band under the
    * video or as a lower third over it (`captions.place`), in screen space (camera moves don't move it). It
    * lasts until the next `caption()`, or `caption()` with no title, or the end of the video, and fades in and
-   * out. Two lines at most; the encode warns when a card is shown for less time than it takes to read.
+   * out. Two lines at most. A card stays up for as long as it takes to read: when the script goes on sooner, the next
+   * beat waits.
    */
   caption(title?: string, detail?: string) {
     if (this.captionOptions === false && title)
       throw new Error(
         "caption() is not available here: a comparison's cards are the scene's `captions`"
       )
-    close(this.captions, this.now())
-    if (title) this.captions.push({ start: this.now(), title, detail })
+    const start = this.endCard(this.captions.at(-1))
+    if (!title) return
+    this.captions.push({ start, title, detail })
+    this.beats.push({ time: start, what: `caption "${title}"` })
   }
 
   /**
@@ -1141,7 +1221,8 @@ export class Director {
     if (this.captionOptions === false && text)
       throw new Error('annotate() is not available in a comparison: its sides play the same script')
     await this.page.evaluate(annotationScript(this.motion.ease.css))
-    close(this.notes, this.now())
+    this.endCard(this.notes.at(-1))
+    await this.read()
     if (!target || !text) return this.page.evaluate(() => window.__demoNote.clear())
     // Let the camera land, at full length, so the note is sized for the shot it appears in.
     await this.landed()
@@ -1167,6 +1248,7 @@ export class Director {
       [text, sizes, layout] as const
     )
     this.notes.push({ start: this.now(), title: text })
+    this.beats.push({ time: this.now(), what: `annotate "${text}"` })
   }
 
   /**
@@ -1192,11 +1274,12 @@ export class Director {
   // ---------- Camera ----------
 
   /**
-   * Moves the camera onto a target (or a viewport point). `shot` says how close; the movement style has the zoom for
+   * Moves the camera onto a target: a locator, a selector or a viewport point. `shot` says how close; the movement style has the zoom for
    * it, and a target too big for that gets a wider shot, so it is never cut off. A number is an exact zoom with no such
    * check, for a shot no name gives; `verifyMotion` flags it.
    */
-  async focus(target: Locator | Point, shot: ShotName | number = 'close') {
+  async focus(to: Locator | string | Point, shot: ShotName | number = 'close') {
+    const target = typeof to === 'string' ? this.page.locator(to).first() : to
     if (!('x' in target)) await this.visible(target)
     this.shootAt('x' in target ? { ...target, width: 0, height: 0 } : await this.boxOf(target), shot)
   }
@@ -1254,17 +1337,26 @@ export class Director {
     this.shootAt(area, zoom)
   }
 
+  private shotName() {
+    return this.camera.zoom > 1.001 ? `${this.camera.zoom.toFixed(2)}×` : 'full page'
+  }
+
   /** Queues a move. The camera first stays `dwell` seconds on the shot it is on; a re-aim to follow the cursor doesn't wait. */
   private cameraTo(to: Shot, dwell = this.movement.dwell) {
     // Keep the crop inside the frame so the edges never show.
     const shot = settle(to)
     // Already there (the encoder drops such a move too), so nothing waits for it.
-    if (sameShot(shot, this.camera)) return
+    if (sameShot(shot, this.camera)) {
+      // Asked for by the script, and maybe not what it expected: no closer shot shows all of the target.
+      if (dwell > 0) this.beats.push({ time: this.now(), what: `camera stays, ${this.shotName()}` })
+      return
+    }
     // Point to point: a new move waits for the previous one to land.
     const last = this.moves.at(-1)
-    const start = Math.max(this.now(), last ? last.start + this.motion.seconds + dwell : 0)
+    const start = Math.max(this.now(), this.readUntil, last ? last.start + this.motion.seconds + dwell : 0)
     this.moves.push({ start, ...shot })
     this.camera = shot
+    this.beats.push({ time: start + this.motion.seconds, what: `camera lands, ${this.shotName()}` })
   }
 
   // ---------- Output ----------
@@ -1272,6 +1364,9 @@ export class Director {
   async stop() {
     await this.nudge()
     await this.wait(200)
+    this.endCard(this.captions.at(-1))
+    this.endCard(this.notes.at(-1))
+    await this.read()
     if (!this.stepped) {
       const ages = await this.takePresses()
       this.presses.push(...ages.map(age => this.now() - age))
@@ -1289,8 +1384,6 @@ export class Director {
     const end = this.now()
     if (process.env.DEMO_DEBUG)
       console.log(`stepped: ${this.frameIndex} frames, ${JSON.stringify(this.timing)}`)
-    close(this.captions, end)
-    close(this.notes, end)
     return end
   }
 
@@ -1346,7 +1439,8 @@ export class Director {
   async encode(outFile: string, endTime: number, options: EncodeOptions = {}) {
     if (this.frames.length === 0) throw new Error('no frames captured')
     const { look, cover = true } = options
-    const { fps, viewport, frameDir: dir } = this
+    const { viewport, frameDir: dir } = this
+    const fps = this.fps / this.every
     const context = this.page.context()
     const { place = 'band', theme = 'dark' } = this.captionOptions || {}
 
@@ -1400,6 +1494,12 @@ export class Director {
     })
     if (lost.length)
       console.warn(`  the cursor is out of the shot in ${lost.length} frames, first at ${warp(lost[0].time).toFixed(1)} s`)
+    this.still = stillStretches(
+      [...times, ...captions.map(caption => caption.start)],
+      legs.map(leg => ({ start: leg.start, end: leg.start + leg.duration })),
+      end
+    )
+    this.pixelWidth = width / outWidth / viewport.width
     // Frames come at the scale each shot needed; bring them to one size, the sharpest captured, before the camera
     // cuts them.
     const top = Math.max(...frames.map(frame => frame.scale))
