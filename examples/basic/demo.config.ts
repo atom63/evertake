@@ -99,7 +99,7 @@ export default defineConfig({
         await d.until(() => card('Record the demo').locator('.file').isVisible(), 'the file did not land')
         await d.hold(900)
         d.caption('Sort a list')
-        await d.frame(['aside'], { max: 1.8 })
+        await d.frame(['.row >> nth=0', '.row >> nth=3'], { pad: 90, max: 1.8 })
         await d.dragTo(row('Tag the release'), row('Reply to issues'))
         await d.hold(1300)
         await expectText(d, '.row >> nth=0', 'Tag the release')

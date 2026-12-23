@@ -1,3 +1,6 @@
+/** How long the chip takes to slide in from outside the shot, in milliseconds. */
+export const FILE_SLIDE_MS = 320
+
 /** The file chip's widest, in CSS pixels. */
 const CHIP_WIDTH = 220
 
@@ -93,7 +96,8 @@ export const carryScript = `
   window.__demoCarry = {
     at(nx, ny) { x = nx; y = ny; place() },
     drop,
-    files(names) {
+    /** side is where they come from: the chip hangs on the other side of the cursor, so the edge doesn't cut it. */
+    files(names, side) {
       const name = document.createElement('span')
       name.className = 'demo-carry__name'
       name.textContent = names[0]
@@ -103,6 +107,9 @@ export const carryScript = `
       const icon = document.createElement('template')
       icon.innerHTML = '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="#71717a" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 3a2 2 0 0 1 2-2H10l4.5 4.5V17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Z" fill="#f4f4f5"/><path d="M10 1v4.5h4.5"/></svg>'
       show('files', [icon.content, name, ...(names.length > 1 ? [more] : [])], -16, -16)
+      if (side === 'right') { carried.dx = carried.el.offsetWidth + 4; place() }
+      carried.el.animate([{ translate: (side === 'right' ? 320 : -320) + 'px 0' }, { translate: '0 0' }],
+        { duration: ${FILE_SLIDE_MS}, easing: 'cubic-bezier(.2,0,0,1)' })
     },
   }
 })()
@@ -115,8 +122,5 @@ export interface CarryControl {
   /** Puts the picture down. */
   drop: () => void
   /** Shows a chip for files on their way in from the desktop. */
-  files: (names: string[]) => void
+  files: (names: string[], side: 'left' | 'right') => void
 }
-
-/** Space the file chip takes left of the page before it comes in, in CSS pixels: its widest, and its offset. */
-export const FILE_CHIP_WIDTH = CHIP_WIDTH + 16
