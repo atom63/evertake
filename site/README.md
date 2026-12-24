@@ -89,21 +89,14 @@ from `.github/readme/`, so keep that folder and its file names.
 
 Files in `/a/` and `/v/` are cached for a day. Give a picture or clip a new name if a change has to show at once.
 
-## At launch
-
-1. Make the repository public. The GitHub links on the page work from then on.
-2. Remove the `X-Robots-Tag` header from `vercel.json`, so that search engines may list the site.
-3. Deploy, then run `node check.mjs https://evertake.atom63.io/` and open the GitHub links.
-4. Paste the address into X, Slack and iMessage and look at the preview each one draws.
-5. Submit `https://evertake.atom63.io/sitemap.xml` in Google Search Console. This needs the owner's sign-in.
-6. Point `homepage` in the root `package.json` to the site, with the next npm release.
-
 ## Still open
 
 - Try it on a real iPhone and in Safari on a Mac. It passed in Chromium, in Firefox 162 and in WebKitGTK 2.52, which has
   Safari's engine but not its video player, touch or toolbars. On the phone: videos start by themselves, or wait for a tap
   in Low Power Mode; the dial and the arm follow a finger without scrolling the page; the first screen fits with the
   address bar shown and hidden.
+- Paste the address into X, Slack and iMessage and look at the preview each one draws.
+- Submit `https://evertake.atom63.io/sitemap.xml` in Google Search Console. This needs the owner's sign-in.
 - The page has no analytics.
 
 ## Licences
