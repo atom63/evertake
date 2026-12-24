@@ -941,22 +941,24 @@ export class Director {
 
   /**
    * Goes after a target that has moved from under the cursor since it was measured, as a control in a dialog that is
-   * still sliding in does. Returns whether it had to. One that is gone from the page is left alone.
+   * still sliding in does. Returns whether it had to. One that is gone from the page is left alone, and so is one that
+   * hovering made ambiguous: a tooltip can repeat its button's text.
    */
   private async catchUp(target: Locator, { ax, ay }: { ax?: number; ay?: number } = {}) {
-    const box = (await target.isVisible()) ? await target.boundingBox() : null
+    const box = await target.isVisible().then(seen => (seen ? target.boundingBox({ timeout: 1000 }) : null)).catch(() => null)
     if (!box) return false
-    const rect = { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height }
+    // The page counts the left and top edges as the target's, the right and bottom ones not.
+    const on = this.x >= box.x && this.y >= box.y && this.x < box.x + box.width && this.y < box.y + box.height
     const aim = pointIn(box, ax, ay)
     // On the target, or where the scene asked to be (`ax` and `ay` can point beside it).
-    if (inRect({ x: this.x, y: this.y }, rect) || Math.hypot(this.x - aim.x, this.y - aim.y) < 1) return false
+    if (on || Math.hypot(this.x - aim.x, this.y - aim.y) < 1) return false
     await this.moveInShot(await this.center(target, ax, ay))
     return true
   }
 
   /** Rests on a target before a press, until the camera has landed and the target stays under the cursor. */
   private async settle(target: Locator, dwell: number, options?: { ax?: number; ay?: number }) {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       await this.wait(dwell)
       await this.landed()
       if (!(await this.catchUp(target, options))) return

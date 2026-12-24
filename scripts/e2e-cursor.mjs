@@ -59,6 +59,15 @@ const cases = {
     await d.drag(d.page.locator('#range'), [0.5, 1], { msPerStop: 200, pause: 50 })
     const value = await d.page.locator('#range').inputValue()
     if (value !== '100') throw new Error(`late: the slider went to ${value}`)
+    // Hovering brings up a second element with the same text.
+    await d.page.evaluate(() => {
+      document.body.innerHTML = '<button>Export</button>'
+      const button = document.body.firstChild
+      button.onmouseenter = () => document.body.insertAdjacentHTML('beforeend', '<p>Export</p>')
+      button.onclick = () => (document.title = 'clicked')
+    })
+    await d.click(d.page.getByText('Export'))
+    if ((await d.page.title()) !== 'clicked') throw new Error('late: a tooltip kept the button from its click')
   },
 }
 
