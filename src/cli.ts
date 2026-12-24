@@ -17,7 +17,8 @@
  *   evertake --movement glide            # how the camera moves: steady (default), glide, snap, follow, still
  *   evertake movements                   # the built-in movement styles, one line each
  *   evertake looks                       # the built-in looks, one line each
- *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night
+ *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night,
+ *                                       # block, glass
  *   evertake --accent '#5b5bd6'          # the brand colour a look is built from
  *   evertake --page 800                  # the page's width in a look: narrower makes the app's UI larger
  *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none
@@ -284,12 +285,13 @@ async function record() {
     const nearest = [style, config].find(at => at.look !== undefined || at.frame !== undefined)
     if (flags.frame !== undefined || (flags.look === undefined && nearest?.frame !== undefined)) return undefined
     const own = nearest?.look ?? DEFAULT_LOOK
-    const { name, accent, page } = typeof own === 'string' ? { name: own } : own
+    const { name, accent, page, number } = typeof own === 'string' ? { name: own } : own
     return resolveLook(
       {
         name: flags.look ?? name,
         accent: flags.accent ?? accent,
         page: flags.page === undefined ? page : Number(flags.page),
+        number,
       },
       { ...LOOKS, ...config.looks },
       style.format
@@ -322,7 +324,7 @@ async function record() {
   // --click set one axis each.
   const asCursor = (value?: CursorStyle | CursorOptions) => (typeof value === 'string' ? { style: value } : value)
   const pointer: CursorOptions = {
-    ...look?.look.cursor,
+    ...(typeof look?.look.cursor === 'function' ? look.look.cursor(look.accent) : look?.look.cursor),
     ...(config.cursorColor && { color: config.cursorColor }),
     ...(config.cursorLabel && { name: config.cursorLabel }),
     ...asCursor(config.cursor),

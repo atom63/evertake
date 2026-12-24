@@ -93,7 +93,7 @@ const longCaptions = async () => {
   const browser = await launchChromium()
   try {
     const context = await browser.newContext()
-    for (const [name, look] of Object.entries(LOOKS).filter(([, look]) => !look.list))
+    for (const [name, look] of Object.entries(LOOKS).filter(([, look]) => look.list !== true))
       for (const format of Object.keys(STAGES)) {
         const page = lookPage(look, format)
         const layout = lookLayout(look, page, STAGES[format].width / 2, true, format)

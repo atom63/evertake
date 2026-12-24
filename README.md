@@ -58,7 +58,7 @@ missing piece of the machine with the command that fixes it.
 | `evertake --draft <scene>` | about 10 s: a storyboard and a list of what to fix, for writing a scene |
 | `evertake --preview <scene>` | 960 px pass that moves like the final |
 | `evertake [scene…]` | final videos: 1920 px, 60 fps MP4 and a JPEG cover each |
-| `evertake --look <name>` | the finished look: `aura` (default), `poster`, `blueprint`, `steps` or `night` |
+| `evertake --look <name>` | the finished look: `aura` (default), `poster`, `blueprint`, `steps`, `night`, `block` or `glass` |
 | `evertake --accent <colour>` | the brand colour the look is built from |
 | `evertake --cursor <style>` | `arrow` (default), `system`, `dot` or `touch` |
 | `evertake --cursor-size <size>` | `small`, `medium` (default), `large`, or a number such as `2` |
@@ -123,7 +123,7 @@ export default defineConfig({
   server: 'http://localhost:5173',             // or () => serve('npm run dev'), or serveFolder('.')
   movement: 'steady',                          // optional: how the camera moves: 'glide', 'snap', 'follow', 'still'
   motion: { ease: EASE_IN_OUT_STRONG, seconds: 0.8 }, // optional: your app's own curve and length, over the movement's
-  look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', or one of your `looks`
+  look: { name: 'aura', accent: '#2C7FFF' },   // optional: 'poster', 'blueprint', 'steps', 'night', 'block', 'glass', or one of your `looks`
   cursor: { style: 'arrow', size: 'large', name: 'Mia', avatar: 'mia.png', click: 'ripple' }, // optional
   clickSound: true,                            // optional: or 'click.wav', or { file, volume } (default: no audio)
   sceneFiles: ['demo/scenes.ts'],
