@@ -194,7 +194,7 @@ evertake records web UIs only: anything Playwright can open. Native apps are not
 - **[skills/record-ui-demo/SKILL.md](./skills/record-ui-demo/SKILL.md)**: the agent skill `init` installs.
 - **[examples/shortlist](./examples/shortlist)**: a feedback board with a login, seed data, a form, a roadmap you drag
   cards on and ⌘K. Three scenes, like the ones you would write for your own product.
-- **[examples/basic](./examples/basic)**: one small page per feature, and two comparisons.
+- **[examples/basic](./examples/basic)**: one small page per feature.
 
 ## Developing
 
