@@ -407,7 +407,7 @@ ffmpeg form and function disagree, and on an encoder camera that differs from `c
 
 ### Re-record on every pull request
 
-The `atom63/evertake` GitHub Action (README, "GitHub Action") records the scenes on the pull request's branch
+The `atom63/evertake` GitHub Action ([docs/action.md](https://github.com/atom63/evertake/blob/main/docs/action.md)) records the scenes on the pull request's branch
 and on its base, and comments with each changed scene before and after. It runs these steps, which also work by
 hand:
 
