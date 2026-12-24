@@ -19,12 +19,19 @@ const plain = html =>
 const lines = text => text.replaceAll(/([.?]) /g, '$1<br>')
 const copyButton = `<span class="cp"><button class="btn" aria-label="copy npx evertake init"><i class="sp"></i><span class="w" aria-hidden="true"><span class="a">npx evertake init</span><span class="b">copied</span></span></button><span class="live vh" aria-live="polite"></span></span>`
 
+/** A clip's video and what shows when it is paused, loading or failed. */
+const player = shows =>
+  `<video muted loop playsinline preload="none" aria-label="${shows}"></video><button class="pp" aria-label="pause video"><span class="mi"><img src="a/mod-play.webp" alt="" loading="lazy">${keyFace('play')}</span></button><p class="er"><span>this video didn’t load.</span><button>try again</button></p><i class="ld" aria-hidden="true"></i>`
+
 /** One clip, in all its states (see clip.css). The blurred first frame is in the page, so it shows before any request. */
 const clip = ({ id, layout, shows }) => {
   const shape = layout.split(' ').at(-1)
   const [w, h] = { wide: [1600, 900], tall: [810, 1440], sq: [1200, 1200] }[shape]
-  return `<div class="clip ${shape}" data-id="${id}" style="--ph:url(${placeholders[id]});--phs:url(${placeholders[`${id}-s`]})"><picture><source media="(max-width:600px)" srcset="v/x-${id}-s.jpg"><img src="v/x-${id}.jpg" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></picture><video muted loop playsinline preload="none" aria-label="${shows}"></video><button class="pp" aria-label="pause video"><span class="mi"><img src="a/mod-play.webp" alt="" loading="lazy">${keyFace('play')}</span></button><p class="er"><span>this video didn’t load.</span><button>try again</button></p><i class="ld" aria-hidden="true"></i></div>`
+  return `<div class="clip ${shape}" data-id="${id}" style="--ph:url(${placeholders[id]});--phs:url(${placeholders[`${id}-s`]})"><picture><source media="(max-width:600px)" srcset="v/x-${id}-s.jpg"><img src="v/x-${id}.jpg" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></picture>${player(shows)}</div>`
 }
+
+/** The hero's first clip, on the screen of the recorder taken apart. */
+const screenClip = `<div class="clip" data-id="screen" data-src="glass-new"><picture><img src="v/glass-new-0.jpg" alt="" width="1152" height="648" loading="lazy" decoding="async"></picture>${player('A line is added to a release board and dragged to shipped')}</div>`
 
 const examples = EXAMPLES.map(e => {
   const picture = e.layout.includes('tall') ? `<div class="ph"><div class="bz">${clip(e)}</div></div>` : clip(e)
@@ -46,9 +53,11 @@ function apart() {
     post: [1134, 720]
   }
   const faces = {
-    arm: () => armFace('d', true) + `<i class="head" style="${headAt('d', 3.2, true)}"></i>`,
+    arm: () => armFace('d', true) + `<i class="head" style="${headAt('d', 0, true)}"></i>`,
     screen: () =>
-      '<div class="glass" style="left:3.65%;top:4.2%;width:92.7%;height:78.9%"><img src="v/glass-new.jpg" alt="" loading="lazy"></div><div class="strip" style="left:3.65%;top:84%;width:92.7%;height:11.5%"><span>evertake</span><span>glass, after</span></div>',
+      '<div class="glass" style="left:3.65%;top:4.2%;width:92.7%;height:78.9%">' +
+      screenClip +
+      '</div><div class="strip" aria-hidden="true" style="left:3.65%;top:84%;width:92.7%;height:11.5%"><span>evertake</span><span>glass, after</span></div>',
     counter: () => counterFace('001') + '<div class="ct" style="left:16.4%;top:69%;width:60%;height:16%">take</div>',
     dial: () =>
       dialNumbers() + '<div class="knob" style="left:15%;top:15%;width:70%;height:70%;--r:-60deg"><i></i></div>'
@@ -60,7 +69,7 @@ function apart() {
     const [tx, ty, tw] = name === 'arm' ? [w * unit + 42, 8, 300] : [0, h * unit + 14, name === 'screen' ? 520 : 210]
     const from = [235 + (x - w / 2 + 7.8) * unit - px, 60 + (top - z - h / 2) * unit - py]
     const [title, text] = PARTS[name]
-    return `<div class="mod m-${name}" style="--w:${cq(w * unit)};--ar:${w}/${h};--x:${cq(px)};--y:${cq(py)};--dx:${cq(from[0])};--dy:${cq(from[1])}"><div class="mi" aria-hidden="true"><img src="a/mod-${name}.webp" alt="" loading="lazy">${faces[name]?.() ?? keyFace(name)}</div><p style="--cx:${cq(tx)};--cy:${cq(ty)};--cw:${cq(tw)}"><b>${title}</b><br>${text}</p></div>`
+    return `<div class="mod m-${name}" style="--w:${cq(w * unit)};--ar:${w}/${h};--x:${cq(px)};--y:${cq(py)};--dx:${cq(from[0])};--dy:${cq(from[1])}"><div class="mi"${name === 'screen' ? '' : ' aria-hidden="true"'}><img src="a/mod-${name}.webp" alt="" loading="lazy">${faces[name]?.() ?? keyFace(name)}</div><p style="--cx:${cq(tx)};--cy:${cq(ty)};--cw:${cq(tw)}"><b>${title}</b><br>${text}</p></div>`
   })
   return `<div class="apart">${parts.join('\n')}</div>`
 }

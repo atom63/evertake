@@ -38,7 +38,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `examples/shortlist` | the example people see first: an app with a login, seed data, a board and shortcuts |
 | `bench/` | the README's frame-rate test: one self-playing page, filmed by evertake and other recorders, and its results |
 | `site/` | the website, evertake.atom63.io: its own package, not in CI or on npm; read `site/README.md` first |
-| `.github/readme/` | the README's images. It shows the copies at https://evertake.atom63.io/readme/, so a changed file has to be uploaded there too |
+| `.github/readme/` | the README's images. It shows the copies at https://evertake.atom63.io/readme/, which the site's build takes from here on every merge |
 | `examples/basic` | one small page per feature, for the e2e test and the action's own run |
 
 ## Adding to the video's design

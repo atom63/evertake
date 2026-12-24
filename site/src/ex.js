@@ -22,7 +22,7 @@
     const load = () => {
       if (v.getAttribute('src')) return
       v.preload = 'auto'
-      v.src = `v/x-${el.dataset.id}${s}.${ext}${tries ? '?r=' + tries : ''}`
+      v.src = `v/${el.dataset.src || `x-${el.dataset.id}${s}`}.${ext}${tries ? '?r=' + tries : ''}`
     }
     const go = () => {
       if (!seen) return

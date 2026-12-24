@@ -423,6 +423,22 @@ $$('.btn').forEach(b => {
 })
 /* the phone has its own layout of the same blocks, so only the one on screen is started */
 const { digits: D, layout: LY } = JSON.parse($('#recorder').textContent)
+/* taken apart, the red line on the arm still follows the screen */
+{
+  const v = $('.m-screen video'),
+    red = $('.m-arm .head'),
+    [t0, t1] = LY.d.tick,
+    [x, , w] = LY.d.t.arm
+  let frame
+  const line = () => {
+    red.style.left = ((t0 + (v.currentTime / SPAN) * (t1 - t0) - x + w / 2) / w) * 100 + '%'
+    if (!v.paused) frame = requestAnimationFrame(line)
+  }
+  v.addEventListener('playing', () => {
+    cancelAnimationFrame(frame)
+    line()
+  })
+}
 const done = {},
   f = () => {
     const k = getComputedStyle($('.dev.m')).display == 'none' ? 'd' : 'm'

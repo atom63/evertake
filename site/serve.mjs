@@ -36,7 +36,9 @@ export function serve(port = 0) {
     res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream')
     // Safari and seeking need byte ranges
     const range = found && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
-    if (!range) return void res.writeHead(found ? 200 : 404, { 'accept-ranges': 'bytes' }).end(body)
+    // without the length, Firefox can't play a video that the page fetched before
+    const whole = { 'accept-ranges': 'bytes', 'content-length': body.length }
+    if (!range) return void res.writeHead(found ? 200 : 404, whole).end(body)
     const from = Number(range[1])
     const to = range[2] ? Number(range[2]) : body.length - 1
     res.writeHead(206, { 'content-range': `bytes ${from}-${to}/${body.length}` }).end(body.subarray(from, to + 1))

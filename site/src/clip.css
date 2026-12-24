@@ -139,6 +139,16 @@
     aspect-ratio: 1;
   }
 }
+/* on the screen of the recorder taken apart, which has its own shape */
+.glass .clip {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: inherit;
+}
+.glass .clip::before {
+  content: none;
+}
 /* the video covers it now; without this its edge shows as a thin line at the round corners */
 .clip.play::before {
   opacity: 0;
