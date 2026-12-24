@@ -5,10 +5,13 @@ name: CI
 # back to `runs-on: ubuntu-latest` (the Linux steps are in git history at 0888c5f): on a public repo a fork's pull
 # request could run its own code on the Mac mini. The runner needs ffmpeg on its PATH (`brew install ffmpeg`).
 
+# The website in site/ has a check of its own and is not in the package.
 on:
   push:
     branches: [main]
+    paths-ignore: ['site/**']
   pull_request:
+    paths-ignore: ['site/**']
 
 permissions:
   contents: read

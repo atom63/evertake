@@ -7,6 +7,7 @@
 name: action
 on:
   pull_request:
+    paths-ignore: ['site/**'] # the website: no video here is made from it
 
 permissions:
   contents: write
