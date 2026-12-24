@@ -1,14 +1,14 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/hero-dark.png">
-    <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/hero-light.png" alt="evertake: stop recording demos by hand." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://evertake.atom63.io/readme/hero-dark.png">
+    <img src="https://evertake.atom63.io/readme/hero-light.png" alt="evertake: stop recording demos by hand." width="100%">
   </picture>
 </p>
 
 **evertake is a demo recorder for coding agents.** It clicks through your real web app and saves a 60 fps video, with zooms and captions. You can also write the script and run it yourself.
 
-<a href="https://github.com/atom63/evertake/blob/main/.github/readme/main.mp4">
-  <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/main.jpg" alt="Play the video: a slider is dragged and a wall of coloured rings grows to fill the screen" width="100%">
+<a href="https://evertake.atom63.io/readme/main.mp4">
+  <img src="https://evertake.atom63.io/readme/main.jpg" alt="Play the video: a slider is dragged and a wall of coloured rings grows to fill the screen" width="100%">
 </a>
 
 <p align="center"><sub>Recorded with evertake, from a script. <a href="https://evertake.atom63.io">See more on evertake.atom63.io</a></sub></p>
@@ -34,21 +34,21 @@ You need Node 20 or later and ffmpeg. `npx evertake doctor` checks what's missin
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/zoom.gif" alt="The camera moves in on a ticket price and a label points at it" width="100%">
+      <img src="https://evertake.atom63.io/readme/zoom.gif" alt="The camera moves in on a ticket price and a label points at it" width="100%">
       <br><b>Zooms that stay sharp</b><br>The page is rendered again at the zoom, so small text stays readable.
     </td>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/keys.gif" alt="A dark app used only with the keyboard, each shortcut shown on screen" width="100%">
+      <img src="https://evertake.atom63.io/readme/keys.gif" alt="A dark app used only with the keyboard, each shortcut shown on screen" width="100%">
       <br><b>Keyboard shortcuts</b><br>Each shortcut shows on screen as it's pressed.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/drop.gif" alt="A CSV file is dropped on the page and a chart builds itself" width="100%">
+      <img src="https://evertake.atom63.io/readme/drop.gif" alt="A CSV file is dropped on the page and a chart builds itself" width="100%">
       <br><b>Drags and file drops</b><br>The real file, dropped on your real app.
     </td>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/phone.gif" alt="A phone-sized app, swiped with a touch cursor" width="100%">
+      <img src="https://evertake.atom63.io/readme/phone.gif" alt="A phone-sized app, swiped with a touch cursor" width="100%">
       <br><b>Made for phones</b><br>9:16, 1:1 or 16:9, with a fingertip for a cursor.
     </td>
   </tr>
@@ -60,7 +60,7 @@ The GitHub Action records your scenes on every pull request, on the branch and o
 
 You can also write a before and after yourself. One script runs on both versions:
 
-<img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/before-after.gif" alt="The same request typed into two versions of an app. Only the new one shows that it is already on the list" width="100%">
+<img src="https://evertake.atom63.io/readme/before-after.gif" alt="The same request typed into two versions of an app. Only the new one shows that it is already on the list" width="100%">
 
 The action is one step in a workflow:
 
@@ -96,7 +96,7 @@ export const scenes: Scene[] = [{
 
 The same script in seven looks. Pick one and add your brand colour: `npx evertake --look night --accent '#1f3bff'`
 
-<img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/looks.png" alt="The same frame in seven looks: aura, poster, blueprint, steps, night, block and glass, and a space for your own" width="100%">
+<img src="https://evertake.atom63.io/readme/looks.png" alt="The same frame in seven looks: aura, poster, blueprint, steps, night, block and glass, and a space for your own" width="100%">
 
 Or write your own, in one file.
 

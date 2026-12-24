@@ -1,5 +1,54 @@
 # evertake
 
+## 0.1.0-beta.2
+
+### Minor Changes
+
+- da49fc0: Two looks, and what a look can build on.
+  
+  - `block`: a graphite block on light grey, numbered captions and a red mark that crosses a ruler over the whole video.
+  - `glass`: the page edge to edge on black with one line under it, for a video inside a dark page or a device.
+  - Archivo ships with the package.
+  - `look: { name: 'block', number: 3 }` shows that number in place of the captions' own.
+  - For your own looks: `list: 'stack'` sets the captions in one place, `--time` runs 0 to 1 over the whole video, each
+    caption has its number in `data-n`, `.captions[data-single]` marks a video with one caption, `outset` keeps a
+    comparison's labels clear of a frame drawn round the window, and `cursor` can be a function of the accent.
+- edbdadb: `evertake --draft` checks a scene in about 10 seconds, before it is recorded.
+  
+  - It plays the scene as the final will and films one frame in six. It prints each beat, writes a storyboard with the
+    picture before and after each one, and lists what it measured to be wrong: a control cut off by the shot, a stretch
+    where nothing moves, text too small for a phone, a page too narrow for its content, a video over 20 seconds.
+  - A caption or an annotation now stays up for as long as it takes to read. When the script moves on sooner, the next beat
+    waits and the run says by how much; before, it was only a warning.
+  - The agent skill drafts until the scene is right and then records once.
+  - `focus()` takes a selector, as `frame()` does.
+  - `evertake sheet` works with an ffmpeg built without FreeType, such as Homebrew's.
+- b333651: Recording takes less than half the time.
+  
+  - While the camera rests, only the part of the page in the shot is rendered, at its size in the video. A page at rest is
+    not filmed again. Camera moves are cut on every core, and stills are decoded once.
+  - Comparisons and captions are laid out several times faster.
+  - Finals are encoded with x264 `fast` at CRF 17 instead of `slow` at CRF 18: the same measured quality in half the
+    time, in a file about 17% larger.
+  - The scene starts with the page's CSS transitions finished, so the first frames no longer depend on how fast the page
+    loaded.
+  - Runs of the same scenes in different styles or output folders can go side by side.
+  - The GitHub Action keeps the base branch's videos for a day, so the next push to a pull request records only its own.
+
+### Patch Changes
+
+- 32afef2: Fixes from a review before the release.
+  
+  - Spec marks and the wheel wait for a held caption, like every other beat; marks came up during the caption before theirs.
+  - An app with a strict Content-Security-Policy no longer strips the styles of the cursor, the click ring and the notes.
+  - A caption too long for `aura` (16:9 and 1:1) or `night` (16:9) is set smaller or refused, not cut off after two lines.
+  - A failure while a scene is encoded ends that scene, not the whole run.
+- 1b71141: A click, a drag and typing reach a control that is still moving, such as a field in a dialog that slides in. They went where the control was when the cursor set off, so a short trip could miss it and the text was typed nowhere.
+- 8cd9f77: A new README, with the commands, the config and the GitHub Action's inputs in `docs/`.
+- 2aca0ca: README: distinct frames per second against other recorders.
+- dfb215c: `evertake pr` reports a change as small as one recoloured button. It compared the two videos by their average over the whole picture, so a small change could be folded away as unchanged.
+- 225a7a5: The source is about a tenth smaller with the same features and API: scenes and comparisons now share one ffmpeg graph, one way to draw in the page and one recording loop.
+
 ## 0.1.0-beta.1
 
 ### Minor Changes
