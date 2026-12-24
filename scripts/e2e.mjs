@@ -69,9 +69,24 @@ const press = async d => {
   const drawn = await d.page.evaluate(() => getComputedStyle(document.querySelector('#demo-cursor')).position)
   if (drawn !== 'fixed') throw new Error("the page's policy kept the cursor's styles out")
 }
+// A list that scrolls beside others, in a page that scrolls too: only the one with the target may move, at any camera.
+const lists = async page => {
+  const list = i => \`<ul id="list\${i}" style="left:\${i * 25}%">\${'<li>Row</li>'.repeat(60)}<li><button>Pick \${i}</button></li></ul>\`
+  const css = 'body { margin: 0; height: 3000px } ul { position: absolute; top: 60px; width: 24%; height: 75vh; margin: 0; overflow: auto } li { height: 40px }'
+  await page.setContent(\`<!doctype html><style>\${css}</style>\${[0, 1, 2, 3].map(list).join('')}\`)
+}
+const pick = shot => async d => {
+  if (shot) await d.focus(d.page.locator('#list2 li').nth(3), shot)
+  await d.hold(1200)
+  await d.click(d.page.getByRole('button', { name: 'Pick 2' }))
+  const moved = await d.page.evaluate(() => [scrollY, ...[...document.querySelectorAll('ul')].map(list => list.scrollTop)].map(Boolean))
+  if (String(moved) !== 'false,false,false,true,false') throw new Error('a wheel over a list scrolled something else: ' + moved)
+}
 export default {
   ...base,
   scenes: [
+    { id: 'lists', title: 'Lists', setup: lists, run: pick() },
+    { id: 'lists-close', title: 'Lists, close', setup: lists, run: pick('close') },
     rings,
     { ...rings, id: 'hurried', run, styles: {} },
     { id: 'strict', title: 'Strict', setup: strict, run: press },
@@ -79,7 +94,7 @@ export default {
 }
 `
   )
-  const { stdout, stderr } = await run(['--draft', '--config', config, 'rings', 'hurried', 'strict'])
+  const { stdout, stderr } = await run(['--draft', '--config', config, 'rings', 'hurried', 'strict', 'lists', 'lists-close'])
   await run(['sheet', draft, draft.replace('.mp4', '.grid.jpg')])
   if (!existsSync(draft.replace('.mp4', '.sheet.jpg'))) throw new Error('the draft has no storyboard')
   if (!/ s  click /.test(stdout)) throw new Error('the draft names no beats')
