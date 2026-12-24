@@ -240,7 +240,13 @@ export function launchOptions(env: Record<string, string | undefined> = process.
     executablePath: env.CHROMIUM_PATH || undefined,
     // Partial raster patches an old tile, so a frame's edges depended on the frames before it.
     // A screenshot waits for the browser's next two frames: 33 ms of nothing at 60 Hz.
-    args: ['--disable-gpu', '--disable-partial-raster', ...(realTime ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync'])],
+    // On the stepped clock a wheel lands in one go: `reveal` eases the scroll itself, a frame at a time, and an animated
+    // scroll would go on moving between the offset a frame reads and its screenshot.
+    args: [
+      '--disable-gpu',
+      '--disable-partial-raster',
+      ...(realTime ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--disable-smooth-scrolling']),
+    ],
   }
 }
 

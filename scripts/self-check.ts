@@ -6,7 +6,7 @@ import { verifyMotion } from '../src/verify.ts'
 import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
 import { DEFAULT_MOVEMENT, DWELL, MOVE, MOVEMENTS, PAD, REAIM, resolveMovement, type ShotName, shotZoom, ZOOM } from '../src/movement.ts'
 import { filterFileOption, held } from '../src/ffmpeg.ts'
-import { revealDelta, revealMargin, revealTarget, wheelMoved } from '../src/reveal.ts'
+import { revealDelta, revealMargin, revealTarget, WHEEL_SPEED, wheelMoved, wheelSteps } from '../src/reveal.ts'
 import { bandHeight, captionWarnings, readingSeconds, toSrt } from '../src/captions.ts'
 import { comparisonCues } from '../src/compare.ts'
 import { annotationAnchor, annotationLayout, annotationScale } from '../src/annotate.ts'
@@ -99,8 +99,25 @@ if (revealDelta({ y: 360, height: 36 }, 480) !== 0)
   failures.push('reveal scrolls a button 84px above the bottom of a 480px panel')
 if (revealDelta({ y: 760, height: 36 }, 900) <= 0)
   failures.push('reveal no longer scrolls a target inside the bottom margin of a full-size page')
-if (revealDelta({ y: -300, height: 36 }, 900) !== -240)
-  failures.push('reveal no longer scrolls up, 240px at most, to a target above the viewport')
+if (revealDelta({ y: -300, height: 36 }, 900) !== -450)
+  failures.push('reveal no longer scrolls up to a target above the viewport')
+if (revealDelta({ y: 5000, height: 36 }, 900) !== 900)
+  failures.push('one reveal gesture scrolls more than a viewport')
+// A wheel gesture glides: it adds up to its distance, speeds up from rest, keeps under its top speed and slows to rest.
+for (const distance of [450, -450, 900, 37, 1]) {
+  const steps = wheelSteps(distance, 60)
+  const sum = steps.reduce((a, b) => a + b, 0)
+  if (sum !== distance) failures.push(`wheelSteps(${distance}) adds up to ${sum}`)
+  if (steps.some(step => Math.sign(step) !== Math.sign(distance))) failures.push(`wheelSteps(${distance}) turns back`)
+  const sizes = steps.map(Math.abs)
+  if (Math.max(...sizes) > Math.ceil(WHEEL_SPEED / 60)) failures.push(`wheelSteps(${distance}) goes faster than WHEEL_SPEED`)
+  const peak = sizes.indexOf(Math.max(...sizes))
+  if (sizes.some((size, i) => (i < peak ? size > sizes[i + 1] : i > peak && size > sizes[i - 1])))
+    failures.push(`wheelSteps(${distance}) speeds up and slows down more than once`)
+}
+if (Math.abs(wheelSteps(900, 60)[0]) > 4 || Math.abs(wheelSteps(900, 60).at(-1)!) > 4)
+  failures.push('wheelSteps starts or ends with a jump')
+if (wheelSteps(0, 60).length) failures.push('wheelSteps scrolls for a distance of 0')
 // A target taller than the band (a canvas, a long column) only needs the point the cursor goes to in view.
 {
   const canvas = { y: 0, height: 900 }
@@ -504,6 +521,8 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   // The slowed clock films in real time, which a page that draws as fast as it can would starve.
   if (!options.args.includes('--disable-frame-rate-limit') || launchOptions({}, true).args.includes('--disable-frame-rate-limit'))
     failures.push('launchOptions: only the stepped clock goes without a frame rate limit')
+  if (!options.args.includes('--disable-smooth-scrolling') || launchOptions({}, true).args.includes('--disable-smooth-scrolling'))
+    failures.push('launchOptions: a wheel on the stepped clock animates its scroll again (frames show the page shifted)')
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }
