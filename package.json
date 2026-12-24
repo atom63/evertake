@@ -1,6 +1,6 @@
 {
   "name": "evertake",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "Product demo videos that never go stale. Script a demo once against your real web app; evertake re-records it on every change, with a fake cursor, one smooth camera move and a sharp 60 fps MP4.",
   "keywords": [
     "demo",
@@ -18,7 +18,7 @@
     "type": "git",
     "url": "git+https://github.com/atom63/evertake.git"
   },
-  "homepage": "https://github.com/atom63/evertake#readme",
+  "homepage": "https://evertake.atom63.io",
   "bugs": "https://github.com/atom63/evertake/issues",
   "publishConfig": {
     "access": "public"
