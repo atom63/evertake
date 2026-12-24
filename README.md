@@ -21,7 +21,7 @@ npx evertake --draft first-feature      # a storyboard, in about 10 seconds
 npx evertake                            # every scene, in final quality
 ```
 
-The first scene expects a `<main>` element and a text field. Edit `demo/scenes.ts` to fit your app, or ask your coding agent:
+The first scene looks for a `<main>` element and a text field. If your page doesn't have both, edit `demo/scenes.ts`, or ask your coding agent for the demo you want:
 
 ```text
 Record a demo of the new export dialog.
@@ -58,7 +58,7 @@ You need Node 20 or later and ffmpeg. `npx evertake doctor` checks what's missin
 
 The GitHub Action records your scenes on every pull request, on the branch and on its base, and puts the ones that changed side by side in a comment. If a scene no longer runs, the check fails and shows you where it stopped.
 
-You can also script a before and after of your own, like this one:
+You can also write a before and after yourself. One script runs on both versions:
 
 <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/before-after.gif" alt="The same request typed into two versions of an app. Only the new one shows that it is already on the list" width="100%">
 
@@ -119,7 +119,7 @@ The trade-off is time: a 12-second video takes evertake 43 seconds, and the othe
 
 - It records web apps in Chromium. No native apps, Safari or Firefox.
 - It takes longer to record than the video lasts.
-- The pull request check can miss a very faint change, such as a slightly rounder corner.
+- The pull request check can miss a very small change, such as a slightly rounder corner.
 - The GPU is off while recording. WebGL didn't work on our cloud machines, and we haven't tried it on a Mac.
 
 ## Docs
@@ -129,6 +129,10 @@ The trade-off is time: a 12-second video takes evertake 43 seconds, and the othe
 - [Config](https://github.com/atom63/evertake/blob/main/docs/config.md)
 - [GitHub Action](https://github.com/atom63/evertake/blob/main/docs/action.md)
 - [Examples](https://github.com/atom63/evertake/tree/main/examples)
+
+## Contributing
+
+For its first month, evertake takes issues, not pull requests.
 
 ## License
 
