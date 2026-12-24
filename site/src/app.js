@@ -431,5 +431,6 @@ const done = {},
       device($('.dev.' + k + '[data-k]'), D, LY[k])
     }
   }
-addEventListener('resize', f)
-f()
+// not `resize`: that event can come before this script when the window changes size while the page loads
+const shown = new ResizeObserver(f)
+$$('.dev[data-k]').forEach(e => shown.observe(e))

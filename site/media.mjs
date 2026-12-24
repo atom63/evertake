@@ -82,6 +82,7 @@ export async function fetchMedia() {
 async function createRelease() {
   const res = await github(`https://api.github.com/repos/${REPO}/releases`, {
     method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       tag_name: RELEASE,
       name: 'Website media',

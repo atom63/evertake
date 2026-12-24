@@ -2,13 +2,19 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { MEDIA, fetchMedia } from './media.mjs'
-import { DESCRIPTION, EXAMPLES, FAQ, GITHUB, HERO, PARTS, SITE, TITLE } from './src/content.mjs'
+import { DESCRIPTION, EXAMPLES, FAQ, GITHUB, HERO, NPM, PARTS, SITE, TITLE } from './src/content.mjs'
 import { DIGITS, LAYOUT, armFace, counterFace, dialNumbers, headAt, keyFace, mark, recorder } from './src/recorder.mjs'
 
 const at = path => fileURLToPath(new URL(path, import.meta.url))
 const read = path => readFileSync(at(path), 'utf8')
 const placeholders = JSON.parse(read('src/placeholders.json'))
 
+/** The page's words as plain text. */
+const plain = html =>
+  html
+    .replaceAll(/(<br>)+/g, ' ')
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&#8209;', '-')
 /** A headline of two sentences breaks between them. */
 const lines = text => text.replaceAll(/([.?]) /g, '$1<br>')
 const copyButton = `<span class="cp"><button class="btn" aria-label="copy npx evertake init"><i class="sp"></i><span class="w" aria-hidden="true"><span class="a">npx evertake init</span><span class="b">copied</span></span></button><span class="live vh" aria-live="polite"></span></span>`
@@ -59,6 +65,22 @@ function apart() {
   return `<div class="apart">${parts.join('\n')}</div>`
 }
 
+/** What the page is about, for search engines. */
+const about = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'evertake',
+  description: DESCRIPTION,
+  url: `${SITE}/`,
+  image: `${SITE}/og.png`,
+  applicationCategory: 'DeveloperApplication',
+  softwareRequirements: 'Node 20 or later, ffmpeg',
+  license: 'https://opensource.org/license/mit',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  author: { '@type': 'Person', name: 'atom63', url: 'https://atom63.io' },
+  sameAs: [GITHUB, NPM]
+}
 const icons =
   '<link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="site.webmanifest">'
 const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#dcdcda">`
@@ -71,6 +93,7 @@ const index = `<!DOCTYPE html>
 <meta property="og:image" content="${SITE}/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="the evertake recorder, next to the words ${HERO.headline.slice(0, -1)}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@atom63_">
 ${icons}
+<script type="application/ld+json">${JSON.stringify(about)}</script>
 <link rel="preload" href="a/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" as="image" href="a/body-m.webp" media="(max-width:900px)"><link rel="preload" as="image" href="a/body-d.webp" media="(min-width:901px)"><link rel="preload" as="image" href="v/glass-new-0.jpg" fetchpriority="high">
 <link rel="stylesheet" href="sys.css"><link rel="stylesheet" href="page.css">
 <noscript><style>.apart .mod{transform:none!important}.apart p{opacity:1!important}.clip .pp,.dev .hit{display:none!important}.dev .glass{background:url(v/glass-new-0.jpg) center/cover!important}</style></noscript>
@@ -92,7 +115,7 @@ await d.dragTo(card, shipped)</pre></div></div><b>script</b><p class="soft">a fe
 <section><h2>what it does.</h2>${apart()}</section>
 <section id="faq"><h2>questions.</h2><div class="qa">${FAQ.map(([q, a], i) => `<details${i ? '' : ' open'}><summary>${q}<i></i></summary><p>${a}</p></details>`).join('')}</div></section>
 </main>
-<footer><div class="end"><p class="t88">record your first demo.</p>${copyButton}</div><div><span class="t44 lg"><img src="a/icon-dark.webp" width="40" height="40" alt="" loading="lazy">evertake</span><nav aria-label="project"><a href="${GITHUB}"><span class="ln">github</span></a><a href="https://www.npmjs.com/package/evertake"><span class="ln">npm</span></a><a href="${GITHUB}/issues"><span class="ln">report a bug</span></a><a href="${GITHUB}/blob/main/LICENSE"><span class="ln">MIT license</span></a></nav><nav aria-label="made by"><span>made by <a href="https://atom63.io"><span class="ln on">atom63</span></a></span><a href="https://x.com/atom63_"><span class="ln">@atom63_ on x</span></a></nav></div></footer>
+<footer><div class="end"><p class="t88">record your first demo.</p>${copyButton}</div><div><span class="t44 lg"><img src="a/icon-dark.webp" width="40" height="40" alt="" loading="lazy">evertake</span><nav aria-label="project"><a href="${GITHUB}"><span class="ln">github</span></a><a href="${NPM}"><span class="ln">npm</span></a><a href="${GITHUB}/issues"><span class="ln">report a bug</span></a><a href="${GITHUB}/blob/main/LICENSE"><span class="ln">MIT license</span></a></nav><nav aria-label="made by"><span>made by <a href="https://atom63.io"><span class="ln on">atom63</span></a></span><a href="https://x.com/atom63_"><span class="ln">@atom63_ on x</span></a></nav></div></footer>
 <script type="application/json" id="recorder">${JSON.stringify({ digits: DIGITS, layout: LAYOUT })}</script>
 </body></html>
 `.replaceAll('<a href="https://', '<a target="_blank" rel="noopener" href="https://') // links to other sites open in a new tab
@@ -113,6 +136,30 @@ const manifest = {
   icons: [192, 512].map(n => ({ src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' }))
 }
 
+/** The page for a language model to read: https://llmstxt.org */
+const llms = `# evertake
+
+> ${DESCRIPTION}
+
+free and open source, under the MIT license. start with \`npx evertake init\`.
+
+## what it does
+
+${EXAMPLES.map(e => `- ${e.headline} ${plain(e.text)}`).join('\n')}
+${Object.values(PARTS)
+  .map(([title, text]) => `- ${title}: ${text}`)
+  .join('\n')}
+
+## questions
+
+${FAQ.map(([q, a]) => `- ${q} ${a}`).join('\n')}
+
+## links
+
+- [source and docs](${GITHUB})
+- [npm](${NPM})
+`
+
 const media = await fetchMedia()
 cpSync(at('public'), at('dist'), { recursive: true })
 mkdirSync(at('dist/v'), { recursive: true })
@@ -125,6 +172,7 @@ write('page.css', read('src/page.css') + read('src/clip.css'))
 write('index.html', index)
 write('404.html', notFound)
 write('site.webmanifest', JSON.stringify(manifest, null, 2))
+write('llms.txt', llms)
 write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`)
 write(
   'sitemap.xml',

@@ -2,6 +2,7 @@
 // Every claim here has to be true of the version on npm: check it against README.md when evertake changes.
 export const SITE = 'https://evertake.atom63.io'
 export const GITHUB = 'https://github.com/atom63/evertake'
+export const NPM = 'https://www.npmjs.com/package/evertake'
 export const TITLE = 'evertake: a demo recorder for coding agents'
 export const DESCRIPTION =
   'evertake is a demo recorder for coding agents. it clicks through your real web app and saves a 60 fps video, with zooms and captions.'

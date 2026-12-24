@@ -1,5 +1,6 @@
 // Opens the built site on a desktop, a phone and a phone on its side, and fails on: a page error or a blocked request,
-// sideways scrolling, an accessibility violation (axe), a clip that doesn't play, or a dead link.
+// sideways scrolling, an accessibility violation (axe), a clip or a recorder that doesn't play,
+// a file that search engines or browsers ask for and don't get, or a dead link.
 // `node check.mjs` for dist/, `node check.mjs https://evertake.atom63.io/` for the site online.
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright'
@@ -40,6 +41,23 @@ for (const [name, options] of screens) {
   links = await page.$$eval('a[href^="http"]', as => as.map(a => [a.href, a.target, a.rel]))
   await page.close()
 
+  // the recorder starts on the layout that shows, even if the script never hears of the window's new size
+  const turned = await browser.newPage(options)
+  await turned.addInitScript(() => addEventListener('resize', e => e.stopImmediatePropagation(), true))
+  await turned.goto(site.url)
+  for (const width of [1440, 390]) {
+    await turned.setViewportSize({ width, height: 844 })
+    const started = await turned
+      .waitForFunction(
+        () => [...document.querySelectorAll('.dev[data-k]')].some(d => d.offsetWidth && d.querySelector('video.on')),
+        null,
+        { timeout: 5000 }
+      )
+      .catch(() => null)
+    if (!started) say(`the recorder doesn't start after a change to ${width} px wide`)
+  }
+  await turned.close()
+
   // bypassCSP: axe is an added script, which the page's own policy stops
   const context = await browser.newContext({ ...options, bypassCSP: true, reducedMotion: 'reduce' })
   const quiet = await context.newPage()
@@ -54,6 +72,16 @@ for (const [name, options] of screens) {
   await context.close()
 }
 await browser.close()
+for (const [file, type] of [
+  ['favicon.ico', 'image/'],
+  ['llms.txt', 'text/plain'],
+  ['robots.txt', 'text/plain'],
+  ['sitemap.xml', 'application/xml'],
+  ['og.png', 'image/png']
+]) {
+  const res = await fetch(site.url + file)
+  if (!res.ok || !res.headers.get('content-type')?.startsWith(type)) problems.push(`/${file}: ${res.status}`)
+}
 site.close()
 
 for (const [href, target, rel] of links)
