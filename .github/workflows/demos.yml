@@ -1,0 +1,28 @@
+# Re-records the demos on every pull request and comments with what changed, before and after.
+# Docs: https://github.com/atom63/evertake/blob/main/docs/action.md
+name: demos
+on:
+  pull_request:
+
+permissions:
+  contents: write # the evertake-media branch holds the comment's GIFs
+  pull-requests: write # the comment
+
+concurrency:
+  group: demos-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  demos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: atom63/evertake@0fca8792a0076d72365a08fc9a67c02caaa9446a
+        with:
+          working-directory: trial
+        #   build: npm run build     # if demo.config.ts serves a built app
+        #   scenes: onboarding menu  # default: every scene
