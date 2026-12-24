@@ -35,6 +35,8 @@ cursor or format, or the config has one, keep it.
 | `steps` | three or more captioned steps; its window is a third smaller, so not for dense UI |
 | `blueprint` | a design or CSS detail with values (`param  from → to`) in the caption's second line |
 | `night` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
+| `block` | a clip on its own in a feed that should look like a small machine; short captions, numbered |
+| `glass` | the video goes inside a dark page or a device mockup, so it brings no frame of its own |
 
 How large the app's text is on a phone, where a video is about 400 px wide: its size in CSS px, times 0.22 in 16:9, 0.34 in
 square, 0.44 in square with `page: { square: 800 }`, 0.78 in vertical, times the shot's zoom (1.44 `medium`, 1.73 `close`).

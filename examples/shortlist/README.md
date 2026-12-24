@@ -11,7 +11,7 @@ node ../../bin/evertake.mjs --preview            # records demos/preview/*.mp4
 
 | File | |
 | --- | --- |
-| `demo/scenes.ts` | the scenes: add a request, drag it to shipped, work without the mouse |
+| `demo/scenes.ts` | the scenes: add a request, drag it to shipped, work without the mouse; and two before and after comparisons |
 | `demo.config.ts` | starts the app and sets the look |
 | `seed.mjs` | the demo account's data, with times counted back from now |
 | `server.mjs`, `public/` | the app |

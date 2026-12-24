@@ -132,9 +132,12 @@ Every recording is set in a **look**: its ground, window, captions and keycaps, 
 | `blueprint` | a design detail: drafting paper, corner marks, the caption's detail in mono |
 | `steps` | a flow: every caption in a list beside the window, bars that fill in real time |
 | `night` | a dark UI: light from under the window, large captions that come into focus |
+| `block` | a video on its own in a feed: a graphite block on light grey, numbered captions, a red mark that crosses a ruler over the whole video |
+| `glass` | a video inside a dark page or a device: the page edge to edge on black, one quiet line under it |
 
 Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
-The accent is your brand colour; every look builds its palette from it. A look also sizes the page to fill its window
+The accent is your brand colour; every look builds its palette from it (`block` and `glass` keep their greys and give it to the mark and the cursor).
+`block` numbers its captions; `look: { name: 'block', number: 3 }` shows that number instead, for the third take or part. A look also sizes the page to fill its window
 (about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped. When the app's text comes out small,
 set a narrower page: `look: { name, accent, page: { square: 800 } }` (`wide`, `square`, `tall`, or one number for every format, or `--page 800`
 for one run). Go down to the narrowest width at which the app still lays out well. A style of your own without a `format`
@@ -330,27 +333,26 @@ played on a before and an after version of the UI, with a headline and a label f
 
 ```ts
 {
-  id: 'details',
-  title: 'Details card',
-  headline: '/ease-ui the details card jumps open',
-  headlineStyle: 'prompt',                       // a mono command line; default 'title', a sans headline
-  mode: 'sequential',                            // or 'together' (default)
-  panel: { width: 480, height: 360 },            // each side's page, CSS px
-  before: { setup: open('/order?motion=off') },  // label 'Before', a neutral pill
-  after: { setup: open('/order') },              // label 'After', an accent pill
+  id: 'duplicates',
+  title: 'Catch duplicates',
+  headline: 'Catch duplicates while they type',
+  mode: 'together',                              // default; or 'sequential'
+  panel: { width: 680, height: 560 },            // each side's page, CSS px
+  before: { setup: open('/?similar=off') },      // label 'Before', a neutral pill
+  after: { setup: open('/') },                   // label 'After', a filled pill
   async run(d) {                                 // recorded once on each side
-    const details = d.page.getByRole('button', { name: 'Details' })
-    await d.click(details)
-    await d.hold(900)
-    await d.click(details)
-    await d.hold(900)
+    await d.click(d.page.getByRole('button', { name: 'New request' }))
+    await d.type(d.page.getByLabel('Title'), 'Text reminders for clients', 70)
+    await d.hold(1200)
   },
 }
 ```
 
+`examples/shortlist/demo/scenes.ts` in the evertake repository has this one, and a `sequential` one with captions.
+
 - **Two versions of the real UI.** Each side's `setup` opens its version: a query flag, a route, or a
   preview URL of the old and new build. Same content on both, so the only difference is the fix.
-- **Modes.** `together`: both sides play the input at the same moment, so one drag shows two outcomes (a
+- **Modes.** `together`: both sides play the input at the same moment, so one input shows two outcomes (a
   tip). `sequential`: before plays while after waits on its first frame, then after plays while before
   holds its last (a fix, "watch it break, then watch it not"); the side that is not playing sits faded
   toward the stage, like a spotlight that moves across. Both end with a second of the two outcomes side by
@@ -360,8 +362,8 @@ played on a before and an after version of the UI, with a headline and a label f
   comparison moves like the camera and the app. Chapters joined with `--reel` cut in a look, and dip through the
   stage colour on the plain stage.
 - **Labels.** `label` overrides `Before` / `After`. `verdict: 'bad' | 'good'` turns a label into a verdict
-  with a ✕ or ✓ ("The drag selects the page" / "The drag only drags"). `code` adds a code card under it;
-  lines starting with `+ ` are drawn in the accent colour.
+  with a ✕ or ✓ ("Added twice" / "Caught in time"). `code` adds a code card under it;
+  lines starting with `+ ` are drawn in the accent colour. `headlineStyle: 'prompt'` sets the headline as a command line.
 - **Look.** A comparison takes the project's `look`, accent and cursor like any scene, also in `--style square` and
   `--style vertical`, where the panels stack when that makes them clearly larger. The headline is set as the look's
   caption; with `captions`, or as a `prompt`, it gets a line of its own over the panels. Leave code cards out of a
@@ -376,9 +378,9 @@ played on a before and an after version of the UI, with a headline and a label f
 
   ```ts
   captions: {
-    before: 'Before: the card jumps open',
-    after: 'After: it eases open',
-    end: { title: 'Same click', detail: 'height  eased' },
+    before: 'Before: only what they want',
+    after: 'After: who asked, and what they pay',
+    end: 'Know who you build for',
   },
   ```
 - **Several fixes in one video.** One comparison per scene, then join them as chapters:

@@ -35,6 +35,8 @@ export interface LookFormat {
   captions: Box
   /** The window's corners. */
   radius: number
+  /** How far the look draws a frame past the window, so a comparison keeps its words and windows clear of it. */
+  outset?: number
 }
 
 export interface LookFont {
@@ -65,14 +67,21 @@ export interface Look {
   fonts?: (string | LookFont)[]
   /** The window stands on the stage's bottom edge, with square corners there. */
   grounded?: boolean
-  /** Every caption is on screen from the start, as a list, and the current one is marked. */
-  list?: boolean
+  /**
+   * Every caption is on screen from the start, as a list, and the current one is marked. `stack`: they share one
+   * place and fade into each other, so the look can draw something beside them that holds still.
+   */
+  list?: boolean | 'stack'
   /**
    * The styles. A caption is `.caption > (u > i) + b + em`: a bar, the title and the detail. It fills the
    * `captions` box. Write its entrance as ordinary CSS animations on it or its parts: the engine plays them from
    * the moment the caption starts, and fades it out at its end. Sizes in `em` follow `.captions`, whose `font-size`
    * must be `calc(<size> * var(--fit))`. In a `list`, `--on` goes 0 → 1 while a caption is current and `--done`
-   * runs 0 → 1 over its time.
+   * runs 0 → 1 over its time; `--time` runs 0 → 1 over the whole video. A `stack` is measured against each
+   * `.caption`'s own box, so give that a size.
+   *
+   * Each caption has its number in `data-n` (`01`, or the project's own `number`). `.captions[data-single]` marks a
+   * video with one caption and no number of its own, where a "01" says nothing.
    *
    * A comparison has two `.window`s, so style that class rather than one place, and its words need nothing: see
    * `src/pair.ts` for the classes and colours a look can change.
@@ -80,8 +89,8 @@ export interface Look {
   css: (context: LookContext) => string
   /** HTML behind the window. */
   ground?: (context: LookContext) => string
-  /** Cursor settings that suit it (a light cursor on a dark ground), under the project's own. */
-  cursor?: CursorOptions
+  /** Cursor settings that suit it (a light cursor on a dark ground), under the project's own. A function gets the accent. */
+  cursor?: CursorOptions | ((accent: string) => CursorOptions)
   /** The keycaps' colours and type. */
   keys?: Partial<KeyStyle>
 }
@@ -95,6 +104,8 @@ export interface LookOptions {
    * number for every format, or one for each (`wide` 16:9, `square` 1:1, `tall` 9:16).
    */
   page?: number | Partial<Record<Format, number>>
+  /** The number a look that numbers its captions (`block`) shows in their place, 0 to 99: which take or part this is. */
+  number?: number
 }
 
 /** A look picked and coloured: what `Director.encode` draws. */
@@ -102,6 +113,7 @@ export interface ResolvedLook {
   name: string
   look: Look
   accent: string
+  number?: number
   /** The video's format. Default the one nearest the page's shape. */
   format?: Format
 }
@@ -111,10 +123,12 @@ export function resolveLook(
   looks: Record<string, Look>,
   format?: Format
 ): ResolvedLook {
-  const { name, accent, page }: LookOptions = typeof value === 'string' ? { name: value } : value
+  const { name, accent, page, number }: LookOptions = typeof value === 'string' ? { name: value } : value
   if (!Object.hasOwn(looks, name)) throw new Error(`unknown look "${name}": use ${Object.keys(looks).join(', ')}`)
+  if (number !== undefined && !(Number.isInteger(number) && number >= 0 && number <= 99))
+    throw new Error(`look number: ${number} is not a whole number from 0 to 99`)
   const look = withPage(looks[name], page)
-  return { name, look, accent: accent ?? look.accent, format }
+  return { name, look, accent: accent ?? look.accent, number, format }
 }
 
 /** The look with other page widths. */
@@ -215,6 +229,7 @@ export const BUNDLED_FONTS = {
   'Geist Mono': 'geist-mono.woff2',
   'Bricolage Grotesque': 'bricolage-grotesque.woff2',
   'Instrument Sans': 'instrument-sans.woff2',
+  Archivo: 'archivo.woff2',
 } as const
 
 function fontFaces(fonts: (string | LookFont)[] = []) {
@@ -254,6 +269,8 @@ export interface CaptionState {
   /** In a list: each caption's highlight and progress. */
   on?: number[]
   done?: number[]
+  /** In a list: how far the video is, 0 to 1. */
+  time?: number
 }
 
 const ease = (n: number) => 1 - (1 - clamp(n)) ** 4
@@ -266,7 +283,7 @@ const round = (n: number) => Math.round(n * 1e4) / 1e4
 export function captionState(
   cues: CaptionCue[],
   t: number,
-  options: { end: number; settle: number; list?: boolean }
+  options: { end: number; settle: number; list?: Look['list'] }
 ): CaptionState {
   const index = cues.findIndex(cue => t >= cue.start - 1e-6 && t < cue.end - 1e-6)
   const last = (cue: CaptionCue) => cue.end >= options.end - 0.05
@@ -277,7 +294,7 @@ export function captionState(
       return round(enter * (last(cue) ? 1 : 1 - ease((t - cue.end) / HAND_OVER)))
     })
     const done = cues.map(cue => round(clamp((t - cue.start) / (cue.end - cue.start))))
-    return { index, since: options.settle, opacity: 1, on, done }
+    return { index, since: options.settle, opacity: 1, on, done, time: round(clamp(t / options.end)) }
   }
   const cue = cues[index]
   if (cue)
@@ -311,7 +328,7 @@ export async function renderLook(
   layout: LookLayout,
   options: { dir: string; page: Size; cues: CaptionCue[]; end: number; fps: number; words?: LookWords }
 ) {
-  const { look, accent } = resolved
+  const { look, accent, number } = resolved
   const { size, scale, content, corners, format } = layout
   const { dir, words, end, fps } = options
   const stage = STAGES[format]
@@ -350,15 +367,15 @@ export async function renderLook(
       .captions u { display: none; }
       .captions b, .captions em { font-style: normal; font-weight: inherit; }
       .captions em:empty { display: none; }
-      ${look.list ? '.list { position: absolute; inset: 0; display: flex; flex-direction: column; }' : '.list { display: contents; } .caption { position: absolute; inset: 0; }'}
+      ${look.list ? '.list { position: absolute; inset: 0; display: flex; flex-direction: column; }' + (look.list === 'stack' ? ' .caption { grid-area: 1 / 1; opacity: var(--on); }' : '') : '.list { display: contents; } .caption { position: absolute; inset: 0; }'}
       .captions * { animation-play-state: paused !important; }
       ${look.css(about)}
     </style><body><main>${look.ground?.(about) ?? ''}${windows
       .map(box => `<div class="window" style="${place(box)};${vars(box, cornersOf(box))}"></div>`)
-      .join('')}${words?.html ?? ''}<div class="captions"><div class="list">${cues
+      .join('')}${words?.html ?? ''}<div class="captions"${cues.length === 1 && number === undefined ? ' data-single' : ''}><div class="list">${cues
       .map(
-        ({ title, detail = '' }) =>
-          `<div class="caption"><u><i></i></u><b>${escape(title)}</b><em>${escape(detail)}</em></div>`
+        ({ title, detail = '' }, i) =>
+          `<div class="caption" data-n="${String(number ?? i + 1).padStart(2, '0')}"><u><i></i></u><b>${escape(title)}</b><em>${escape(detail)}</em></div>`
       )
       .join('')}</div></div></main>`)
     // Load what the look names, then draw: a face that is only asked for on screen can miss the first picture.
@@ -440,7 +457,7 @@ export async function renderLook(
  * fits. Returns how long the entrance takes, the caption that doesn't fit at any size, and how far a list taller than
  * its box scrolls for each caption to be in view.
  */
-function measureCaptions(list: boolean) {
+function measureCaptions(list: boolean | 'stack') {
   const root = document.querySelector<HTMLElement>('.captions')!
   // Every caption at its end state.
   let settle = 0
@@ -450,7 +467,6 @@ function measureCaptions(list: boolean) {
     animation.currentTime = ends
     settle = Math.max(settle, ends)
   }
-  const room = root.getBoundingClientRect()
   let misfit = ''
   for (let fit = 1; fit >= 0.549; fit -= 0.05) {
     root.style.setProperty('--fit', String(fit))
@@ -463,13 +479,14 @@ function measureCaptions(list: boolean) {
       range.selectNodeContents(part)
       const text = range.getBoundingClientRect()
       const lines = part.getBoundingClientRect()
+      const room = (list === 'stack' ? part.parentElement! : root).getBoundingClientRect()
       const wide = text.left < room.left - 1 || text.right > room.right + 1
-      const high = !list && (lines.top < room.top - 1 || lines.bottom > room.bottom + 1)
+      const high = list !== true && (lines.top < room.top - 1 || lines.bottom > room.bottom + 1)
       if (wide || high) misfit = part.parentElement!.querySelector('b')!.textContent!
     }
     if (!misfit) break
   }
-  const items = list ? [...root.querySelectorAll<HTMLElement>('.caption')] : []
+  const items = list === true ? [...root.querySelectorAll<HTMLElement>('.caption')] : []
   let offsets = items.map(() => 0)
   if (items.length) {
     const box = root.querySelector<HTMLElement>('.list')!
@@ -490,7 +507,10 @@ function measureCaptions(list: boolean) {
 /** Runs in the look's page: puts the captions in this state. */
 function showCaption({ state, scroll }: { state: CaptionState; scroll: number }) {
   const list = document.querySelector<HTMLElement>('.list')!
-  if (state.on) list.style.transform = scroll ? `translateY(${-scroll}px)` : ''
+  if (state.on) {
+    list.style.transform = scroll ? `translateY(${-scroll}px)` : ''
+    list.style.setProperty('--time', String(state.time))
+  }
   document.querySelectorAll<HTMLElement>('.caption').forEach((caption, i) => {
     if (state.on) {
       caption.style.setProperty('--on', String(state.on[i]))

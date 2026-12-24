@@ -1,4 +1,4 @@
-import type { Director, Scene } from '../../../src/index.ts' // in your project: from 'evertake'
+import type { ComparisonScene, Director, Scene } from '../../../src/index.ts' // in your project: from 'evertake'
 import { TEST_USER } from '../server.mjs'
 
 /**
@@ -17,11 +17,17 @@ const signedIn = (path: string) => async (page: Director['page'], baseUrl: strin
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
 }
 
+/** The app as it was before a change: signed in, with the parts that the change added taken out. */
+const without = (path: string, parts: string) => async (page: Director['page'], baseUrl: string) => {
+  await signedIn(path)(page, baseUrl)
+  await page.addStyleTag({ content: `${parts} { display: none !important; }` })
+}
+
 /** Fails the scene when the app did not do what the video says it did. */
 const shows = (d: Director, selector: string, text: string) =>
   d.until(() => d.page.locator(selector, { hasText: text }).first().isVisible(), `${selector} never showed "${text}"`)
 
-export const scenes: Scene[] = [
+export const scenes: (Scene | ComparisonScene)[] = [
   {
     id: 'request',
     title: 'Add a request',
@@ -100,6 +106,44 @@ export const scenes: Scene[] = [
       await d.hold(700)
       d.wide()
       await d.hold(2400)
+    },
+  },
+  {
+    // Together: one title typed on both sides, and only one of them says it is a duplicate.
+    id: 'duplicates',
+    title: 'Catch duplicates (comparison)',
+    headline: 'Catch duplicates while they type',
+    panel: { width: 680, height: 560 },
+    before: { setup: without('/', '.similar') },
+    after: { setup: signedIn('/') },
+    cursor: { x: 560, y: 300 },
+    async run(d) {
+      const form = d.page.getByRole('dialog', { name: 'New request' })
+      await d.hold(300)
+      await d.click(d.page.getByRole('button', { name: 'New request' }))
+      await d.type(form.getByLabel('Title'), 'Text reminders for clients', { delay: 70 })
+      await d.hold(1200)
+    },
+  },
+  {
+    // Sequential: the same request opened in turn.
+    id: 'askers',
+    title: 'See who asked (comparison)',
+    mode: 'sequential',
+    panel: { width: 680, height: 560 },
+    before: { setup: without('/', '.detail :is(dl, h3, .people)') },
+    after: { setup: signedIn('/') },
+    captions: {
+      before: 'Before: only what they want',
+      after: 'After: who asked, and what they pay',
+      end: 'Know who you build for',
+    },
+    cursor: { x: 420, y: 480 },
+    async run(d) {
+      await d.hold(400)
+      await d.click(d.page.locator('.row .what').nth(1))
+      await d.page.locator('.detail article').waitFor()
+      await d.hold(1900)
     },
   },
 ]

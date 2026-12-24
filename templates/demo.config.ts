@@ -14,7 +14,7 @@ export default defineConfig({
     if (!url) throw new Error('could not start the dev server')
     return { url, close: () => vite.close() }
   },
-  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps' or 'night', in your brand colour.
+  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps', 'night', 'block' or 'glass', in your brand colour.
   //   look: { name: 'aura', accent: '#5b5bd6' },
   // How the camera moves: 'steady' (default), 'glide', 'snap', 'follow' or 'still'.
   //   movement: 'glide',

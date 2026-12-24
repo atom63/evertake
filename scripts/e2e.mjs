@@ -93,7 +93,7 @@ const longCaptions = async () => {
   const browser = await launchChromium()
   try {
     const context = await browser.newContext()
-    for (const [name, look] of Object.entries(LOOKS).filter(([, look]) => !look.list))
+    for (const [name, look] of Object.entries(LOOKS).filter(([, look]) => look.list !== true))
       for (const format of Object.keys(STAGES)) {
         const page = lookPage(look, format)
         const layout = lookLayout(look, page, STAGES[format].width / 2, true, format)
@@ -121,14 +121,31 @@ const slowmo = async () => {
   inShot(await run(['--preview', '--click-sound', '--config', config, '--out', slowmoOut, 'rings']))
 }
 
+// A comparison with everything a side can carry: verdicts, code cards and a headline set as a command line.
+const shortlist = join(root, 'examples/shortlist')
+const marked = () => {
+  const config = join(shortlist, 'demos/marked.config.mjs')
+  mkdirSync(dirname(config), { recursive: true })
+  writeFileSync(
+    config,
+    `import base from '../demo.config.ts'
+const scene = base.scenes.find(({ id }) => id === 'duplicates')
+const before = { ...scene.before, label: 'Added twice', verdict: 'bad', code: 'form(title)' }
+const after = { ...scene.after, label: 'Caught in time', verdict: 'good', code: 'form(title)\\n+ similar(title)' }
+export default { ...base, scenes: [{ ...scene, id: 'marked', headlineStyle: 'prompt', before, after }] }
+`
+  )
+  return run(['--preview', '--style', 'square', '--look', 'block', '--config', config], shortlist)
+}
+
 // The recordings, longest first and as many at a time as the machine has pairs of cores: each keeps about two busy.
 const jobs = [
-  () => run(['--preview', 'rings', 'divider', 'details', '--manifest', manifest]),
+  () => run(['--preview', 'rings', 'board', 'palette', '--manifest', manifest]).then(inShot),
   // The realistic example: signs in and resets its data in setup. Its scenes check what the app did.
-  () => run(['--preview'], join(root, 'examples/shortlist')).then(inShot),
-  () => run(['--preview', '--style', 'square', '--look', 'steps', 'rings', 'divider']),
+  () => run(['--preview'], shortlist).then(inShot),
+  () => run(['--preview', '--style', 'square', '--look', 'steps', 'rings']),
+  marked,
   () => run(['--preview', '--style', 'vertical', '--gif', 'rings']),
-  () => run(['--preview', '--click-sound', 'board', 'palette']).then(inShot),
   // At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
@@ -149,14 +166,14 @@ await Promise.all(
 )
 if (Math.abs(probe(draft).seconds - probe(join(out, 'rings.mp4')).seconds) > 0.2) throw new Error('the draft is not as long as the preview')
 
-// Pull request mode: pretend the head branch changed `details` (its video swapped for `rings`), recoloured a button in
-// `button` (`rings` again, with a small box drawn on it for a second), broke `divider` and added nothing. `evertake pr`
-// must lay `details` side by side, report `button` and `divider` and pass `rings`.
+// Pull request mode: pretend the head branch changed `board` (its video swapped for `rings`), recoloured a button in
+// `button` (`rings` again, with a small box drawn on it for a second), broke `palette` and added nothing. `evertake pr`
+// must lay `board` side by side, report `button` and `palette` and pass `rings`.
 const base = JSON.parse(readFileSync(manifest, 'utf8'))
 const head = structuredClone(base)
 const rings = head.scenes.find(scene => scene.id === 'rings')
-Object.assign(head.scenes.find(scene => scene.id === 'details'), { file: rings.file, seconds: rings.seconds })
-Object.assign(head.scenes.find(scene => scene.id === 'divider'), {
+Object.assign(head.scenes.find(scene => scene.id === 'board'), { file: rings.file, seconds: rings.seconds })
+Object.assign(head.scenes.find(scene => scene.id === 'palette'), {
   status: 'failed',
   error: 'locator.click: Timeout 5000ms exceeded',
   file: undefined,
@@ -227,6 +244,8 @@ function spawn(command, args) {
   return result.stderr
 }
 
+/** The comparisons are in the other example. */
+const compared = '../../../shortlist/demos/preview'
 const expected = [
   { file: 'rings.mp4', width: 960, height: 540, min: 8, max: 30, srt: true },
   { file: '../slowmo/rings.mp4', width: 960, height: 540, min: 8, max: 30, srt: true },
@@ -235,8 +254,9 @@ const expected = [
   { file: 'rings.vertical.mp4', width: 540, height: 960, min: 8, max: 30, srt: true, gif: true },
   { file: 'board.mp4', width: 960, min: 6, max: 20, srt: true },
   { file: 'palette.mp4', width: 960, min: 4, max: 20, srt: true },
-  { file: 'divider.mp4', width: 960, min: 4, max: 30, srt: false },
-  { file: 'details.mp4', width: 960, min: 6, max: 40, srt: true },
+  { file: `${compared}/duplicates.mp4`, width: 960, min: 4, max: 30, srt: false },
+  { file: `${compared}/marked.square.mp4`, width: 960, height: 960, min: 4, max: 30, srt: false },
+  { file: `${compared}/askers.mp4`, width: 960, min: 6, max: 40, srt: true },
 ]
 
 const failures = []
@@ -309,16 +329,16 @@ for (const want of expected) {
 
 const summary = JSON.parse(readFileSync(join(prOut, 'summary.json'), 'utf8'))
 const statusOf = id => summary.rows.find(row => row.id === id)?.status
-for (const [id, want] of [['rings', 'unchanged'], ['details', 'changed'], ['button', 'changed'], ['divider', 'broken']])
+for (const [id, want] of [['rings', 'unchanged'], ['board', 'changed'], ['button', 'changed'], ['palette', 'broken']])
   if (statusOf(id) !== want) failures.push(`pr: ${id} is ${statusOf(id)}, want ${want}`)
-const compare = join(prOut, 'details.compare.mp4')
-if (!existsSync(compare)) failures.push('pr: no details.compare.mp4')
+const compare = join(prOut, 'board.compare.mp4')
+if (!existsSync(compare)) failures.push('pr: no board.compare.mp4')
 else {
   const got = probe(compare)
-  if (got.width !== 1280 || got.codec !== 'h264') failures.push(`pr: details.compare.mp4 ${got.width} px ${got.codec}`)
-  console.log(`pr details.compare.mp4: ${got.width}×${got.height}, ${got.seconds.toFixed(1)} s`)
+  if (got.width !== 1280 || got.codec !== 'h264') failures.push(`pr: board.compare.mp4 ${got.width} px ${got.codec}`)
+  console.log(`pr board.compare.mp4: ${got.width}×${got.height}, ${got.seconds.toFixed(1)} s`)
 }
-for (const file of ['details.compare.gif', 'details.compare.jpg', 'comment.md'])
+for (const file of ['board.compare.gif', 'board.compare.jpg', 'comment.md'])
   if (!existsSync(join(prOut, file))) failures.push(`pr: no ${file}`)
 
 if (failures.length) {
