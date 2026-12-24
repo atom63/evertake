@@ -1,5 +1,12 @@
 # evertake
 
+## 0.1.0-beta.3
+
+### Patch Changes
+
+- 19c5bca: Scrolling to a target no longer judders or shows a strip at the top of the window. `reveal()` (and the `hover`, `click`, `type` and `drag` that use it) sent each scroll as six quick wheels and a pause, so the page jumped 240 px at a time; it now glides the whole way in one gesture, easing in and out with a little wheel each frame, and stops early when nothing scrolls. On the stepped clock Chromium also kept scrolling after the frame had read the page's offset, so the screenshot was taken above the page and the ground showed through at the window's top edge: each frame now waits for the scroll to land before it is filmed.
+- 75ee0b0: A wheel scrolls what is under the cursor again. Since 0.1.0-beta.2, `reveal()` (and the `click`, `hover`, `type` and `drag` that use it) could scroll the page, or another panel, instead of the panel its target is in, in a preview or with the camera pushed in.
+
 ## 0.1.0-beta.2
 
 ### Minor Changes
