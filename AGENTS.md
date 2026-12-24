@@ -37,7 +37,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `templates/`, `skills/` | what `init` copies into a project |
 | `examples/shortlist` | the example people see first: an app with a login, seed data, a board and shortcuts |
 | `bench/` | the README's frame-rate test: one self-playing page, filmed by evertake and other recorders, and its results |
-| `site/` | the website, evertake.atom63.io: its own package, not in CI or on npm; read `site/README.md` first |
+| `site/` | the website, evertake.atom63.io: its own package, not on npm; read `site/README.md` first |
 | `.github/readme/` | the README's images. It shows the copies at https://evertake.atom63.io/readme/, which the site's build takes from here on every merge |
 | `examples/basic` | one small page per feature, for the e2e test and the action's own run |
 
@@ -63,15 +63,18 @@ node scripts/e2e.mjs                        # records the examples for real (Chr
 `pnpm test` (scripts/self-check.ts) covers the maths and text: curves, camera legs, captions, the PR comment, the
 app guess. Add a case there for any pure function you change. The e2e test runs in CI.
 
-CI runs on GitHub-hosted runners. Never add a self-hosted runner to this repository: it is public, and a fork's pull
+CI runs only what a change needs, and `ci-ok` is the check that main requires: put a new job in its `needs`. It runs on
+GitHub-hosted runners. Never add a self-hosted runner to this repository: it is public, and a fork's pull
 request could run code on that machine.
 
 ## Releases
 
 Merging a pull request that raises `version` in `package.json` stages it on npm (`.github/workflows/publish.yml`). It
 is public once YZ approves it with 2FA under Staged Packages on npmjs.com. To prepare one, run `pnpm changeset version`
-and commit the result. Until the `NPM_STAGE_TOKEN` secret is set, the
-workflow skips. Don't add a token that can publish directly.
+and commit the result. npm trusts `publish.yml` by its file name, only to stage, so there is no token; don't add one.
+
+A GitHub release tagged `v0.…` moves the `v0` tag that people's workflows use (`.github/workflows/v0.yml`). YZ creates it,
+with "Publish this Action to the GitHub Marketplace" ticked.
 
 ## Rules
 

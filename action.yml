@@ -1,4 +1,5 @@
-name: evertake
+# The Marketplace refuses plain `evertake`: a GitHub account has that name.
+name: evertake demo recorder
 description: Re-record your product demos on every pull request, and comment with what changed, side by side.
 author: evertake
 branding:
