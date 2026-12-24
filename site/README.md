@@ -1,8 +1,7 @@
 # The evertake website
 
 The source of [evertake.atom63.io](https://evertake.atom63.io). It isn't part of the npm package, and it has its own
-`package.json` and lockfile. Nothing here runs in the repository's CI, and a
-pull request that only changes `site/` doesn't start it.
+`package.json` and lockfile. CI builds it and runs `pnpm check` when a pull request changes `site/`.
 
 ## Change it
 

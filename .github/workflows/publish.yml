@@ -2,11 +2,8 @@
 # starts it. The version is only staged: nobody can install it until YZ approves it with 2FA on npmjs.com, under
 # Staged Packages, which works from a phone (https://docs.npmjs.com/staged-publishing).
 #
-# The NPM_STAGE_TOKEN secret is a granular token for evertake alone, "Read and write (stage only)", so it can't
-# publish by itself. Without the secret the run skips and stays green. The token expires: when this fails with a 401,
-# make a new one and replace the secret.
-#
-# npm's Trusted Publishing, which needs no token, works from this GitHub-hosted runner; it isn't set up.
+# There is no token: npm trusts this file in this repository (https://docs.npmjs.com/trusted-publishers), and only to
+# stage. Renaming the file breaks that until the package's settings on npmjs.com name the new one.
 name: publish
 
 on:
@@ -23,10 +20,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stage:
+  pack:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -35,29 +34,38 @@ jobs:
           node-version: 24
       - name: Decide what to stage
         id: release
-        env:
-          HAS_TOKEN: ${{ secrets.NPM_STAGE_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" = true ]; then
-            node scripts/release-tag.mjs >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Nothing staged: the NPM_STAGE_TOKEN secret is not set."
-          fi
+        run: node scripts/release-tag.mjs >> "$GITHUB_OUTPUT"
       - if: steps.release.outputs.tag
         run: pnpm install --frozen-lockfile
       - if: steps.release.outputs.tag
         run: pnpm typecheck && pnpm build && pnpm test
       - if: steps.release.outputs.tag
         run: pnpm pack --pack-destination "$RUNNER_TEMP/package"
-      # Only this step sees the token, and it runs no code from this repository or its dependencies.
+      - if: steps.release.outputs.tag
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+
+  # Apart from `pack`, so that no code from this repository or its dependencies runs where npm's trust is.
+  stage:
+    needs: pack
+    if: needs.pack.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
       - name: Stage on npm
-        if: steps.release.outputs.tag
-        working-directory: ${{ runner.temp }}/package
         env:
-          TAG: ${{ steps.release.outputs.tag }}
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+          TAG: ${{ needs.pack.outputs.tag }}
         run: |
-          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
           npx --yes npm@12.2.3 stage publish ./*.tgz --ignore-scripts --access public --tag "$TAG"
           echo "Staged. Approve it on npmjs.com under Staged Packages." >> "$GITHUB_STEP_SUMMARY"

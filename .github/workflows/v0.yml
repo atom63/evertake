@@ -1,0 +1,25 @@
+# Moves the `v0` tag to each new release, so `uses: atom63/evertake@v0` gets it. The website's `site-media` release
+# and any later major version don't touch it.
+name: v0
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move:
+    if: startsWith(github.event.release.tag_name, 'v0.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+          gh api -X PATCH "repos/$REPO/git/refs/tags/v0" -f sha="$sha" -F force=true --silent ||
+            gh api "repos/$REPO/git/refs" -f ref=refs/tags/v0 -f sha="$sha" --silent
+          echo "v0 is $TAG ($sha)"

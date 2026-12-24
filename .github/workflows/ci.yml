@@ -1,12 +1,9 @@
 name: CI
 
-# The website in site/ has a check of its own and is not in the package.
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**']
   pull_request:
-    paths-ignore: ['site/**']
 
 permissions:
   contents: read
@@ -17,7 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which jobs this change needs. Not `paths-ignore`: a workflow that never starts leaves a required check waiting.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      package: ${{ steps.diff.outputs.package }}
+      films: ${{ steps.diff.outputs.films }}
+      site: ${{ steps.diff.outputs.site }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request's merge commit, or main's, and what it is compared with
+      - id: diff
+        run: |
+          changed() { if git diff --quiet HEAD^1 HEAD -- "${@:2}"; then echo "$1=false"; else echo "$1=true"; fi; }
+          {
+            changed package . ':!site'
+            changed films src scripts bin examples fonts package.json pnpm-lock.yaml 'tsconfig*.json' .github/workflows/ci.yml
+            changed site site .github/readme .github/workflows/ci.yml
+          } | tee -a "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,6 +54,8 @@ jobs:
 
   # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves.
   e2e:
+    needs: changes
+    if: needs.changes.outputs.films == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -59,3 +81,40 @@ jobs:
           path: examples/basic/demos/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Builds the website and opens it on four screens. A merge puts it online (Vercel).
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm check
+
+  # The one check that main requires. A job that wasn't needed counts as passed.
+  ci-ok:
+    needs: [changes, check, e2e, site]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "$RESULTS"
+          ! grep -qE 'failure|cancelled' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
