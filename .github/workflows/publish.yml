@@ -69,3 +69,6 @@ jobs:
         run: |
           npx --yes npm@12.2.3 stage publish ./*.tgz --ignore-scripts --access public --tag "$TAG"
           echo "Staged. Approve it on npmjs.com under Staged Packages." >> "$GITHUB_STEP_SUMMARY"
+      # npm only says ENEEDAUTH when it doesn't trust this workflow; its debug log has the reason.
+      - if: failure()
+        run: grep -h oidc ~/.npm/_logs/*-debug-0.log
