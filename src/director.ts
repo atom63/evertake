@@ -256,6 +256,14 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 /** How many frames of a camera move one ffmpeg cuts. */
 const CUT_FRAMES = 12
 
+/** What Chromium is asked for a picture with. The whole viewport, without a clip. */
+type Picture = {
+  format: 'jpeg'
+  quality: number
+  optimizeForSpeed: boolean
+  clip?: { x: number; y: number; width: number; height: number; scale: number }
+}
+
 /** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
 const REAL_WORK_MS = 1000
 
@@ -559,7 +567,7 @@ export class Director {
    * A screenshot asked for while the page changes to another may never be answered. Once a new page has come, one that
    * takes over two seconds more is asked for again.
    */
-  private async screenshot(options: ReturnType<Director['shotOptions']>): Promise<{ data: string }> {
+  private async screenshot(options: Picture): Promise<{ data: string }> {
     for (let tries = 0; ; tries += 1) {
       let timer: ReturnType<typeof setTimeout> | undefined
       let giveUp = () => {}
@@ -894,13 +902,28 @@ export class Director {
       const hoverY = clamp(this.viewport.height / 2, shot.top + inset, shot.bottom - inset)
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
       for (let i = 0; i < 6; i += 1) {
-        await this.page.mouse.wheel(0, delta / 6)
+        await this.wheel(delta / 6)
         await this.wait(18)
       }
       await this.wait(120)
       const after = await target.boundingBox()
       if (!after || !wheelMoved(box, after)) return
     }
+  }
+
+  /**
+   * Turns the wheel at the cursor. Chromium picks what a wheel scrolls as if the page were not drawn at the clip `shoot`
+   * leaves set, so in a scaled or pushed-in shot another place than the one under the cursor would scroll. The clip is
+   * taken off first, and a picture is taken to be sure it is: it waits for the browser to draw the page without it. The
+   * next frame sets the clip again.
+   */
+  private async wheel(delta: number) {
+    if (this.lastClip) {
+      await this.setMetrics()
+      this.lastClip = ''
+      await this.screenshot({ format: 'jpeg', quality: 1, optimizeForSpeed: true })
+    }
+    await this.page.mouse.wheel(0, delta)
   }
 
   /** Whether the page, or a panel the target sits in, can still scroll that way. */
