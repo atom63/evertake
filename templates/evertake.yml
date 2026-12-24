@@ -1,5 +1,5 @@
 # Re-records the demos on every pull request and comments with what changed, before and after.
-# Docs: https://github.com/atom63/evertake#github-action
+# Docs: https://github.com/atom63/evertake/blob/main/docs/action.md
 name: demos
 on:
   pull_request:

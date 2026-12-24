@@ -17,11 +17,11 @@
 
 ```bash
 npx evertake init                       # adds a first scene and an agent skill
-npx evertake --preview first-feature    # a fast preview
+npx evertake --draft first-feature      # a storyboard, in about 10 seconds
 npx evertake                            # every scene, in final quality
 ```
 
-Then ask your coding agent:
+The first scene expects a `<main>` element and a text field. Edit `demo/scenes.ts` to fit your app, or ask your coding agent:
 
 ```text
 Record a demo of the new export dialog.
@@ -38,8 +38,8 @@ You need Node 20 or later and ffmpeg. `npx evertake doctor` checks what's missin
       <br><b>Zooms that stay sharp</b><br>The page is rendered again at the zoom, so small text stays readable.
     </td>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/keys.gif" alt="A dark app used only with the keyboard, each key shown on screen" width="100%">
-      <br><b>Keyboard shortcuts</b><br>Every key shows on screen as it's pressed.
+      <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/keys.gif" alt="A dark app used only with the keyboard, each shortcut shown on screen" width="100%">
+      <br><b>Keyboard shortcuts</b><br>Each shortcut shows on screen as it's pressed.
     </td>
   </tr>
   <tr>
@@ -58,7 +58,11 @@ You need Node 20 or later and ffmpeg. `npx evertake doctor` checks what's missin
 
 The GitHub Action records your scenes on every pull request, on the branch and on its base, and puts the ones that changed side by side in a comment. If a scene no longer runs, the check fails and shows you where it stopped.
 
+You can also script a before and after of your own, like this one:
+
 <img src="https://raw.githubusercontent.com/atom63/evertake/main/.github/readme/before-after.gif" alt="The same request typed into two versions of an app. Only the new one shows that it is already on the list" width="100%">
+
+The action is one step in a workflow:
 
 ```yaml
 - uses: atom63/evertake@v0
@@ -115,6 +119,7 @@ The trade-off is time: a 12-second video takes evertake 43 seconds, and the othe
 
 - It records web apps in Chromium. No native apps, Safari or Firefox.
 - It takes longer to record than the video lasts.
+- The pull request check can miss a very faint change, such as a slightly rounder corner.
 - The GPU is off while recording. WebGL didn't work on our cloud machines, and we haven't tried it on a Mac.
 
 ## Docs

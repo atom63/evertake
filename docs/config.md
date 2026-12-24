@@ -1,0 +1,101 @@
+# Config
+
+`demo.config.ts` names your scenes and says how to start your app. It is TypeScript, loaded as it is: no build step.
+Only `scenes` and `server` are required.
+
+```ts
+import { defineConfig, serve } from 'evertake'
+import { scenes } from './demo/scenes'
+
+export default defineConfig({
+  scenes,
+  server: () => serve('npm run dev', 'http://localhost:3000'),
+  look: { name: 'aura', accent: '#2c7fff' },
+  movement: 'steady',
+  cursor: { size: 'large', name: 'Mia', click: 'ripple' },
+})
+```
+
+`evertake init` writes this file for your app, and pins the exact versions of evertake and Playwright it installs, so an
+upgrade never changes your videos by surprise.
+
+## Your app
+
+| Field | Default | |
+| --- | --- | --- |
+| `scenes` | required | One video each: [scenes](https://github.com/atom63/evertake/blob/main/SOP.md#7-director-api) and [before and after comparisons](https://github.com/atom63/evertake/blob/main/SOP.md#5-comparison-videos-before--after). |
+| `server` | required | The URL of an app that is running, or an async function that starts it and returns `{ url, close }`; `close` stops it. |
+| `context` | dark, `en-US` | Playwright's browser context options: colour scheme, locale, a saved login. |
+| `ui` | native controls and `data-slot` parts | Where custom sliders and selects [keep their parts](https://github.com/atom63/evertake/blob/main/SOP.md#ui-adapter). |
+
+Three ways to give a `server`:
+
+```ts
+server: 'http://localhost:5173'                                // already running
+server: () => serve('npm run dev', 'http://localhost:3000')    // runs the command, waits for the URL
+server: () => serveFolder('.')                                 // plain files: an index.html, a built app
+```
+
+Without its URL, `serve` takes the first local address the command prints. If something already answers at the URL, `serve`
+stops with an error: give the URL alone to record that app. For an app with a login, see
+[An app with a login and data](https://github.com/atom63/evertake/blob/main/SOP.md#an-app-with-a-login-and-data).
+
+## Look
+
+| Field | Default | |
+| --- | --- | --- |
+| `look` | `'aura'` | A name, or `{ name, accent, page, number }`. |
+| `looks` | | Your own looks by name. |
+| `frame` | | A plain frame in place of a look: `'studio'`, `'browser'`, `'bare'`, `'none'`, or `{ style, theme, background, url }`. |
+| `captions` | `{ place: 'band' }` | With a `frame` only: `place` is `'band'` (under the video) or `'overlay'`, `theme` is `'light'` or `'dark'`. `vertical` and `spec` default to `'overlay'`. A look sets its own. |
+
+The built-in looks:
+
+| Look | For |
+| --- | --- |
+| `aura` | any product: soft light in your colour, a quiet caption under the window |
+| `poster` | a launch post: your colour edge to edge and a huge headline |
+| `blueprint` | a design detail: drafting paper, corner marks, values in mono |
+| `steps` | a flow: every caption in a list, with bars that fill in real time |
+| `night` | a dark UI: light from under the window, large captions |
+| `block` | a feed: a graphite block, numbered captions, a red mark that crosses a ruler |
+| `glass` | a dark page or a device: the page edge to edge on black, one line under it |
+
+- `accent` is your brand colour. `block` and `glass` keep their greys and use it for the mark and the cursor.
+- `page` is the page's width in CSS pixels, one number or `{ wide, square, tall }`. Narrower makes your app's UI larger.
+- `number` is what `block` shows in place of the caption's own number, 0 to 99.
+
+To write your own look, see [SOP.md](https://github.com/atom63/evertake/blob/main/SOP.md#1-record).
+
+## Movement
+
+| Field | Default | |
+| --- | --- | --- |
+| `movement` | `'steady'` | How the camera moves: `'steady'`, `'glide'`, `'snap'`, `'follow'`, `'still'`, or one of your own. A scene can set its own. |
+| `movements` | | Your own [movement styles](https://github.com/atom63/evertake/blob/main/SOP.md#camera-movement) by name. |
+| `motion` | the movement's | `{ ease, seconds }`: your app's own curve and length, for the camera and the cursor. `ease` is a curve such as the exported `EASE_IN_OUT`, not a CSS string. |
+
+## Cursor and sound
+
+| Field | Default | |
+| --- | --- | --- |
+| `cursor` | the look's, or `'arrow'` | A style, or `{ style, size, color, name, avatar, click }`. |
+| `cursorLabel`, `cursorColor` | | Short for `cursor: { name }` and `cursor: { color }`. |
+| `clickSound` | off | `true`, a sound file, or `{ file, volume }` with a volume up to 1 (default 0.5). |
+
+In `cursor`, `style` is `'arrow'`, `'system'`, `'dot'` or `'touch'`. `size` is `'small'`, `'medium'`, `'large'` or a
+number from 0.5 to 4. `click` is `'ring'`, `'ripple'`, `'ink'` or `'none'`. `name` and `avatar` (an image file or a URL)
+put a tag beside the cursor.
+
+## Output and engine
+
+| Field | Default | |
+| --- | --- | --- |
+| `outDir` | `'demos'` | Where the videos go. |
+| `workDir` | `'node_modules/.cache/evertake'` | Where frames go while recording. |
+| `styles` | `default`, `square`, `vertical`, `spec` | More page sizes: `{ viewport, format, width, reusesRun, … }`. One with a built-in name replaces all of it, so spread `BUILT_IN_STYLES.vertical` to change a field. |
+| `fps` | `60` | Frames per second. |
+| `clock` | `'frames'` | `'frames'` steps the page's clock one frame at a time. `'slowmo'` plays the page slowly instead, for pages the stepped clock can't drive. `--draft` needs `'frames'`. |
+| `slowmo` | `4` | With `clock: 'slowmo'`: how many times slower the page plays. |
+| `maxStall` | `0.12` | With `clock: 'slowmo'`: the longest a page stall lasts in the video, in seconds. |
+| `sceneFiles` | none | Your scene files, for a script of yours to pass to [`verifyMotion`](https://github.com/atom63/evertake/blob/main/SOP.md#6-keep-the-motion-rule-in-ci). Recording doesn't use it. |
