@@ -33,6 +33,13 @@ for (const [name, options] of screens) {
       .waitForFunction(el => el.classList.contains('play'), await clip.elementHandle(), { timeout: 15_000 })
       .catch(() => null)
     if (!playing) say(`the ${await clip.getAttribute('data-id')} clip doesn't play`)
+    // a tap has to reach the button: something drawn over it may be in the way
+    const paused = await clip
+      .locator('.pp')
+      .click({ timeout: 3000 })
+      .then(() => clip.evaluate(el => el.classList.contains('stop')))
+      .catch(() => false)
+    if (playing && !paused) say(`the ${await clip.getAttribute('data-id')} clip doesn't pause`)
   }
   await page.locator('#faq').scrollIntoViewIfNeeded()
   await page.waitForTimeout(1200) // the blocks slide into place
