@@ -1,0 +1,16 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Long Run</title><style>@font-face{font-family:B;src:url(f/bricolage-grotesque.woff2);font-weight:200 800}@font-face{font-family:I;src:url(f/instrument-sans.woff2);font-weight:400 700}@font-face{font-family:M;src:url(f/geist-mono.woff2);font-weight:100 900}@font-face{font-family:G;src:url(f/geist.woff2);font-weight:100 900}*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{background:#1f3bff;color:#fff;font:600 20px G,sans-serif}
+.z{position:absolute;inset:44px;border:4px dashed #ffffff8c;border-radius:36px;display:grid;place-content:center;text-align:center;font:800 92px/1 B;letter-spacing:-.045em;transition:background .25s,border-color .25s,opacity .3s,transform .4s}
+.z small{font:500 24px G;letter-spacing:0;opacity:.8;margin-top:18px}.over .z{background:#ffffff26;border-color:#fff;transform:scale(1.012)}.on .z{opacity:0}
+.c{position:absolute;inset:0;opacity:0}.on .c{opacity:1}
+.n{position:absolute;left:52px;top:34px;font:800 210px/.95 B;letter-spacing:-.065em;font-variant-numeric:tabular-nums}.n i{font:600 40px G;letter-spacing:0;margin-left:16px}
+.b{position:absolute;left:52px;right:52px;bottom:0;height:63%;display:flex;align-items:flex-end;gap:8px}
+.b div{flex:1;border-radius:10px 10px 0 0;background:#fff;transform-origin:bottom;transform:scaleY(0);transition:transform .75s cubic-bezier(.2,1.45,.4,1)}.b .m{background:#ffd21f}
+.t{position:absolute;color:#14121f;background:#ffd21f;padding:12px 18px;border-radius:14px;font:700 24px G;opacity:0;transition:opacity .3s;transform:translate(-100%,0);white-space:nowrap}
+@media(max-aspect-ratio:5/4){.b{gap:5px;height:66%}.n{font-size:190px}.t{font-size:26px}}</style><div class=z>drop a csv<small>week, km</small></div><div class=c><div class=n></div><div class=b></div><div class=t></div></div><script>
+const B=document.body,b=document.querySelector('.b'),N=document.querySelector('.n'),T=document.querySelector('.t')
+ondragover=e=>{e.preventDefault();B.classList.add('over')};ondragleave=e=>{if(!e.relatedTarget)B.classList.remove('over')}
+ondrop=async e=>{e.preventDefault();const rows=(await e.dataTransfer.files[0].text()).trim().split('\n').slice(1).map(r=>+r.split(',')[1]),mx=Math.max(...rows),sum=rows.reduce((a,c)=>a+c,0)
+B.className='on';b.innerHTML=rows.map((k,i)=>'<div'+(k==mx?' class=m':'')+' style="height:'+k/mx*100+'%;transition-delay:'+i*22+'ms"></div>').join('');b.offsetHeight;for(const d of b.children)d.style.transform='scaleY(1)'
+const s=performance.now();(function f(){const p=Math.min(1,(performance.now()-s)/1700);N.innerHTML=Math.round(sum*(1-(1-p)**3)).toLocaleString('en')+'<i>km this year</i>';if(p<1)requestAnimationFrame(f);else{const r=b.querySelector('.m').getBoundingClientRect();T.textContent='best week, '+mx+' km';T.style.left=r.left-14+'px';T.style.top=r.top+'px';T.style.opacity=1;B.dataset.done=1}})()}
+</script>

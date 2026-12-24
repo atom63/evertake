@@ -1,0 +1,728 @@
+.dev.m {
+  display: none;
+}
+.hero {
+  position: relative;
+  overflow-x: clip;
+  height: 100svh;
+  min-height: 640px;
+  max-height: 1000px;
+  max-width: 1440px;
+  margin: auto;
+}
+.hero .dev {
+  position: absolute;
+  right: var(--m);
+  bottom: 40px;
+  width: min(55vw, (100svh - 64px) * 0.956, 880px);
+}
+.nav {
+  position: absolute;
+  z-index: 3;
+  left: var(--m);
+  right: var(--m);
+  top: 36px;
+  display: flex;
+  align-items: baseline;
+  pointer-events: none;
+}
+.nav a {
+  width: 120px;
+  pointer-events: auto;
+}
+.nav a:first-child {
+  width: 156px;
+}
+.nav small {
+  display: block;
+  color: var(--soft);
+  margin-top: 4px;
+}
+.copy {
+  position: absolute;
+  z-index: 3;
+  left: var(--m);
+  bottom: 46px;
+  width: 29vw;
+}
+.copy h1 {
+  font-size: clamp(28px, 3.05vw, 44px);
+  line-height: 1.09;
+  margin-bottom: 24px;
+  max-width: 380px;
+}
+.copy p {
+  color: var(--soft);
+  max-width: 300px;
+  margin-bottom: 24px;
+}
+.copy small {
+  display: block;
+  color: var(--soft);
+  margin-top: 14px;
+}
+section {
+  max-width: 1440px;
+  margin: auto;
+  padding: 120px var(--m) 0;
+}
+h2 {
+  margin-bottom: 48px;
+  max-width: 880px;
+}
+.soft {
+  color: var(--soft);
+  max-width: 340px;
+  text-wrap: balance;
+}
+.three {
+  display: grid;
+  gap: var(--g);
+  grid-template-columns: repeat(3, 1fr);
+}
+.three b {
+  display: block;
+  padding-top: 14px;
+}
+.three .scr {
+  aspect-ratio: 16/10;
+}
+.tx .in {
+  padding: 16px;
+}
+.tx pre {
+  font: inherit;
+  line-height: 24px;
+  white-space: pre-wrap;
+}
+/* the recorder taken apart: blocks start assembled and slide to their place */
+.apart {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 1344/1000;
+}
+.mod {
+  position: absolute;
+  left: calc(var(--x) * 1cqw);
+  top: calc(var(--y) * 1cqw);
+  width: calc(var(--w) * 1cqw);
+  transform: translate(calc(var(--dx) * 1cqw), calc(var(--dy) * 1cqw));
+  transition: transform 0.7s cubic-bezier(0.3, 0, 0.1, 1);
+}
+.mi {
+  position: relative;
+  aspect-ratio: var(--ar);
+}
+.mod p {
+  position: absolute;
+  left: calc(var(--cx) * 1cqw);
+  top: calc(var(--cy) * 1cqw);
+  width: calc(var(--cw) * 1cqw);
+  color: var(--soft);
+  opacity: 0;
+  transition: opacity 0.25s 0.55s;
+}
+.mod b {
+  color: var(--ink);
+}
+.apart.on .mod {
+  transform: none;
+}
+.apart.on p {
+  opacity: 1;
+}
+.mi .strip {
+  font-size: 3.4cqw;
+}
+.mi .ct {
+  font-size: 9.9cqw;
+}
+.mi .glass {
+  border-radius: 0.9cqw;
+}
+.mod p {
+  text-wrap: balance;
+}
+footer {
+  background: var(--night);
+  color: var(--on);
+  margin-top: 120px;
+}
+footer > div {
+  max-width: 1440px;
+  margin: auto;
+  padding: 120px var(--m) var(--m);
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  flex-wrap: wrap;
+}
+footer .t88 {
+  margin-right: auto;
+}
+footer a {
+  padding: 12px 0;
+}
+footer {
+  --cast: none;
+}
+@media (max-width: 900px) {
+  .dev.d {
+    display: none;
+  }
+  .dev.m {
+    display: block;
+  }
+  .hero {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    padding: 44px 0 0;
+  }
+  .hero .dev {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    width: min(100% - 16px, 520px);
+    margin: auto;
+  }
+  .nav {
+    top: 18px;
+  }
+  .nav a {
+    width: auto;
+    margin-left: 18px;
+  }
+  .nav a:first-child {
+    width: auto;
+    margin: 0 auto 0 0;
+  }
+  .nav small {
+    display: none;
+  }
+  .copy {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    width: auto;
+    padding: 28px var(--m) 0;
+  }
+  .copy h1 {
+    font-size: 36px;
+    line-height: 39px;
+    max-width: none;
+  }
+  h2 {
+    margin-bottom: 32px;
+  }
+  section {
+    padding-top: 84px;
+  }
+  footer {
+    margin-top: 84px;
+  }
+  footer > div {
+    padding-top: 72px;
+    gap: 28px;
+  }
+  footer .t88 {
+    width: 100%;
+  }
+  .three {
+    grid-template-columns: 1fr;
+  }
+  .three {
+    gap: 32px;
+  }
+  .apart {
+    aspect-ratio: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px var(--g);
+  }
+  .mod {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: auto;
+    transform: none;
+  }
+  .m-arm,
+  .m-screen {
+    grid-column: span 2;
+  }
+  .m-arm text {
+    display: none;
+  }
+  .mod p {
+    position: static;
+    width: auto;
+    padding-top: 10px;
+    opacity: 1;
+  }
+}
+
+.nav {
+  align-items: flex-start;
+}
+.nav .lg {
+  height: 24px;
+}
+.nav a:not(.lg) {
+  padding-top: 4px;
+}
+@media (max-width: 480px) {
+  .nav a {
+    white-space: nowrap;
+  }
+  .nav a[href='#how'] {
+    display: none;
+  }
+}
+.qa {
+  max-width: 888px;
+}
+.qa details {
+  border-top: 1px solid var(--line);
+}
+.qa details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.qa summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 0;
+  font-size: 20px;
+  line-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+.qa i {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  background:
+    linear-gradient(currentColor 0 0) 50%/100% 1.5px no-repeat,
+    linear-gradient(currentColor 0 0) 50%/1.5px 100% no-repeat;
+  transition: transform 0.2s;
+}
+.qa [open] i {
+  transform: rotate(45deg);
+}
+.qa summary:focus-visible {
+  outline: 2px solid #0b0b0c;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.qa p {
+  color: var(--soft);
+  max-width: 560px;
+  padding: 0 48px 24px 0;
+}
+footer > .end {
+  padding-bottom: 0;
+  justify-content: space-between;
+}
+.end .t88 {
+  max-width: 820px;
+  margin: 0;
+}
+footer > div:last-child {
+  padding-top: 96px;
+}
+footer .t44 {
+  margin-right: auto;
+}
+@media (max-width: 900px) {
+  .end .t88 {
+    font-size: 39px;
+    line-height: 44px;
+    width: 100%;
+  }
+  .qa summary {
+    font-size: 18px;
+  }
+  footer > div:last-child {
+    padding-top: 60px;
+  }
+  footer .t44 {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa i {
+    transition: none;
+  }
+}
+.copy .ld {
+  color: inherit;
+  font-size: 20px;
+  line-height: 25px;
+  margin-bottom: 10px;
+  max-width: none;
+}
+@media (min-width: 901px) {
+  .copy .ld {
+    max-width: 300px;
+  }
+}
+.copy .ld,
+.end .t88 {
+  text-wrap: balance;
+}
+
+/* examples: one clip, one capability, as large as the column allows */
+.ex .hd {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--g);
+  align-items: end;
+  margin-bottom: 36px;
+}
+.ex h2 {
+  grid-column: 1/4;
+  margin: 0;
+  text-wrap: balance;
+}
+.ex .soft {
+  max-width: none;
+  text-wrap: pretty;
+}
+.ex.side {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--g);
+}
+.ex.side .hd {
+  grid-column: 1/3;
+  display: block;
+  margin: 0;
+  align-self: center;
+}
+.ex.side .soft {
+  max-width: 300px;
+  margin-top: 24px;
+}
+.ex.side .fm {
+  grid-column: 3/5;
+}
+.ex.tall .fm {
+  padding: 0 9%;
+}
+.ex.sq .hd {
+  order: 2;
+  grid-column: 4;
+  align-self: end;
+}
+.ex.sq .fm {
+  grid-column: 1/4;
+}
+@media (max-width: 900px) {
+  .ex .hd,
+  .ex.side {
+    display: block;
+  }
+  .ex .hd,
+  .ex.side .hd {
+    margin-bottom: 24px;
+  }
+  .ex .soft,
+  .ex.side .soft {
+    margin-top: 14px;
+    max-width: 420px;
+  }
+  .ex.tall .fm {
+    padding: 0;
+  }
+}
+.ex.sq .fm {
+  max-width: min(860px, 84svh);
+}
+.ex.tall .fm {
+  padding: 0;
+  width: min(100%, 460px);
+  justify-self: center;
+}
+@media (max-width: 900px) {
+  .ex.sq .fm {
+    max-width: none;
+  }
+  .ex.tall .fm {
+    width: min(100%, 340px);
+    margin: auto;
+  }
+}
+
+.ln.on,
+a:hover .ln.on {
+  background-size: 100% 1px;
+}
+/* footer: the project on the left, who made it on the right */
+footer .end + div {
+  align-items: center;
+  gap: 20px 48px;
+}
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  align-items: center;
+}
+footer nav + nav {
+  color: var(--on-soft);
+}
+footer nav + nav a {
+  color: var(--on);
+}
+.dev {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  .knob {
+    touch-action: pan-y;
+  }
+}
+@media (max-width: 900px) {
+  .nav {
+    top: 8px;
+    align-items: center;
+  }
+  .nav a,
+  .nav a:not(.lg) {
+    height: 44px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+  }
+  .nav .lg {
+    font-size: 20px;
+  }
+  .nav a:not(.lg) {
+    margin-left: 20px;
+  }
+  small,
+  .copy small {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .copy small a {
+    display: inline-block;
+    padding: 13px 0;
+  }
+  .copy small {
+    margin-top: 4px;
+  }
+  body {
+    font-size: 15px;
+    line-height: 22px;
+  }
+  h2 {
+    font-size: clamp(28px, 8vw, 40px);
+    line-height: 1.08;
+  }
+  /* the headline comes before the recorder, so the first screen says what this is */
+  .hero {
+    display: flex;
+    flex-direction: column;
+    padding-top: 60px;
+  }
+  .copy {
+    display: contents;
+  }
+  .copy > * {
+    order: 3;
+    margin-left: var(--m);
+    margin-right: var(--m);
+  }
+  .copy h1 {
+    order: 1;
+    font-size: clamp(32px, 9.6vw, 52px);
+    line-height: 1.04;
+    margin: 0 var(--m) 2px;
+  }
+  .hero .dev {
+    order: 2;
+    margin: 0 auto;
+  }
+  .copy .ld {
+    margin-top: 28px;
+    max-width: 420px;
+  }
+  .copy p {
+    max-width: 420px;
+  }
+  .copy .cp {
+    align-self: flex-start;
+  }
+  .tx.scr {
+    aspect-ratio: auto;
+  }
+  .tx .in {
+    padding: 18px 16px 22px;
+  }
+  .end .t88 {
+    font-size: clamp(36px, 10vw, 64px);
+    line-height: 1.04;
+  }
+  footer nav {
+    width: 100%;
+    gap: 0 24px;
+  }
+  footer nav a {
+    padding: 12px 0;
+    display: inline-block;
+  }
+  footer > div:last-child {
+    padding-bottom: 28px;
+  }
+}
+/* a phone on its side: words on the left, the wide recorder on the right */
+@media (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
+  .dev.m {
+    display: none;
+  }
+  .dev.d {
+    display: block;
+  }
+  .hero {
+    display: block;
+    min-height: 100svh;
+    padding: 0;
+  }
+  .hero .dev {
+    position: absolute;
+    right: var(--m);
+    bottom: 12px;
+    width: min(50vw, (100svh - 20px) * 0.956);
+  }
+  .copy {
+    display: block;
+    padding: 64px 0 24px var(--m);
+    width: 44vw;
+  }
+  .copy > *,
+  .copy h1 {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .copy h1 {
+    font-size: 30px;
+    margin-bottom: 12px;
+  }
+  .copy .ld {
+    margin-top: 0;
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .copy p {
+    margin-bottom: 12px;
+  }
+  .nav {
+    right: auto;
+    gap: 0;
+  }
+  .nav a[href='#how']:not(.lg) {
+    display: none;
+  }
+  .ex.wide .clip {
+    width: min(100%, 88svh * 16/9);
+    margin: auto;
+  }
+  .ex.sq .fm,
+  .ex.tall .fm {
+    max-width: 88svh;
+  }
+}
+@media (max-width: 480px) {
+  .nav a[href='#how']:not(.lg) {
+    display: none;
+  }
+}
+.nav a[href='#faq'] {
+  min-width: 32px;
+  justify-content: center;
+}
+
+/* the phone: the recorder's graphite, seen from the front, on a block of the app's own pink */
+.ex.tall .fm {
+  width: 100%;
+  max-width: none;
+  justify-self: stretch;
+  margin: 0;
+}
+.ph {
+  background: #ffb3ca;
+  border-radius: 19px;
+  padding: 48px 0;
+  display: grid;
+  place-items: center;
+}
+.bz {
+  position: relative;
+  width: min(62%, 400px);
+  padding: 11px;
+  border-radius: 50px;
+  background: linear-gradient(165deg, #4c4c4d, #2c2c2d);
+  box-shadow:
+    inset 0 2px 1px #ffffff3d,
+    inset 0 -2px 2px #0007,
+    0 1px 2px #0005,
+    10px 20px 34px #5a102c52;
+}
+.bz::before,
+.bz::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  width: 5px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, #1c1c1d, #4a4a4b);
+}
+.bz::before {
+  top: 21%;
+  height: 12%;
+}
+.bz::after {
+  top: 36%;
+  height: 7%;
+}
+.bz .clip {
+  border-radius: 39px;
+  box-shadow: 0 0 0 3px #0a0a0a;
+}
+.bz .clip .mi {
+  width: 92px;
+}
+@media (max-width: 900px) {
+  .ph {
+    border-radius: 14px;
+    padding: 28px 0;
+  }
+  .ex.tall .fm {
+    width: 100%;
+  }
+  .bz {
+    width: min(80%, 360px);
+    border-radius: 44px;
+    padding: 9px;
+  }
+  .bz .clip {
+    border-radius: 35px;
+  }
+}
+@media (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
+  .ex.tall .fm {
+    max-width: none;
+  }
+  .bz {
+    width: min(62%, 46svh);
+  }
+}

@@ -1,0 +1,145 @@
+/* a clip and its states: hold (blurred first frame, in the page), load (sharp first frame, red line = what has arrived), playing, stop, fail */
+.clip {
+  position: relative;
+  aspect-ratio: 16/9;
+  border-radius: 19px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.clip::before {
+  content: '';
+  position: absolute;
+  inset: -6%;
+  background: var(--ph) 50% / cover;
+  filter: blur(16px);
+}
+.clip.sq {
+  aspect-ratio: 1;
+}
+.clip.tall {
+  aspect-ratio: 9/16;
+}
+.clip picture,
+.clip picture img,
+.clip video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.clip video {
+  opacity: 0;
+}
+.clip.play video,
+.clip.stop.had video {
+  opacity: 1;
+}
+.clip.hold picture {
+  display: none;
+}
+.clip .ld {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: #0a0a0a59;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.clip .ld::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--red);
+  transform: scaleX(var(--got, 0.03));
+  transform-origin: 0 0;
+  transition: transform 0.25s linear;
+}
+.clip.load .ld {
+  opacity: 1;
+}
+.clip .pp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.clip .pp:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -7px;
+  box-shadow: inset 0 0 0 9px #0b0b0c;
+  border-radius: inherit;
+}
+.clip .mi {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  width: clamp(76px, 12%, 112px);
+  visibility: hidden;
+  filter: var(--cast);
+}
+.clip .mi > img {
+  width: 100%;
+  height: 100%;
+}
+.clip .mi .lb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.clip .mi .pa {
+  display: none;
+}
+.clip.stop .mi {
+  visibility: visible;
+}
+.clip.stop .pp:active .mi {
+  transform: scale(0.97);
+}
+.clip .er {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: none;
+  align-items: center;
+  gap: 16px;
+  background: #0c0c0d;
+  color: var(--on);
+  border-radius: 12px;
+  padding-left: 16px;
+}
+.clip .er button {
+  height: 44px;
+  padding: 0 16px;
+  font-weight: 450;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.clip.fail .er {
+  display: flex;
+}
+.clip.fail .pp {
+  display: none;
+}
+@media (max-width: 900px) {
+  .clip {
+    border-radius: 14px;
+  }
+}
+@media (max-width: 600px) {
+  .clip::before {
+    background-image: var(--phs);
+  }
+  .clip.wide {
+    aspect-ratio: 1;
+  }
+}
+/* the video covers it now; without this its edge shows as a thin line at the round corners */
+.clip.play::before {
+  opacity: 0;
+}

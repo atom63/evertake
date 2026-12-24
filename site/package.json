@@ -1,0 +1,19 @@
+{
+  "name": "evertake-site",
+  "private": true,
+  "type": "module",
+  "description": "The website at evertake.atom63.io. Not part of the evertake package.",
+  "packageManager": "pnpm@10.29.2",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node serve.mjs",
+    "check": "node check.mjs",
+    "og": "node og.mjs",
+    "format": "prettier --write \"*.{mjs,json}\" \"src/*\" \"clips/**/*.ts\""
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.0",
+    "playwright": "1.66.0",
+    "prettier": "^3.6.0"
+  }
+}

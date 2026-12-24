@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>Nightdesk</title><style>@font-face{font-family:B;src:url(f/bricolage-grotesque.woff2);font-weight:200 800}@font-face{font-family:I;src:url(f/instrument-sans.woff2);font-weight:400 700}@font-face{font-family:M;src:url(f/geist-mono.woff2);font-weight:100 900}@font-face{font-family:G;src:url(f/geist.woff2);font-weight:100 900}*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden}
+body{background:#07110d;color:#d9ffe9;font:500 24px M,monospace;padding:44px 48px}
+h1{font:500 24px M;color:#3dffa0;display:flex;justify-content:space-between;margin-bottom:26px}
+.r{display:flex;gap:24px;align-items:center;height:74px;padding:0 24px;border-radius:14px;color:#8fb8a3;transition:transform .5s cubic-bezier(.6,0,.9,.4),opacity .45s,background .12s}
+.r span{width:26px;height:26px;border:3px solid #35594a;border-radius:7px;flex:none}.r em{margin-left:auto;font-style:normal;color:#4f7a67}
+.cur{background:#12281f;color:#fff;box-shadow:inset 4px 0 #3dffa0}.x span{background:#3dffa0;border-color:#3dffa0}.x{color:#fff}.go{transform:translateX(115%);opacity:0}
+.k{position:fixed;left:50%;top:22%;width:78%;transform:translate(-50%,-14px) scale(.97);opacity:0;background:#0e1f18;border:2px solid #3dffa0;border-radius:24px;box-shadow:0 0 120px #3dffa055,0 40px 90px #000;transition:.18s}.open .k{opacity:1;transform:translate(-50%,0)}
+.k input{width:100%;height:96px;background:none;border:0;outline:0;color:#fff;font:500 34px M;padding:0 32px;caret-color:#3dffa0}.k div{padding:20px 32px;border-top:2px solid #1d3b2e;color:#8fb8a3}.k div:nth-child(2){background:#3dffa0;color:#052014}
+.open .list{filter:blur(5px);opacity:.45}.list{transition:.18s}
+.d{position:fixed;inset:0;display:grid;place-content:center;text-align:center;font:800 170px/.84 B;letter-spacing:-.06em;color:#3dffa0;opacity:0;transform:scale(.86);transition:opacity .4s .35s,transform .7s cubic-bezier(.2,1.5,.4,1) .35s}.zero .d{opacity:1;transform:none}.zero h1{opacity:0}
+</style><div class=list><h1><span>night shift</span><b class=c>8 open</b></h1></div><div class=k><input spellcheck=false><div>close all open alerts</div><div>assign to me</div><div>snooze until morning</div></div><div class=d>all<br>clear</div><script>
+const l=document.querySelector('.list'),B=document.body,I=document.querySelector('input'),C=document.querySelector('.c')
+l.insertAdjacentHTML('beforeend',['disk almost full|db-2','queue is backing up|mail','certificate expires|api','slow checkout|shop','memory climbing|worker-7','two failed logins|admin','backup skipped|db-1','latency over 900 ms|edge'].map(t=>'<div class=r><span></span>'+t.split('|')[0]+'<em>'+t.split('|')[1]+'</em></div>').join(''))
+const R=[...document.querySelectorAll('.r')];let i=0;const p=()=>R.forEach((r,j)=>r.classList.toggle('cur',j==i));p()
+onkeydown=e=>{const o=B.classList.contains('open');if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()=='k'){e.preventDefault();B.classList.add('open');I.focus()}
+else if(o&&e.key=='Enter'){B.classList.remove('open');I.blur();R.forEach((r,j)=>{r.style.transitionDelay=j*55+'ms';r.classList.add('go')});C.textContent='0 open';setTimeout(()=>B.classList.add('zero'),420)}
+else if(!o&&e.key=='j'){i=Math.min(7,i+1);p()}else if(!o&&e.key=='x')R[i].classList.toggle('x')}
+</script>
