@@ -1,10 +1,5 @@
 name: CI
 
-# Until launch, CI runs on a self-hosted runner on YZ's Mac mini (label `evertake`), because GitHub-hosted runners
-# are blocked for private repos on this account. BEFORE the repo goes public (launch 2027-01-12), switch both jobs
-# back to `runs-on: ubuntu-latest` (the Linux steps are in git history at 0888c5f): on a public repo a fork's pull
-# request could run its own code on the Mac mini. The runner needs ffmpeg on its PATH (`brew install ffmpeg`).
-
 # The website in site/ has a check of its own and is not in the package.
 on:
   push:
@@ -23,69 +18,44 @@ concurrency:
 
 jobs:
   check:
-    runs-on: [self-hosted, macOS, evertake]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
 
-  # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves. Files that
-  # passed once are not filmed again: a merge leaves main with what its pull request tested, and docs change no video.
+  # Renders the example for real and checks the videos: length, frame rate, size, and that the picture moves.
   e2e:
-    runs-on: [self-hosted, macOS, evertake]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      # The mark is on the runner's disk, which pull requests and main share (`actions/cache` keeps them apart). On a
-      # GitHub-hosted runner there is never one, so everything runs.
-      - id: seen
-        run: |
-          mark="$HOME/Library/Caches/evertake-ci/e2e-$(git ls-files -s src scripts bin examples fonts package.json pnpm-lock.yaml tsconfig*.json .github/workflows/ci.yml | git hash-object --stdin)"
-          echo "mark=$mark" >> "$GITHUB_OUTPUT"
-          if [[ -f "$mark" ]]; then
-            echo "hit=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::These files passed in $(cat "$mark"), so nothing is filmed."
-          fi
       - uses: pnpm/action-setup@v4
-        if: steps.seen.outputs.hit != 'true'
       - uses: actions/setup-node@v4
-        if: steps.seen.outputs.hit != 'true'
         with:
           node-version: 22
-      - if: steps.seen.outputs.hit != 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.seen.outputs.hit != 'true'
-        run: pnpm build
-      # The runner is the Mac mini: ffmpeg is installed once by hand, never by CI.
-      - name: Check ffmpeg
-        if: steps.seen.outputs.hit != 'true'
-        run: |
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          command -v ffmpeg >/dev/null || { echo "::error::ffmpeg is missing on the runner. Run: brew install ffmpeg"; exit 1; }
-          dirname "$(command -v ffmpeg)" >> "$GITHUB_PATH"
-          ffmpeg -hide_banner -version | head -1
-      # Chromium stays in ~/Library/Caches/ms-playwright between runs, so this is quick after the first time.
-      - if: steps.seen.outputs.hit != 'true'
-        run: pnpm exec playwright install chromium
-      - if: steps.seen.outputs.hit != 'true'
-        run: node scripts/e2e.mjs
-      - if: steps.seen.outputs.hit != 'true'
-        run: |
-          mkdir -p "$(dirname "$MARK")"
-          echo "$RUN" > "$MARK"
-        env:
-          MARK: ${{ steps.seen.outputs.mark }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      - if: always() && steps.seen.outputs.hit != 'true'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/e2e.mjs
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-videos
           path: examples/basic/demos/
           if-no-files-found: ignore
           retention-days: 14
-        continue-on-error: true

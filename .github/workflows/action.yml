@@ -1,9 +1,4 @@
 # Runs this repository's own action on its example, so every pull request here shows the action's comment.
-#
-# Until launch this runs on the self-hosted runner on YZ's Mac mini (label `evertake`), like ci.yml: GitHub-hosted
-# runners don't start for this account. BEFORE the repo goes public (launch 2027-01-12), switch it back to
-# `runs-on: ubuntu-latest` along with ci.yml: on a public repo a fork's pull request could run its own code on the
-# Mac mini.
 name: action
 on:
   pull_request:
@@ -19,7 +14,7 @@ concurrency:
 
 jobs:
   demos:
-    runs-on: [self-hosted, macOS, evertake]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +35,7 @@ jobs:
         if: steps.same.outputs.hit != 'true'
         with:
           node-version: 22
-          # No `cache: pnpm`: the runner keeps its pnpm store on disk, and that cache is the whole store (800 MB), whose
-          # download can stall for longer than this job may take.
+          cache: pnpm
       - uses: ./
         if: steps.same.outputs.hit != 'true'
         with:
