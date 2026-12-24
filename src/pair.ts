@@ -78,18 +78,19 @@ export function pairLayout(
   const { format, ratio } = options
   const stage = STAGES[format]
   const spec = look.formats[format]
+  const { outset = 0 } = spec
   const size = SIZES[format]
   const room = options.captions ? { ...spec.window } : around(spec.window, spec.captions)
   // Two windows need the width more than one does: up to the stage's margins, unless a list stands beside them.
   if (!(look.list && options.captions)) {
-    room.x = Math.min(room.x, stage.width * MARGIN)
+    // A frame keeps the margin it has round one window, also where the captions' box is wider.
+    room.x = Math.min(outset ? spec.window.x : room.x, stage.width * MARGIN)
     room.width = stage.width - room.x * 2
   }
   // A window that runs to the stage's top leaves a headline no margin of its own.
   const rim = options.headline ? Math.max(0, size.gap * 0.6 - room.y) : 0
   room.y += rim
   room.height -= rim
-  const { outset = 0 } = spec
   // A look's own frame round a window counts as window.
   const space = outset + size.label * SPACE
   const code = options.codeLines
