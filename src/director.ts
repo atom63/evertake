@@ -911,13 +911,16 @@ export class Director {
       // the wheel has scrolled: Chromium scrolls on its compositor after the event returns, and a frame filmed at the
       // offset read before that would show the page shifted, with a strip of the ground at the window's edge. A gesture
       // that moves nothing for a few steps ends there, rather than film a still page for the rest of it.
-      let last = await this.offsets(target)
+      // Still is judged by where the target is, not by scroll offsets: a page that moves its content with a transform,
+      // or a target in a frame whose outer page scrolls, moves the target with no offset of its own changing.
+      let last = box.y
       let still = 0
       for (const step of wheelSteps(delta, this.fps)) {
         await this.wheel(step)
-        const now = this.stepped ? await this.scrolled(target) : await this.offsets(target)
+        if (this.stepped) await this.scrolled(target)
+        const now = (await target.boundingBox())?.y
         still = now === last ? still + 1 : 0
-        last = now
+        last = now ?? last
         if (still >= STILL_STEPS) break
         await this.wait(1000 / this.fps)
       }
@@ -930,7 +933,6 @@ export class Director {
   /**
    * Waits, in real time, until the scroll a wheel started has landed: the page's and each panel's offset around the
    * target read the same three times running. Up to `SCROLL_SETTLE_MS`; a page that keeps scrolling by itself is left to it.
-   * Returns the offsets it read last.
    */
   private async scrolled(target: Locator) {
     let last = await this.offsets(target)
@@ -939,10 +941,9 @@ export class Director {
       await sleep(8)
       const now = await this.offsets(target)
       same = now === last ? same + 1 : 0
-      if (same >= 2) break
+      if (same >= 2) return
       last = now
     }
-    return last
   }
 
   /** The scroll offsets of the page and of each panel around the target, as one string to compare. */
