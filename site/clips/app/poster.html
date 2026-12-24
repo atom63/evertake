@@ -1,0 +1,34 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Halfmoon</title>
+<style>
+@font-face{font-family:B;src:url(f/bricolage-grotesque.woff2);font-weight:200 800}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#f4e8d0;font:700 17px B,sans-serif;color:#14121f}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.panel{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);display:flex;gap:44px;align-items:center;background:#fff;border-radius:26px;padding:20px 34px;box-shadow:0 18px 50px #14121f55,0 2px 6px #14121f33;white-space:nowrap}
+.s{display:grid;grid-template-columns:auto auto;gap:12px 0;width:330px}.s output{justify-self:end;font-variant-numeric:tabular-nums}
+.track{grid-column:1/3;position:relative;height:12px;border-radius:9px;background:#e9e2d3;touch-action:none}
+.fill{position:absolute;inset:0 auto 0 0;border-radius:9px;background:#14121f}
+.thumb{position:absolute;top:50%;width:32px;height:32px;margin:-16px;border-radius:50%;background:#ff4a26;border:5px solid #fff;box-shadow:0 2px 8px #14121f66}
+@media(max-width:700px){.panel{flex-direction:column;gap:22px;width:calc(100% - 40px)}.s{width:100%}}
+</style><canvas></canvas><div class=panel>
+<div class=s><span>rings</span><output></output><div class=track><div class=fill></div><div class=thumb role=slider aria-label=rings tabindex=0></div></div></div>
+<div class=s><span>scale</span><output></output><div class=track><div class=fill></div><div class=thumb role=slider aria-label=scale tabindex=0></div></div></div></div>
+<script>
+const P=['#ff4a26','#1f3bff','#ffc21a','#ff9ec7','#0b8f5a','#14121f','#f4e8d0'],c=document.querySelector('canvas'),x=c.getContext('2d')
+const v={rings:.06,scale:0},cur={rings:.06,scale:0}
+document.querySelectorAll('.s').forEach(s=>{const n=s.querySelector('span').textContent,t=s.querySelector('.track'),h=s.querySelector('.thumb'),f=s.querySelector('.fill'),o=s.querySelector('output')
+ const set=k=>{v[n]=k=Math.min(1,Math.max(0,k));h.style.left=f.style.width=k*100+'%';o.textContent=n=='rings'?Math.round(1+k*9):(1+k*3).toFixed(1)+'×';h.setAttribute('aria-valuenow',Math.round(k*100))}
+ set(v[n]);let on;const m=e=>{const r=t.getBoundingClientRect();set((e.clientX-r.left)/r.width)}
+ t.onpointerdown=e=>{on=1;t.setPointerCapture(e.pointerId);m(e)};t.onpointermove=e=>on&&m(e);t.onpointerup=()=>on=0
+ h.setAttribute('aria-valuemin',0);h.setAttribute('aria-valuemax',100)})
+let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647,cells=[];for(let i=0;i<400;i++){const a=[...P].sort(()=>R()-.5);cells.push({p:a,q:Math.floor(R()*4)*Math.PI/2,d:R()<.5?-1:1,g:[0,.1,.25,.6,1][Math.floor(R()**1.7*5)]})}
+function draw(t){const D=devicePixelRatio,W=innerWidth,H=innerHeight;if(c.width!=W*D){c.width=W*D;c.height=H*D}x.setTransform(D,0,0,D,0,0)
+ for(const k in v)cur[k]+=(v[k]-cur[k])*.16
+ const cols=W<700?3:W<1200?6:8,S=W/cols,rows=Math.ceil(H/S)+1,oy=(H-rows*S)/2,n=1+cur.rings*9
+ const L=[];for(let r=0;r<rows;r++)for(let q=0;q<cols;q++){const e=cells[r*17+q],X=(q+.5)*S,Y=oy+(r+.5)*S;x.fillStyle=e.p[0];x.fillRect(X-S/2-.5,Y-S/2-.5,S+1,S+1);L.push([1+cur.scale*3*e.g,e,X,Y])}
+ L.sort((a,b)=>a[0]-b[0])
+ for(const[g,e,X,Y]of L){const m=n*Math.sqrt(g),N=Math.ceil(m);for(let i=0;i<N;i++){const rad=S/2*g*(1-i/m);if(rad<=0)break
+   const a=e.q+t*.00035*e.d*(1+i*.25)
+   x.fillStyle=e.p[1+(i%3)*2%6];x.beginPath();x.arc(X,Y,rad,a,a+Math.PI);x.fill()
+   x.fillStyle=e.p[1+((i%3)*2+1)%6];x.beginPath();x.arc(X,Y,rad,a+Math.PI,a+2*Math.PI);x.fill()}}
+ requestAnimationFrame(draw)}requestAnimationFrame(draw)
+</script>
