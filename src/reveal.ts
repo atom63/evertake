@@ -6,14 +6,15 @@ export function revealMargin(viewportHeight: number): number {
 
 /**
  * The scroll that brings a target box into the comfortable band of the viewport, or 0 when it is already there.
- * Positive scrolls down. One gesture moves at most a viewport's height, and `reveal` measures again after it.
+ * Positive scrolls down. One gesture goes the whole way, so a long scroll glides without a stop; `reveal` measures again
+ * after it, in case the page moved meanwhile.
  */
 export function revealDelta(box: { y: number; height: number }, viewportHeight: number): number {
   const margin = revealMargin(viewportHeight)
   const below = box.y + box.height - (viewportHeight - margin)
   const above = margin - box.y
   if (below <= 0 && above <= 0) return 0
-  return below > 0 ? Math.min(below, viewportHeight) : -Math.min(above, viewportHeight)
+  return below > 0 ? below : -above
 }
 
 /** The top speed of a wheel gesture, in px a second. */

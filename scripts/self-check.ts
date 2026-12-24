@@ -101,8 +101,8 @@ if (revealDelta({ y: 760, height: 36 }, 900) <= 0)
   failures.push('reveal no longer scrolls a target inside the bottom margin of a full-size page')
 if (revealDelta({ y: -300, height: 36 }, 900) !== -450)
   failures.push('reveal no longer scrolls up to a target above the viewport')
-if (revealDelta({ y: 5000, height: 36 }, 900) !== 900)
-  failures.push('one reveal gesture scrolls more than a viewport')
+if (revealDelta({ y: 5000, height: 36 }, 900) !== 4286)
+  failures.push('a long reveal stops on the way instead of gliding the whole distance in one gesture')
 // A wheel gesture glides: it adds up to its distance, speeds up from rest, keeps under its top speed and slows to rest.
 for (const distance of [450, -450, 900, 37, 1]) {
   const steps = wheelSteps(distance, 60)
@@ -521,8 +521,8 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   // The slowed clock films in real time, which a page that draws as fast as it can would starve.
   if (!options.args.includes('--disable-frame-rate-limit') || launchOptions({}, true).args.includes('--disable-frame-rate-limit'))
     failures.push('launchOptions: only the stepped clock goes without a frame rate limit')
-  if (!options.args.includes('--disable-smooth-scrolling') || launchOptions({}, true).args.includes('--disable-smooth-scrolling'))
-    failures.push('launchOptions: a wheel on the stepped clock animates its scroll again (frames show the page shifted)')
+  if (options.args.includes('--disable-smooth-scrolling'))
+    failures.push("launchOptions turned off smooth scrolling (a page's own smooth scroll would jump in one frame)")
   if (launchOptions({ CHROMIUM_PATH: '/x/chrome' }).executablePath !== '/x/chrome')
     failures.push('launchOptions ignored CHROMIUM_PATH')
 }
