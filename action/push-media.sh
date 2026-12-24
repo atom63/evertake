@@ -26,6 +26,12 @@ for attempt in 1 2 3 4; do
   mkdir -p "$EVERTAKE_MEDIA_FOLDER"
   find "$EVERTAKE_ROOT/pr" -maxdepth 1 -type f \( -name '*.gif' -o -name '*.mp4' -o -name '*.jpg' -o -name '*.png' \) \
     -exec cp {} "$EVERTAKE_MEDIA_FOLDER/" \;
+  # Vercel builds every branch, and this one has no app. It reads the setting from the project's root directory, which is
+  # the repository's or has a vercel.json of its own.
+  git -C "$GITHUB_WORKSPACE" ls-files vercel.json '*/vercel.json' | { cat; echo vercel.json; } | while read -r file; do
+    mkdir -p "$(dirname "$file")"
+    echo '{ "git": { "deploymentEnabled": false } }' > "$file"
+  done
   git add -A
   git commit -q -m "media: $EVERTAKE_MEDIA_FOLDER" || { echo "no media to push"; exit 0; }
   if git push -q origin "HEAD:refs/heads/$MEDIA_BRANCH"; then

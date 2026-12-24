@@ -74,4 +74,7 @@ bun has to be installed before this step, with `oven-sh/setup-bun`.
 - Pull requests from forks and from Dependabot get only those two, not a comment: their token can't write.
 - The base's videos are reused for the rest of the day (UTC), so a new push usually records only the branch again.
 - The media branch keeps only each pull request's latest run. Delete it whenever you like.
+- A host that deploys every branch may try to build the media branch and fail, which changes nothing on your site. The action
+  tells Vercel to skip it. On another host, or if your Vercel project's root directory has no `vercel.json`, exclude
+  `evertake-media` in the host's settings.
 - The same comparison [runs by hand](https://github.com/atom63/evertake/blob/main/docs/commands.md#pull-requests).
