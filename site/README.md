@@ -82,14 +82,9 @@ The site is the Vercel project `evertake-site`, in the owner's Vercel team, whic
 the owner has access. The site has no secrets and no environment variables; `GITHUB_TOKEN` above is your own and is
 never stored.
 
-The project is not connected to git yet. Once this folder is in `main`, in the project's settings on Vercel:
-
-1. Git: connect `atom63/evertake`, with `main` as the production branch.
-2. Build and Deployment: set Root Directory to `site`, and keep "Include files outside the root directory in the Build
-   Step" on. The build copies `../.github/readme`.
-3. Leave the build settings alone: `vercel.json` has them.
-
-After that, a merge that touches `site/` or `.github/readme/` deploys, and other merges are skipped.
+It is connected to `atom63/evertake`, with Root Directory `site` and `main` as the production branch. A merge that touches
+`site/` or `.github/readme/` goes live by itself, and other merges are skipped. `vercel.json` has the build settings. Keep
+"Include files outside the root directory in the Build Step" on: the build copies `../.github/readme`.
 
 **Don't remove `/readme/`.** The README on npm loads its pictures from `evertake.atom63.io/readme/`. The build copies them
 from `.github/readme/`, so keep that folder and its file names.
