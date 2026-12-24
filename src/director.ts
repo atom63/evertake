@@ -52,7 +52,7 @@ import { addLookCaptions, lookLayout, renderLook, type ResolvedLook } from './lo
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
 import { listScript, NATIVE_LIST } from './native-select.ts'
-import { revealDelta, revealTarget, wheelMoved } from './reveal.ts'
+import { revealDelta, revealTarget, wheelMoved, wheelSteps } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
 import { specScript } from './spec.ts'
 
@@ -266,6 +266,12 @@ type Picture = {
 
 /** How long `until()` waits for work outside the page's clock before it films, in real milliseconds. */
 const REAL_WORK_MS = 1000
+
+/** How long `reveal` waits, in real milliseconds, for a wheel's scroll to land before it films the frame. */
+const SCROLL_SETTLE_MS = 300
+
+/** How many wheel steps in a row may move nothing before `reveal` ends the gesture. */
+const STILL_STEPS = 4
 
 /** About how long a frame filmed in real time stays up, in seconds of video. */
 const REAL_FRAME = 0.04
@@ -901,14 +907,54 @@ export class Director {
       const inset = (shot.bottom - shot.top) * 0.12
       const hoverY = clamp(this.viewport.height / 2, shot.top + inset, shot.bottom - inset)
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
-      for (let i = 0; i < 6; i += 1) {
-        await this.wheel(delta / 6)
-        await this.wait(18)
+      // A little each frame, eased in and out, so the page glides. On the stepped clock the frame is filmed only once
+      // the wheel has scrolled: Chromium scrolls on its compositor after the event returns, and a frame filmed at the
+      // offset read before that would show the page shifted, with a strip of the ground at the window's edge. A gesture
+      // that moves nothing for a few steps ends there, rather than film a still page for the rest of it.
+      // Still is judged by where the target is, not by scroll offsets: a page that moves its content with a transform,
+      // or a target in a frame whose outer page scrolls, moves the target with no offset of its own changing.
+      let last = box.y
+      let still = 0
+      for (const step of wheelSteps(delta, this.fps)) {
+        await this.wheel(step)
+        if (this.stepped) await this.scrolled(target)
+        const now = (await target.boundingBox())?.y
+        still = now === last ? still + 1 : 0
+        last = now ?? last
+        if (still >= STILL_STEPS) break
+        await this.wait(1000 / this.fps)
       }
       await this.wait(120)
       const after = await target.boundingBox()
       if (!after || !wheelMoved(box, after)) return
     }
+  }
+
+  /**
+   * Waits, in real time, until the scroll a wheel started has landed: the page's and each panel's offset around the
+   * target read the same three times running. Up to `SCROLL_SETTLE_MS`; a page that keeps scrolling by itself is left to it.
+   */
+  private async scrolled(target: Locator) {
+    let last = await this.offsets(target)
+    let same = 0
+    for (const start = performance.now(); performance.now() - start < SCROLL_SETTLE_MS; ) {
+      await sleep(8)
+      const now = await this.offsets(target)
+      same = now === last ? same + 1 : 0
+      if (same >= 2) return
+      last = now
+    }
+  }
+
+  /** The scroll offsets of the page and of each panel around the target, as one string to compare. */
+  private offsets(target: Locator) {
+    return target
+      .evaluate(element => {
+        const at = [window.scrollX, window.scrollY]
+        for (let el = element.parentElement; el; el = el.parentElement) at.push(el.scrollLeft, el.scrollTop)
+        return at.join()
+      })
+      .catch(() => '')
   }
 
   /**

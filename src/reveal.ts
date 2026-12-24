@@ -5,15 +5,42 @@ export function revealMargin(viewportHeight: number): number {
 }
 
 /**
- * The wheel delta that brings a target box into the comfortable band of the viewport, or 0 when it is
- * already there. Positive scrolls down. One wheel gesture moves at most 240px.
+ * The scroll that brings a target box into the comfortable band of the viewport, or 0 when it is already there.
+ * Positive scrolls down. One gesture goes the whole way, so a long scroll glides without a stop; `reveal` measures again
+ * after it, in case the page moved meanwhile.
  */
 export function revealDelta(box: { y: number; height: number }, viewportHeight: number): number {
   const margin = revealMargin(viewportHeight)
   const below = box.y + box.height - (viewportHeight - margin)
   const above = margin - box.y
   if (below <= 0 && above <= 0) return 0
-  return below > 0 ? Math.min(below, 240) : -Math.min(above, 240)
+  return below > 0 ? below : -above
+}
+
+/** The top speed of a wheel gesture, in px a second. */
+export const WHEEL_SPEED = 1500
+/** How fast a wheel gesture speeds up and slows down, in px a second per second. */
+export const WHEEL_ACCEL = 6000
+
+/**
+ * The wheel delta for each frame of one gesture that scrolls `distance` px: it speeds up from rest to at most
+ * `WHEEL_SPEED`, and slows to rest on the last pixel, so the page glides instead of jumping a step at a time. The
+ * deltas are whole pixels and add up to `distance`.
+ */
+export function wheelSteps(distance: number, fps: number): number[] {
+  const total = Math.round(Math.abs(distance))
+  const sign = Math.sign(distance)
+  const dt = 1 / fps
+  const steps: number[] = []
+  let speed = 0
+  for (let done = 0; done < total; ) {
+    const left = total - done
+    speed = Math.min(speed + WHEEL_ACCEL * dt, WHEEL_SPEED, Math.sqrt(2 * WHEEL_ACCEL * left))
+    const step = Math.min(left, Math.max(1, Math.round(speed * dt)))
+    steps.push(step * sign)
+    done += step
+  }
+  return steps
 }
 
 /**
