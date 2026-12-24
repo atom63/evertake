@@ -20,6 +20,23 @@ the same script records it again: on your machine, or on every pull request.
   16:9, 1:1 and 9:16. Give your brand colour and pick one, or write your own in one file. The page is sized to
   fill its window, so nothing is cropped.
 
+## 60 real frames per second, even on a slow machine
+
+By default, evertake steps your page's clock and waits for each frame before filming it, so none are dropped. We filmed
+the same animated page with each tool on a 4-core Linux machine and counted the distinct frames.
+
+| Tool | Distinct frames per second |
+| --- | --- |
+| **evertake** | 60 |
+| Playwright recorder, MP4 set to 60 fps | 45–49 |
+| clipwise | 30, its default |
+| pagecast, playcast | 25, their default |
+
+On 2 cores, evertake still gets 60 and Playwright gets 33–38.
+
+The trade-off is time: a 12-second video takes evertake 43 seconds, and the others 12 to 37.
+[Run the test yourself](./bench/run.mjs).
+
 ## Quick start
 
 ```bash
@@ -183,7 +200,9 @@ artifact. The media branch keeps only each pull request's latest run; delete it 
 | --- | --- | --- | --- | --- |
 | **evertake** | yes | yes | yes | yes |
 | Screen Studio, OpenScreen, Recordly | yes | no (manual) | yes | no |
-| Trace-to-video tools (playwright-recast and others) | yes | yes | cursor jumps between clicks | no |
+| clipwise | yes | yes | typing, no drags | no |
+| screenci (renders in its cloud) | yes | yes | yes | no |
+| playwright-recast (from Playwright traces) | yes | yes | yes | no |
 | Generated videos (Remotion, HyperFrames) | no (rebuilt UI) | yes | n/a | by hand |
 
 evertake records web UIs only: anything Playwright can open. Native apps are not supported yet.
