@@ -48,11 +48,10 @@ The 67 videos and stills (28 MB) are not in git, because the GitHub Action downl
 `media.json` lists them with their SHA-256. The build fetches what is missing into `.media/` and checks every hash. It
 looks in the `site-media` release of this repository first, then on the site that is online.
 
-**The release does not exist yet.** Until it does, the site online is the only other copy, so create it before you take
-that site down or add a clip. Someone who may create releases runs this once:
+The release has all of them since 2026-12-24. After adding or changing a clip, someone who may edit releases runs this from
+a checkout that has the new files; Claude's cloud sessions aren't allowed to:
 
 ```bash
-node media.mjs                              # fetch all of them
 GITHUB_TOKEN=$(gh auth token) node media.mjs push
 ```
 
@@ -106,7 +105,6 @@ Files in `/a/` and `/v/` are cached for a day. Give a picture or clip a new name
   Safari's engine but not its video player, touch or toolbars. On the phone: videos start by themselves, or wait for a tap
   in Low Power Mode; the dial and the arm follow a finger without scrolling the page; the first screen fits with the
   address bar shown and hidden.
-- Create the `site-media` release, as above. Claude's cloud sessions aren't allowed to create releases.
 - The page has no analytics.
 
 ## Licences
