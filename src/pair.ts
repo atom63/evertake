@@ -20,6 +20,8 @@ const CODE_SIZE = 0.8
 const CODE_LINE = 1.5
 /** Between a window and its label, a label and its code. */
 const SPACE = 0.9
+/** The least room between two frames a look draws round its windows. */
+const FRAME_GAP = 16
 /** Side by side reads best, so a stack has to give clearly larger windows. */
 const STACK_GAIN = 1.15
 /** The least room at the stage's sides, of its width. */
@@ -76,33 +78,41 @@ export function pairLayout(
   const { format, ratio } = options
   const stage = STAGES[format]
   const spec = look.formats[format]
+  const { outset = 0 } = spec
   const size = SIZES[format]
   const room = options.captions ? { ...spec.window } : around(spec.window, spec.captions)
   // Two windows need the width more than one does: up to the stage's margins, unless a list stands beside them.
   if (!(look.list && options.captions)) {
-    room.x = Math.min(room.x, stage.width * MARGIN)
+    // A frame keeps the margin it has round one window, also where the captions' box is wider.
+    room.x = Math.min(outset ? spec.window.x : room.x, stage.width * MARGIN)
     room.width = stage.width - room.x * 2
   }
-  const space = size.label * SPACE
+  // A window that runs to the stage's top leaves a headline no margin of its own.
+  const rim = options.headline ? Math.max(0, size.gap * 0.6 - room.y) : 0
+  room.y += rim
+  room.height -= rim
+  // A look's own frame round a window counts as window.
+  const space = outset + size.label * SPACE
   const code = options.codeLines
-    ? space + (options.codeLines * CODE_LINE + 1.6) * size.label * CODE_SIZE
+    ? size.label * SPACE + (options.codeLines * CODE_LINE + 1.6) * size.label * CODE_SIZE
     : 0
   const note = space + size.label * LABEL_HEIGHT + code
+  const between = { x: Math.max(size.gap, outset * 2 + FRAME_GAP), y: size.gap + outset }
   const headline = options.headline ? size.headline * 1.3 : 0
-  const headroom = headline ? headline + size.gap * 0.6 : 0
+  const headroom = headline ? headline + size.gap * 0.6 + outset : 0
   const height = room.height - headroom
-  const beside = Math.min((room.width - size.gap) / 2, (height - note) * ratio)
-  const over = Math.min(room.width, ((height - size.gap) / 2 - note) * ratio)
+  const beside = Math.min((room.width - between.x) / 2, (height - note) * ratio)
+  const over = Math.min(room.width, ((height - between.y) / 2 - note) * ratio)
   const stacked = over > beside * STACK_GAIN
   const w = stacked ? over : beside
   if (w < stage.width * 0.13)
     throw new Error('no room for the two pages in this look: shorten the code cards or change the panel')
   const h = w / ratio
   const cell = h + note
-  const block = stacked ? cell * 2 + size.gap : cell
+  const block = stacked ? cell * 2 + between.y : cell
   const top = room.y + headroom + (height - block) * (look.grounded ? 1 : 0.5)
   // On a grounded look the windows keep to the edges its headline is set to.
-  const gap = look.grounded ? room.width - w * 2 : size.gap
+  const gap = look.grounded ? room.width - w * 2 : between.x
   const left = look.grounded ? room.x : room.x + (room.width - (stacked ? w : w * 2 + gap)) / 2
   const base = lookBase(look, format, options.width, options.captions)
   const { scale } = base
@@ -111,7 +121,7 @@ export function pairLayout(
   const floor = base.size.height - page.height
   const sides = [0, 1].map(i => {
     const x = left + (stacked ? 0 : i * (w + gap))
-    const y = top + (stacked ? i * (cell + size.gap) : 0)
+    const y = top + (stacked ? i * (cell + between.y) : 0)
     // The one on the edge meets it exactly, whatever the rounding.
     const onEdge = look.grounded && (i === 1 || !stacked)
     return {

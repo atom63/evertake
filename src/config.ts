@@ -77,7 +77,7 @@ export interface DemoConfig {
    */
   captions?: CaptionOptions
   /**
-   * The look of the finished videos: `aura` (default), `poster`, `blueprint`, `steps`, `night`, or one of your
+   * The look of the finished videos: `aura` (default), `poster`, `blueprint`, `steps`, `night`, `block`, `glass`, or one of your
    * `looks`. Pass `{ name, accent }` to build it from your brand colour. It sets the ground, the window, the page
    * size, the captions and the keycaps. A comparison takes it too, unless the scene sets a `stage`.
    */

@@ -25,7 +25,7 @@ export interface ComparisonSide {
   /** Written under the panel. Default `Before` / `After`. */
   label?: string
   /**
-   * `bad` puts a neutral ✕ before the label, `good` an accent ✓ (a verdict such as "The drag only drags").
+   * `bad` puts a neutral ✕ before the label, `good` an accent ✓ (a verdict such as "Duplicates are caught").
    * Without one the label is a pill: neutral for before, accent for after.
    */
   verdict?: 'bad' | 'good'

@@ -81,7 +81,7 @@ h1 { flex: 1; font-size: 24px; line-height: 1.2; font-weight: 650; letter-spacin
 .vote b { font-size: 14px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .vote:hover { color: var(--accent-text); }
 .vote[aria-pressed='true'] { background: var(--accent); color: #fff; box-shadow: none; }
-.what { display: grid; gap: 3px; align-content: center; height: 100%; min-width: 0; }
+.what { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-content: center; height: 100%; min-width: 0; }
 .what .title { display: flex; align-items: center; gap: 8px; font-size: 15.5px; letter-spacing: -0.005em; }
 .title b, .excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .excerpt { color: var(--soft); }

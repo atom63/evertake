@@ -5,12 +5,6 @@ import { fileURLToPath } from 'node:url'
 import type { Page } from 'playwright'
 import { defineConfig, type Director } from '../../src/index.ts'
 
-/** Opens one version (`before` or `after`) of a UI on the comparison page. */
-const version = (ui: string, v: string) => async (page: Page, baseUrl: string) => {
-  await page.goto(`${baseUrl}compare?v=${v}#${ui}`)
-  await page.mouse.move(0, 0)
-}
-
 const openBoard = async (page: Page, baseUrl: string) => {
   await page.goto(`${baseUrl}board`)
 }
@@ -28,7 +22,7 @@ export default defineConfig({
     const server = createServer((req, res) =>
       res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end(page(`./${/^\/(compare|board|pages)/.exec(req.url ?? '')?.[1] ?? 'index'}.html`))
+        .end(page(`./${/^\/(board|pages)/.exec(req.url ?? '')?.[1] ?? 'index'}.html`))
     )
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
     const { port } = server.address() as AddressInfo
@@ -149,62 +143,6 @@ export default defineConfig({
         if (seen.panned) throw new Error('a click on a canvas already in view wheeled it')
         if (seen.ratios.length !== 1) throw new Error(`the pixel ratio changed while filming: ${seen.ratios.join(', ')}`)
         if (Math.abs(seen.toastFor - 1200) > 20) throw new Error(`a 1.2 s toast was up for ${seen.toastFor} ms of page time`)
-      },
-    },
-    {
-      // Together: one drag, two outcomes at the same moment.
-      id: 'divider',
-      title: 'Divider drag (comparison)',
-      headline: "Don't let a drag select your page",
-      panel: { width: 640, height: 400 },
-      before: {
-        label: 'The drag selects the page',
-        verdict: 'bad',
-        setup: version('split', 'before'),
-        code: '.handle {\n  cursor: col-resize;\n}',
-      },
-      after: {
-        label: 'The drag only drags',
-        verdict: 'good',
-        setup: version('split', 'after'),
-        code: '.handle {\n  cursor: col-resize;\n+ user-select: none;\n+ touch-action: none;\n}',
-      },
-      async run(d: Director) {
-        await d.hold(400)
-        await d.hover(d.page.getByRole('separator'))
-        await d.page.mouse.down()
-        await d.moveTo(140, 200, 700) // past the minimum width, over the notes
-        await d.moveTo(40, 230, 600)
-        await d.hold(500)
-        await d.moveTo(420, 210, 900) // and back across the article
-        await d.page.mouse.up()
-        await d.hold(800)
-      },
-    },
-    {
-      // Sequential: the same click, first on before, then on after.
-      id: 'details',
-      title: 'Details card (comparison)',
-      headline: '/ease-ui the details card jumps open',
-      headlineStyle: 'prompt',
-      mode: 'sequential',
-      panel: { width: 480, height: 360 },
-      before: { setup: version('expand', 'before') },
-      after: { setup: version('expand', 'after') },
-      captions: {
-        before: 'Before: the card jumps open',
-        after: 'After: it eases open',
-        end: { title: 'Same click', detail: 'height  eased' },
-      },
-      async run(d: Director) {
-        await d.hold(300)
-        const details = d.page.getByRole('button', { name: 'Details' })
-        await d.click(details)
-        await d.hold(900)
-        await d.click(details)
-        await d.hold(700)
-        await d.click(details)
-        await d.hold(900)
       },
     },
   ],

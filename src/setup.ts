@@ -124,7 +124,7 @@ export default defineConfig({
   scenes,
   // The app to record, started once per run. Or a URL that is already running: server: 'http://localhost:3000'
   ${server}
-  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps' or 'night', in your brand colour.
+  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps', 'night', 'block' or 'glass', in your brand colour.
   //   look: { name: 'aura', accent: '#5b5bd6' },
   // How the camera moves: 'steady' (default), 'glide', 'snap', 'follow' or 'still'.
   //   movement: 'glide',

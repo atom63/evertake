@@ -551,13 +551,15 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
     box.x >= 0 && box.y >= 0 && box.x + box.width <= stage.width && box.y + box.height <= stage.height
   const apart = (a: Box, b: Box) =>
     a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+  /** A window with the frame its look draws round it. */
+  const framed = ({ x, y, width, height }: Box, by: number) => ({ x: x - by, y: y - by, width: width + by * 2, height: height + by * 2 })
   if (!LOOKS[DEFAULT_LOOK]) failures.push('the default look is missing')
   for (const [name, look] of Object.entries(LOOKS))
     for (const format of Object.keys(STAGES) as Format[]) {
       const at = `look ${name} ${format}`
-      const { window, captions } = look.formats[format]
+      const { window, captions, outset = 0 } = look.formats[format]
       if (!inside(window, STAGES[format]) || !inside(captions, STAGES[format])) failures.push(`${at}: off the stage`)
-      if (!apart(window, captions)) failures.push(`${at}: captions over the window`)
+      if (!apart(framed(window, outset), captions)) failures.push(`${at}: captions over the window`)
       const page = lookPage(look, format)
       const layout = lookLayout(look, page, STAGES[format].width, true, format)
       if (layout.content.width !== window.width || layout.content.height !== window.height)
@@ -580,6 +582,14 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
           const boxes = [...pair.windows, ...pair.notes, pair.headline, pair.captions].filter(box => box !== undefined)
           if (!boxes.every(box => inside(box, { width: STAGES[format].width + 1, height: STAGES[format].height + 1 })))
             failures.push(`${at}: off the stage`)
+          // A frame round the windows: 16 px clear of the words, clear of the other frame, and on the stage.
+          const { outset = 0 } = look.formats[format]
+          const [one, two] = pair.windows.map(box => framed(box, outset))
+          const words = [...pair.notes, pair.headline].filter(box => box !== undefined).map(box => framed(box, 16))
+          if (outset && (!apart(one!, framed(two!, 8)) || words.some(box => !apart(one!, box) || !apart(two!, box))))
+            failures.push(`${at}: the frame is too close to a label or the other frame`)
+          if (outset && ![one!, two!].every(box => inside(box, STAGES[format]) && (!pair.captions || apart(box, pair.captions))))
+            failures.push(`${at}: the frame is off the stage or over the captions`)
           // Even pixels may overlap by one.
           const shrunk = boxes.map(box => ({ x: box.x + 1, y: box.y + 1, width: box.width - 2, height: box.height - 2 }))
           if (shrunk.some((a, i) => shrunk.some((b, j) => i < j && !apart(a, b)))) failures.push(`${at}: boxes overlap`)
@@ -600,6 +610,17 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
     } catch {
       // refused, as it should be
     }
+  for (const number of [-1, 100, 1.5, NaN])
+    try {
+      resolveLook({ name: 'block', number }, LOOKS)
+      failures.push(`resolveLook accepts number ${number}`)
+    } catch {
+      // refused, as it should be
+    }
+  if (resolveLook({ name: 'block', number: 7 }, LOOKS).number !== 7) failures.push('look number')
+  // The machine looks take the accent for their cursor.
+  for (const { cursor } of [LOOKS.block!, LOOKS.glass!])
+    if (typeof cursor !== 'function' || cursor('#123456').color !== '#123456') failures.push('a look cursor ignores the accent')
   const own = lookLayout(LOOKS.aura!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
   if (own.width !== own.height) failures.push('lookLayout stretched a square page')
   if (formatOf({ width: 1440, height: 900 }) !== 'wide' || formatOf({ width: 405, height: 720 }) !== 'tall')
