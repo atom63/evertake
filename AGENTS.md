@@ -63,10 +63,8 @@ node scripts/e2e.mjs                        # records the examples for real (Chr
 `pnpm test` (scripts/self-check.ts) covers the maths and text: curves, camera legs, captions, the PR comment, the
 app guess. Add a case there for any pure function you change. The e2e test runs in CI.
 
-Until launch, CI runs on a self-hosted runner on YZ's Mac mini (labels `self-hosted`, `macOS`, `evertake`), because
-GitHub-hosted runners don't start for this account. Before the repo goes public, switch
-`ci.yml`, `action.yml` and `publish.yml` in `.github/workflows/` back to `ubuntu-latest`: on a public repo a fork's
-pull request could run code on that machine.
+CI runs on GitHub-hosted runners. Never add a self-hosted runner to this repository: it is public, and a fork's pull
+request could run code on that machine.
 
 ## Releases
 

@@ -6,9 +6,7 @@
 # publish by itself. Without the secret the run skips and stays green. The token expires: when this fails with a 401,
 # make a new one and replace the secret.
 #
-# This runs on YZ's Mac mini like ci.yml. npm's Trusted Publishing needs no token or approval but only accepts
-# GitHub-hosted runners, which don't start for this account. BEFORE the repo goes public (launch 2027-01-12), move
-# this to `runs-on: ubuntu-latest` with ci.yml, and consider Trusted Publishing then.
+# npm's Trusted Publishing, which needs no token, works from this GitHub-hosted runner; it isn't set up.
 name: publish
 
 on:
@@ -27,7 +25,7 @@ concurrency:
 jobs:
   stage:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, macOS, evertake]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
