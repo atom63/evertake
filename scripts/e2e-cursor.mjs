@@ -1,5 +1,6 @@
-// The cursor stays in a zoomed shot, on both clocks: films a blank page with a real Director and checks where the
-// cursor was. Part of e2e.mjs; alone: `node -e "import('./scripts/e2e-cursor.mjs').then(m => m.checkCursorInShot())"`.
+// The cursor stays in a zoomed shot and catches a moving target, on both clocks: films a blank page with a real Director
+// and checks where the cursor was. Part of e2e.mjs; alone:
+// `node -e "import('./scripts/e2e-cursor.mjs').then(m => m.checkCursorInShot())"`.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,6 +41,33 @@ const cases = {
     await d.focus({ x: 200, y: 200 }, 1.44)
     await d.moveTo(200, 200)
     await d.hold(900)
+  },
+  // A dialog still sliding in when the cursor, right beside its controls, sets off: each is pressed where it ends up.
+  async late(d) {
+    const open = control =>
+      d.page.evaluate(html => {
+        document.body.innerHTML = `<div style="position:fixed;left:600px;top:400px">${html}</div>`
+        document.body.firstChild.animate([{ transform: 'translateY(60px)' }, {}], { duration: 700, easing: 'ease-out' })
+      }, control)
+    await d.moveTo(700, 480)
+    await open('<input id="field" style="width:200px;height:24px">')
+    await d.type(d.page.locator('#field'), 'typed', 20)
+    const typed = await d.page.locator('#field').inputValue()
+    if (typed !== 'typed') throw new Error(`late: the field got "${typed}"`)
+    await d.moveTo(700, 480)
+    await open('<input id="range" type="range" value="0" style="width:200px;height:24px;margin:0">')
+    await d.drag(d.page.locator('#range'), [0.5, 1], { msPerStop: 200, pause: 50 })
+    const value = await d.page.locator('#range').inputValue()
+    if (value !== '100') throw new Error(`late: the slider went to ${value}`)
+    // Hovering brings up a second element with the same text.
+    await d.page.evaluate(() => {
+      document.body.innerHTML = '<button>Export</button>'
+      const button = document.body.firstChild
+      button.onmouseenter = () => document.body.insertAdjacentHTML('beforeend', '<p>Export</p>')
+      button.onclick = () => (document.title = 'clicked')
+    })
+    await d.click(d.page.getByText('Export'))
+    if ((await d.page.title()) !== 'clicked') throw new Error('late: a tooltip kept the button from its click')
   },
 }
 

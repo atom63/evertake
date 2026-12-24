@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>evertake benchmark page</title>
+<!--
+  Ten seconds of ordinary interface motion that plays by itself, so every recorder films the same thing.
+  Everything on the page is a function of `frame`, the number of 1/60 s steps since start(). The strip at the bottom
+  writes that number in black and white cells, so a video shows which moments of the page it caught.
+  `?at=N` draws moment N and stops there: the reference picture. `?play=N` starts by itself N ms after loading.
+-->
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { width: 1920px; height: 1080px; overflow: hidden; background: #f4f4f2; color: #1c1c1a;
+         font: 16px/1.5 system-ui, 'Liberation Sans', Arial, sans-serif }
+  main { position: absolute; inset: 0 0 40px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; padding: 24px }
+  section { background: #fff; border-radius: 16px; box-shadow: 0 8px 30px #0002; overflow: hidden; position: relative; padding: 24px }
+  h2 { position: relative; z-index: 1; background: inherit; box-shadow: 0 -24px 0 24px #fff }
+  .drawer h2 { box-shadow: none }
+  .row { height: 72px; border-bottom: 1px solid #0001; display: flex; align-items: center; justify-content: space-between }
+  .row small { color: #6b6b66; font-size: 13px }
+  .card { position: absolute; left: 24px; right: 24px; height: 120px; border-radius: 12px; background: #fff; padding: 20px;
+          box-shadow: 0 2px 8px #0002, 0 0 0 1px #0001 }
+  .drawer { position: absolute; top: 24px; bottom: 64px; right: 0; width: 560px; background: #1c1c1a; color: #f4f4f2;
+            border-radius: 16px 0 0 16px; padding: 32px; box-shadow: 0 20px 80px #0006 }
+  #code { position: absolute; left: 0; bottom: 0; height: 40px; display: flex }
+  #code i { width: 60px; height: 40px }
+</style>
+<main>
+  <section><h2>Requests</h2><div id="list"></div></section>
+  <section id="cards"><h2>Roadmap</h2></section>
+  <section><h2>Votes this week</h2><svg id="chart" viewBox="0 0 540 700" width="540" height="700"></svg></section>
+</main>
+<div class="drawer" id="drawer"><h2>Text reminders</h2><p>Send a text the day before class. Nobody checks email on the way there.</p></div>
+<div id="code"></div>
+<script>
+  const FRAMES = 600
+  const BITS = 12
+  const $ = id => document.getElementById(id)
+  const words = ['Offer the waitlist by text', 'Repeat bookings', 'Two-way calendar sync', 'Apple Pay at checkout', 'Export to CSV', 'Dark mode']
+  $('list').innerHTML = Array.from({ length: 60 }, (_, i) => `<div class="row"><b>${words[i % 6]}</b><small>#${1000 + i} · ${(i * 37) % 90} votes</small></div>`).join('')
+  for (let i = 0; i < 5; i += 1) $('cards').insertAdjacentHTML('beforeend', `<div class="card"><b>${words[i]}</b><br><small>${(i * 53) % 80} people asked</small></div>`)
+  $('chart').innerHTML = Array.from({ length: 12 }, (_, i) => `<rect x="${i * 45}" width="33" rx="6" fill="#d9400f"/>`).join('')
+  // Black, white, 12 bits, then white, black: the outer cells tell a strip from anything else.
+  $('code').innerHTML = '<i></i>'.repeat(BITS + 4)
+  const wave = (f, period) => (1 - Math.cos((2 * Math.PI * f) / period)) / 2
+  function draw(frame) {
+    $('list').style.transform = `translateY(${-1800 * wave(frame, 600)}px)`
+    document.querySelectorAll('.card').forEach((card, i) => (card.style.top = `${80 + 140 * i + 180 * wave(frame + i * 30, 240)}px`))
+    document.querySelectorAll('rect').forEach((bar, i) => {
+      const height = 80 + 560 * wave(frame + i * 20, 180)
+      bar.setAttribute('height', height)
+      bar.setAttribute('y', 700 - height)
+    })
+    $('drawer').style.transform = `translateX(${600 * wave(frame, 300)}px)`
+    const cells = [0, 1, ...Array.from({ length: BITS }, (_, i) => (frame >> (BITS - 1 - i)) & 1), 1, 0]
+    ;[...$('code').children].forEach((cell, i) => (cell.style.background = cells[i] ? '#fff' : '#000'))
+  }
+  window.start = () => {
+    const from = performance.now()
+    const step = () => {
+      const frame = Math.min(FRAMES, Math.round(((performance.now() - from) * 60) / 1000))
+      draw(frame)
+      if (frame < FRAMES) requestAnimationFrame(step)
+    }
+    step()
+  }
+  const asked = new URLSearchParams(location.search)
+  draw(Number(asked.get('at') ?? 0))
+  if (asked.has('play')) setTimeout(start, Number(asked.get('play')))
+</script>

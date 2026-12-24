@@ -936,6 +936,33 @@ export class Director {
   /** Moves the cursor onto a target (scrolling it into view and into shot first). */
   async hover(target: Locator, options: { ax?: number; ay?: number } = {}) {
     await this.moveInShot(await this.center(target, options.ax, options.ay))
+    await this.catchUp(target, options)
+  }
+
+  /**
+   * Goes after a target that has moved from under the cursor since it was measured, as a control in a dialog that is
+   * still sliding in does. Returns whether it had to. One that is gone from the page is left alone, and so is one that
+   * hovering made ambiguous: a tooltip can repeat its button's text.
+   */
+  private async catchUp(target: Locator, { ax, ay }: { ax?: number; ay?: number } = {}) {
+    const box = await target.isVisible().then(seen => (seen ? target.boundingBox({ timeout: 1000 }) : null)).catch(() => null)
+    if (!box) return false
+    // The page counts the left and top edges as the target's, the right and bottom ones not.
+    const on = this.x >= box.x && this.y >= box.y && this.x < box.x + box.width && this.y < box.y + box.height
+    const aim = pointIn(box, ax, ay)
+    // On the target, or where the scene asked to be (`ax` and `ay` can point beside it).
+    if (on || Math.hypot(this.x - aim.x, this.y - aim.y) < 1) return false
+    await this.moveInShot(await this.center(target, ax, ay))
+    return true
+  }
+
+  /** Rests on a target before a press, until the camera has landed and the target stays under the cursor. */
+  private async settle(target: Locator, dwell: number, options?: { ax?: number; ay?: number }) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await this.wait(dwell)
+      await this.landed()
+      if (!(await this.catchUp(target, options))) return
+    }
   }
 
   private async moveInShot(point: Point, duration?: number) {
@@ -978,13 +1005,8 @@ export class Director {
 
   async click(target: Locator, options: { ax?: number; ay?: number; dwell?: number } = {}) {
     await this.hover(target, options)
-    await this.settledPress(options.dwell, () => this.note('click', target))
-  }
-
-  private async settledPress(dwell = 140, note?: () => Promise<void>) {
-    await this.wait(dwell)
-    await this.landed()
-    await note?.()
+    await this.settle(target, options.dwell ?? 140, options)
+    await this.note('click', target)
     await this.press()
   }
 
@@ -1076,7 +1098,9 @@ export class Director {
       throw new Error(`${select} has no option with the value ${JSON.stringify(value)}`)
     await this.hover(select)
     await select.evaluate(listScript)
-    await this.settledPress(140, () => this.note('select', select))
+    await this.settle(select, 140)
+    await this.note('select', select)
+    await this.press()
     const option = this.page.locator(`${NATIVE_LIST} [data-value=${JSON.stringify(value)}]`)
     // A long list shows the part with the option.
     await option.evaluate(row => {
@@ -1087,7 +1111,8 @@ export class Director {
     // Not `click()`: the list is fixed to the viewport, so scrolling the page would not bring it nearer.
     const box = await this.boxOf(option)
     await this.moveInShot({ x: box.x + Math.min(box.width / 2, 60), y: box.y + box.height / 2 })
-    await this.settledPress()
+    await this.settle(option, 140)
+    await this.press()
     // Close first, so the frame that shows the new value has no list over it.
     await this.page.evaluate(list => document.querySelector(list)?.remove(), NATIVE_LIST)
     await select.selectOption(value)
@@ -1107,12 +1132,12 @@ export class Director {
     const thumb = await firstPresent([this.ui.sliderThumb(slider)], slider)
     const track = await firstPresent([this.ui.sliderTrack(slider)], slider)
     await this.reveal(track)
-    const { x: from, y } = pointIn(await this.boxOf(thumb))
+    const start = pointIn(await this.boxOf(thumb))
+    this.keepInShot({ x: pointIn(await this.boxOf(track)).x, y: start.y })
+    await this.moveTo(start.x, start.y)
+    await this.settle(thumb, 160)
     const trackBox = await this.boxOf(track)
-    this.keepInShot({ x: pointIn(trackBox).x, y })
-    await this.moveTo(from, y)
-    await this.wait(160)
-    await this.landed()
+    const { y } = this
     await this.note('drag', track)
     // Every step of a drag re-renders; pace the drag as planned however long the renders take.
     await this.animate(async () => {
@@ -1153,8 +1178,7 @@ export class Director {
       point.x >= 0 && point.y >= 0 && point.x < this.viewport.width && point.y < this.viewport.height
     if (!('x' in target)) await this.visible(target)
     await this.hover(source, options.grab)
-    await this.wait(160)
-    await this.landed()
+    await this.settle(source, 160, options.grab)
     await this.note('drag', source)
     let point = await place()
     // The page re-renders all along a drag; pace it as planned however long that takes.
