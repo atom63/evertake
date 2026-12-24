@@ -36,6 +36,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `docs/` | the commands, config and action inputs, for people: update them with `src/cli.ts`, `src/config.ts` and `action.yml` |
 | `templates/`, `skills/` | what `init` copies into a project |
 | `examples/shortlist` | the example people see first: an app with a login, seed data, a board and shortcuts |
+| `bench/` | the README's frame-rate test: one self-playing page, filmed by evertake and other recorders, and its results |
 | `examples/basic` | one small page per feature, for the e2e test and the action's own run |
 
 ## Adding to the video's design

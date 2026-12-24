@@ -113,7 +113,7 @@ By default, evertake steps your page's clock and waits for each frame before fil
 
 On 2 cores, evertake still gets 60 and Playwright gets 33–38.
 
-The trade-off is time: a 12-second video takes evertake 43 seconds, and the others 12 to 37. [Run the test yourself](https://github.com/atom63/evertake/tree/main/bench)
+The trade-off is time: a 12-second video takes evertake 43 seconds, and the others 12 to 37. [Run the test yourself](https://github.com/atom63/evertake/blob/main/bench/run.mjs)
 
 ## What it can't do
 

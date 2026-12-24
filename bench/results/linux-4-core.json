@@ -1,0 +1,254 @@
+{
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "memoryGB": 16,
+    "os": "linux x64",
+    "node": "v22.24.0",
+    "chromium": "159.0.8154.112",
+    "ffmpeg": "6.1.1-3ubuntu5",
+    "date": "2026-12-23"
+  },
+  "results": [
+    {
+      "name": "evertake",
+      "what": "evertake, final quality",
+      "takes": [
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 44.3
+        },
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 43.5
+        },
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 43
+        }
+      ],
+      "sameMomentPercent": 100,
+      "ssim": 0.9917,
+      "megabytes": 1.9
+    },
+    {
+      "name": "record-video",
+      "what": "Playwright recordVideo",
+      "takes": [
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 12
+        },
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 12
+        },
+        {
+          "fps": 25,
+          "missing": 58,
+          "longestHoldMs": 50,
+          "seconds": 8.08,
+          "wallSeconds": 11.9
+        }
+      ],
+      "sameMomentPercent": 23.7,
+      "ssim": 0.9974,
+      "megabytes": 4.8
+    },
+    {
+      "name": "webm-25",
+      "what": "Playwright screencast, defaults",
+      "takes": [
+        {
+          "fps": 25,
+          "missing": 58.4,
+          "longestHoldMs": 50,
+          "seconds": 8,
+          "wallSeconds": 11.9
+        },
+        {
+          "fps": 24.9,
+          "missing": 58.4,
+          "longestHoldMs": 83,
+          "seconds": 8.03,
+          "wallSeconds": 12
+        },
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 12
+        }
+      ],
+      "sameMomentPercent": 29,
+      "ssim": 0.9977,
+      "megabytes": 4.9
+    },
+    {
+      "name": "webm-60",
+      "what": "Playwright screencast, fps 60, quality 100",
+      "takes": [
+        {
+          "fps": 42.9,
+          "missing": 28.3,
+          "longestHoldMs": 100,
+          "seconds": 8.05,
+          "wallSeconds": 15.6
+        },
+        {
+          "fps": 41.3,
+          "missing": 31.6,
+          "longestHoldMs": 100,
+          "seconds": 7.97,
+          "wallSeconds": 15.6
+        },
+        {
+          "fps": 42.3,
+          "missing": 29.3,
+          "longestHoldMs": 83,
+          "seconds": 8.03,
+          "wallSeconds": 15.4
+        }
+      ],
+      "sameMomentPercent": 31.2,
+      "ssim": 0.9982,
+      "megabytes": 12.2
+    },
+    {
+      "name": "mp4-60",
+      "what": "Playwright screencast, MP4, fps 60",
+      "takes": [
+        {
+          "fps": 44.5,
+          "missing": 26.2,
+          "longestHoldMs": 33,
+          "seconds": 7.98,
+          "wallSeconds": 13.4
+        },
+        {
+          "fps": 47.3,
+          "missing": 20.8,
+          "longestHoldMs": 33,
+          "seconds": 8.05,
+          "wallSeconds": 13.4
+        },
+        {
+          "fps": 45.2,
+          "missing": 23.9,
+          "longestHoldMs": 33,
+          "seconds": 8.1,
+          "wallSeconds": 13.2
+        }
+      ],
+      "sameMomentPercent": 15.2,
+      "ssim": 0.9991,
+      "megabytes": 4.6
+    },
+    {
+      "name": "clipwise",
+      "what": "clipwise, fps 30, preset archive",
+      "takes": [
+        {
+          "fps": 30,
+          "missing": 42.8,
+          "longestHoldMs": 33,
+          "seconds": 9.17,
+          "wallSeconds": 35.4
+        },
+        {
+          "fps": 30,
+          "missing": 41.8,
+          "longestHoldMs": 33,
+          "seconds": 9.33,
+          "wallSeconds": 36.5
+        },
+        {
+          "fps": 30,
+          "missing": 42.8,
+          "longestHoldMs": 33,
+          "seconds": 9.17,
+          "wallSeconds": 34.3
+        }
+      ],
+      "sameMomentPercent": 5.1,
+      "ssim": 0.9995,
+      "megabytes": 1.1
+    },
+    {
+      "name": "pagecast",
+      "what": "pagecast",
+      "takes": [
+        {
+          "fps": 25,
+          "missing": 58.4,
+          "longestHoldMs": 50,
+          "seconds": 8,
+          "wallSeconds": 18.7
+        },
+        {
+          "fps": 24.9,
+          "missing": 58.6,
+          "longestHoldMs": 83,
+          "seconds": 8,
+          "wallSeconds": 18
+        },
+        {
+          "fps": 25,
+          "missing": 58.4,
+          "longestHoldMs": 50,
+          "seconds": 8,
+          "wallSeconds": 18.5
+        }
+      ],
+      "sameMomentPercent": 31.9,
+      "ssim": 0.9962,
+      "megabytes": 1.1
+    },
+    {
+      "name": "playcast",
+      "what": "playcast",
+      "takes": [
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 11.8
+        },
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 11.8
+        },
+        {
+          "fps": 25,
+          "missing": 58.2,
+          "longestHoldMs": 50,
+          "seconds": 8.03,
+          "wallSeconds": 11.7
+        }
+      ],
+      "sameMomentPercent": 50.8,
+      "ssim": 0.9301,
+      "megabytes": 1
+    }
+  ]
+}

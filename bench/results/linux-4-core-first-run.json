@@ -1,0 +1,74 @@
+{
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "memoryGB": 16,
+    "os": "linux x64",
+    "node": "v22.24.0",
+    "chromium": "159.0.8154.112",
+    "ffmpeg": "6.1.1-3ubuntu5",
+    "date": "2026-12-23"
+  },
+  "results": [
+    {
+      "name": "mp4-60",
+      "what": "Playwright screencast, MP4, fps 60",
+      "takes": [
+        {
+          "fps": 45.7,
+          "missing": 23.7,
+          "longestHoldMs": 33,
+          "seconds": 8.03,
+          "wallSeconds": 12.8
+        },
+        {
+          "fps": 48.7,
+          "missing": 18.7,
+          "longestHoldMs": 33,
+          "seconds": 8.03,
+          "wallSeconds": 12.8
+        },
+        {
+          "fps": 47.5,
+          "missing": 20.4,
+          "longestHoldMs": 33,
+          "seconds": 8.07,
+          "wallSeconds": 13
+        }
+      ],
+      "sameMomentPercent": 14.3,
+      "ssim": 0.9991,
+      "megabytes": 4.6
+    },
+    {
+      "name": "evertake",
+      "what": "evertake, final quality",
+      "takes": [
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 41
+        },
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 41.6
+        },
+        {
+          "fps": 60,
+          "missing": 0,
+          "longestHoldMs": 17,
+          "seconds": 8.02,
+          "wallSeconds": 41
+        }
+      ],
+      "sameMomentPercent": 100,
+      "ssim": 0.9917,
+      "megabytes": 1.9
+    }
+  ]
+}
