@@ -12,6 +12,7 @@ import { launchChromium } from '../dist/setup.js'
 import { checkCameraInStep } from './e2e-camera.mjs'
 import { checkCursorInShot } from './e2e-cursor.mjs'
 import { checkPageStyles } from './e2e-styles.mjs'
+import { checkStartTimes } from './e2e-timeline.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const example = join(root, 'examples/basic')
@@ -167,6 +168,7 @@ const jobs = [
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
   checkPageStyles,
+  checkStartTimes,
   ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,
   longCaptions,

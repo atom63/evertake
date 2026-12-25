@@ -6,7 +6,9 @@
  * `window.__demoClock.pause()`; from then on time moves only when the director calls `advance(ms)`, which fires the
  * timers that fall due in order, moves every running CSS transition and Web Animation on by the same amount (the
  * document timeline itself is frozen through CDP), then runs the animation frame callbacks. A screenshot after
- * each `advance(1000 / fps)` is the frame for that moment, however long the page took to draw it.
+ * each `advance(1000 / fps)` is the frame for that moment, however long the page took to draw it. The page reads the
+ * frozen timeline's time, and its animations' `startTime`, on this clock too: Motion starts an animation at
+ * `performance.now()`, which the frozen timeline would never reach.
  *
  * The function is self-contained (no imports, no closures over this module), so its source can be sent to the
  * page as is, and the self-check can run it against a fake window.
@@ -43,6 +45,7 @@ export interface ClockWindow {
   requestAnimationFrame: (fn: (time: number) => void) => unknown
   cancelAnimationFrame: (id: unknown) => void
   document?: ClockRoot & {
+    timeline?: object
     querySelector?: (selector: string) => unknown
     addEventListener?: (type: string, listener: () => void, capture: boolean) => void
   }
@@ -51,6 +54,8 @@ export interface ClockWindow {
     takeRecords: () => unknown[]
   }
   visualViewport?: { pageLeft: number; pageTop: number } | null
+  Animation?: { prototype: object }
+  AnimationTimeline?: { prototype: object }
   __demoClock?: ClockControl
 }
 
@@ -193,6 +198,34 @@ export function installClock(win: ClockWindow) {
     return id
   }
   win.cancelAnimationFrame = id => void frames.delete(Number(id))
+
+  // The document timeline stands still while paused, so a time on it is as far behind the clock as `behind()` says.
+  // Both ways of reading it and the one way of writing it are moved by that much, or times copied from one to another
+  // would no longer agree. No other timeline is frozen, and a scroll timeline's times are percentages.
+  const frozen = win.document?.timeline
+  const timelineTime = win.AnimationTimeline && Object.getOwnPropertyDescriptor(win.AnimationTimeline.prototype, 'currentTime')
+  const startTime = win.Animation && Object.getOwnPropertyDescriptor(win.Animation.prototype, 'startTime')
+  if (frozen && timelineTime?.get && startTime?.get && startTime.set) {
+    const readTimeline = timelineTime.get
+    const { get: readStart, set: writeStart } = startTime
+    const behind = (timeline: unknown) => (paused && timeline === frozen ? virtual - Number(readTimeline.call(frozen)) : 0)
+    const moved = (time: unknown, by: number) => (typeof time === 'number' ? time + by : time)
+    Object.defineProperty(win.AnimationTimeline!.prototype, 'currentTime', {
+      ...timelineTime,
+      get(this: object) {
+        return moved(readTimeline.call(this), behind(this))
+      },
+    })
+    Object.defineProperty(win.Animation!.prototype, 'startTime', {
+      ...startTime,
+      get(this: { timeline: unknown }) {
+        return moved(readStart.call(this), behind(this.timeline))
+      },
+      set(this: { timeline: unknown }, time: unknown) {
+        writeStart.call(this, moved(time, -behind(this.timeline)))
+      },
+    })
+  }
 
   win.__demoClock = {
     now,
