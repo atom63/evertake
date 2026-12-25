@@ -52,7 +52,7 @@ import { addLookCaptions, lookLayout, renderLook, type ResolvedLook } from './lo
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
 import { listScript, NATIVE_LIST } from './native-select.ts'
-import { revealDelta, revealTarget, wheelMoved, wheelSteps } from './reveal.ts'
+import { revealDelta, revealTarget, scrollScript, wheelMoved, wheelSteps } from './reveal.ts'
 import { type ClickSound, clickTrack } from './sound.ts'
 import { specScript } from './spec.ts'
 
@@ -246,6 +246,7 @@ const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions
   layerScript,
   cursorScript(motion.ease.css, pointer),
   carryScript,
+  scrollScript,
 ]
 
 /** A caption card for one beat, on the screencast clock. */
@@ -269,6 +270,12 @@ const REAL_WORK_MS = 1000
 
 /** How long `reveal` waits, in real milliseconds, for a wheel's scroll to land before it films the frame. */
 const SCROLL_SETTLE_MS = 300
+
+/** How long after its last scroll the page counts as scrolling, and a press may take to start one, in seconds. */
+const SCROLL_GAP = 0.05
+
+/** How long a camera move waits for a page that keeps scrolling, in seconds. */
+const SCROLL_WAIT = 1.5
 
 /** How many wheel steps in a row may move nothing before `reveal` ends the gesture. */
 const STILL_STEPS = 4
@@ -341,6 +348,15 @@ export class Director {
   sideways = 0
   /** Until when the last caption has to stay up. What comes after it waits. */
   private readUntil = 0
+  /** When the page last got a press or a key, on the scene clock. */
+  private actedAt = -Infinity
+  /** How long the next camera move has waited for the page to stop scrolling. */
+  private heldBack = 0
+  /** When the last step began, in real milliseconds, and whether something scrolled in it, or could have begun to. */
+  private steppedAt = 0
+  private paced = false
+  /** When the page scrolled under a moving camera: zoom and position are out of step there. */
+  readonly slips: number[] = []
   readonly page: Page
   readonly viewport: Size
   readonly motion: CameraMotion
@@ -468,23 +484,60 @@ export class Director {
     await this.put(this.inShot({ x: this.x, y: this.y }, rest))
   }
 
+  /** Whether the page, or a large panel in it, is scrolling. */
+  private scrolling() {
+    return this.page.evaluate(gap => performance.now() - window.__demoScrolledAt < gap, SCROLL_GAP * 1000).catch(() => false)
+  }
+
+  /**
+   * Waits, filming, for a scroll the page does by itself to end, such as a smooth one after a click on a link: a target
+   * is measured where it stays, and the camera doesn't move on top of the scroll.
+   */
+  private async scrollEnded() {
+    for (const begin = this.now(); this.now() - begin < SCROLL_WAIT; ) {
+      if (this.now() >= this.actedAt + SCROLL_GAP && !(await this.scrolling())) return
+      if (this.stepped) await this.step()
+      else await this.wait(1000 / this.fps)
+    }
+  }
+
+  /** For each frame filmed while something scrolls: camera moves that have not begun wait, and one under way is noted. */
+  private holdCamera(frame: number) {
+    const now = this.now()
+    const next = this.moves.findIndex(move => move.start >= now - frame - 1e-6)
+    const from = next < 0 ? undefined : this.moves[next].start
+    if (from !== undefined && from <= now && this.heldBack < SCROLL_WAIT) {
+      const late = now + 1e-6 - from
+      this.heldBack += late
+      for (const move of this.moves.slice(next)) move.start += late
+      for (const beat of this.beats) if (beat.camera && beat.time >= from + this.motion.seconds - 1e-6) beat.time += late
+      return
+    }
+    const { legs, now: at } = this.cameraNow()
+    if (legs.some(leg => at > leg.start + 1e-6 && at < leg.start + leg.duration - 1e-6)) this.slips.push(now)
+  }
+
   /** The stepped clock: moves the page on one frame, then films it. */
   private async step(ms = 1000 / this.fps) {
     const t0 = performance.now()
+    // The browser scrolls smoothly in real time, whatever the page's clock says. A frame filmed sooner than that would
+    // stretch the scroll, and a draft films many times faster.
+    if (this.paced) await sleep(this.steppedAt + ms - t0)
+    this.steppedAt = performance.now()
     if (ms > 0) await this.goAlong()
     const advance = () => this.page.evaluate(
-      ([ms, x, y]) => {
+      ([ms, x, y, gap]) => {
         window.__demoCursorAt?.(x, y)
         const offset = window.__demoClock.advance(ms)
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
         const down = Boolean(document.querySelector('#demo-cursor[data-down]'))
-        return { offset, pressed, down }
+        return { offset, pressed, down, scrolling: performance.now() - window.__demoScrolledAt < gap }
       },
-      [ms, this.x, this.y] as const
+      [ms, this.x, this.y, SCROLL_GAP * 1000] as const
     )
     // A click that opens another page can take this one away mid-step: the frame is then the new page's.
-    const { offset, pressed, down } = await advance().catch(async (error: unknown) => {
+    const { offset, pressed, down, scrolling } = await advance().catch(async (error: unknown) => {
       if (!/context was destroyed|navigation|Cannot find context/i.test(String(error))) throw error
       await this.page.waitForLoadState('domcontentloaded')
       return advance()
@@ -496,7 +549,10 @@ export class Director {
       this.trail.push({ time: this.now(), x: this.x, y: this.y })
       // The frame about to be filmed is the first to show the press.
       if (pressed) this.presses.push(this.now())
+      if (scrolling) this.holdCamera(1 / this.fps)
+      else this.heldBack = 0
     }
+    this.paced = scrolling || this.now() < this.actedAt + SCROLL_GAP
     const t1 = performance.now()
     await this.shoot(offset, this.frameIndex % this.every === 0)
     this.timing.advance += t1 - t0
@@ -679,6 +735,8 @@ export class Director {
       try {
         if (this.cameraLeft() > 0) {
           this.down = await this.page.evaluate(() => Boolean(document.querySelector('#demo-cursor[data-down]')))
+          if (await this.scrolling()) this.holdCamera(REAL_FRAME)
+          else this.heldBack = 0
           await this.goAlong()
         }
         const { cssVisualViewport: v } = await cdp.send('Page.getLayoutMetrics')
@@ -766,8 +824,11 @@ export class Director {
 
   /** Films until the camera lands, so nothing is pressed while the picture is still moving. */
   private async landed() {
-    const left = this.cameraLeft()
-    if (left > 1e-3) await this.hold(left * 1000)
+    // Again if the move was held back meanwhile.
+    for (let left = this.cameraLeft(), least = 1e-3; left > least; left = this.cameraLeft(), least = 1 / this.fps)
+      // Part of a stretch that is kept at full length already, as in `read()`.
+      if (this.segments.at(-1)?.end === Infinity) await this.wait(left * 1000)
+      else await this.hold(left * 1000)
   }
 
   /** `point`, or the nearest place in the shot of the next frame (`keepCursorIn`). */
@@ -888,8 +949,10 @@ export class Director {
    * Scrolls a target into view with the wheel under the cursor, the way a person would. The edge margin
    * follows the viewport's height, and it stops as soon as a wheel moves nothing (a page or panel that can't
    * scroll), so a control near the bottom of a short panel is clicked at once. A target already in the viewport is
-   * left where it is when nothing around it scrolls: a wheel there would pan a canvas or a map. `ay` is the height in
-   * the target that matters when all of it can't be in view.
+   * left where it is when nothing around it scrolls: a wheel there would pan a canvas or a map. So is one that a
+   * pushed-in camera already shows. `ay` is the height in
+   * the target that matters when all of it can't be in view. A camera move under way lands first: a page that scrolls
+   * while the camera moves looks like a pan and a zoom out of step.
    */
   async reveal(target: Locator, ay = 0.5) {
     for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -899,14 +962,16 @@ export class Director {
       const delta = revealDelta(part, this.viewport.height)
       if (delta === 0) return
       const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
-      if (inView && !(await this.scrolls(target, delta))) return
+      if (inView && ((await this.shows(target, box, part)) || !(await this.scrolls(target, delta)))) return
       await this.read()
+      await this.landed()
       const hoverX = clamp(box.x + box.width / 2, 8, this.viewport.width - 8)
       // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
       const shot = shotRect(this.camera, this.viewport)
       const inset = (shot.bottom - shot.top) * 0.12
       const hoverY = clamp(this.viewport.height / 2, shot.top + inset, shot.bottom - inset)
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
+      await this.landed() // that can have re-aimed the camera
       // A little each frame, eased in and out, so the page glides. On the stepped clock the frame is filmed only once
       // the wheel has scrolled: Chromium scrolls on its compositor after the event returns, and a frame filmed at the
       // offset read before that would show the page shifted, with a strip of the ground at the window's edge. A gesture
@@ -928,6 +993,20 @@ export class Director {
       const after = await target.boundingBox()
       if (!after || !wheelMoved(box, after)) return
     }
+  }
+
+  /**
+   * The area a camera move is for, where it will be when the camera gets there: one out of view is scrolled in first.
+   * Otherwise the camera would aim at the edge of the page, and the click after it would scroll the page mid-move.
+   */
+  private async bringIn(target: Locator) {
+    const box = await this.boxOf(target)
+    const part = revealTarget(box, this.viewport.height)
+    if (part.y >= 0 && part.y + part.height <= this.viewport.height) return box
+    // No scroll brings in what is fixed to the window, such as a toast still sliding in.
+    if (await this.pinned(target)) return box
+    await this.reveal(target)
+    return this.boxOf(target)
   }
 
   /**
@@ -972,8 +1051,31 @@ export class Director {
     await this.page.mouse.wheel(0, delta)
   }
 
+  /** Whether a pushed-in camera has a target in its shot, with nothing over it (a fixed header) and not cut off by its panel. */
+  private async shows(target: Locator, box: Box, { y, height }: { y: number; height: number }) {
+    const shot = shotRect(this.camera, this.viewport)
+    if (this.camera.zoom <= 1.001 || y < shot.top || y + height > shot.bottom) return false
+    return target.evaluate(
+      (element, points) => points.every(([x, y]) => element.contains(document.elementFromPoint(x, y))),
+      [y + 1, y + height / 2, y + height - 1].map(at => [box.x + box.width / 2, at])
+    )
+  }
+
+  /** Whether the target is fixed to the window, such as a toast or a dialog, with no panel around it that scrolls. */
+  private pinned(target: Locator) {
+    return target.evaluate(element => {
+      for (let el: Element | null = element; el; el = el.parentElement) {
+        const { position, overflowY } = getComputedStyle(el)
+        if (el !== element && /auto|scroll|overlay/.test(overflowY) && el.scrollHeight > el.clientHeight) return false
+        if (position === 'fixed') return true
+      }
+      return false
+    })
+  }
+
   /** Whether the page, or a panel the target sits in, can still scroll that way. */
-  private scrolls(target: Locator, delta: number) {
+  private async scrolls(target: Locator, delta: number) {
+    if (await this.pinned(target)) return false
     return target.evaluate((element, delta) => {
       const room = (el: Element) => (delta > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop) > 1
       const root = document.scrollingElement
@@ -1042,9 +1144,11 @@ export class Director {
   /** Presses and releases the mouse where the cursor is. */
   async press() {
     await this.read()
+    await this.landed()
     await this.page.mouse.down()
     await this.wait(90)
     await this.page.mouse.up()
+    this.actedAt = this.now()
   }
 
   /** Notes a control about to be pressed, and how it looks in the shot. */
@@ -1093,6 +1197,7 @@ export class Director {
     else {
       await this.read()
       await this.visible(target)
+      await this.reveal(target) // or the browser jumps to it
       await target.focus()
     }
     await this.page.keyboard.press('ControlOrMeta+A')
@@ -1105,6 +1210,7 @@ export class Director {
       }
       return (text.length * delay) / 1000
     })
+    this.actedAt = this.now()
   }
 
   /**
@@ -1117,6 +1223,7 @@ export class Director {
     const keys = parseKeys(combo)
     const caps = options.show === false ? [] : keyCaps(parseKeys(options.show ?? combo))
     await this.read()
+    await this.landed()
     const start = this.now()
     this.beats.push({ time: start, what: `key ${combo}` })
     if (caps.length) {
@@ -1132,6 +1239,7 @@ export class Director {
     await this.wait(110)
     const up = next()
     for (const key of [...keys].reverse()) await this.page.keyboard.up(key)
+    this.actedAt = this.now()
     if (caps.length) this.keys.push({ caps, start, down, up })
   }
 
@@ -1219,6 +1327,7 @@ export class Director {
         planned += options.pause ?? 260
       }
       await this.page.mouse.up()
+      this.actedAt = this.now()
       return planned / 1000
     })
   }
@@ -1266,6 +1375,7 @@ export class Director {
       planned += await this.moveInShot(point, options.ms ?? 900)
       await this.wait(pause)
       await this.page.mouse.up()
+      this.actedAt = this.now()
       return planned / 1000
     })
     await this.putDown()
@@ -1306,6 +1416,7 @@ export class Director {
       return (ms + pause) / 1000
     })
     await this.dragFiles('drop')
+    this.actedAt = this.now()
     this.beats.push({ time: this.now(), what: `drop files on ${target}` })
     this.files = undefined
     await this.putDown()
@@ -1420,12 +1531,14 @@ export class Director {
   /**
    * Moves the camera onto a target: a locator, a selector or a viewport point. `shot` says how close; the movement style has the zoom for
    * it, and a target too big for that gets a wider shot, so it is never cut off. A number is an exact zoom with no such
-   * check, for a shot no name gives; `verifyMotion` flags it.
+   * check, for a shot no name gives; `verifyMotion` flags it. A target out of view is scrolled in before the camera moves.
    */
   async focus(to: Locator | string | Point, shot: ShotName | number = 'close') {
     const target = typeof to === 'string' ? this.page.locator(to).first() : to
-    if (!('x' in target)) await this.visible(target)
-    this.shootAt('x' in target ? { ...target, width: 0, height: 0 } : await this.boxOf(target), shot)
+    if ('x' in target) return this.shootAt({ ...target, width: 0, height: 0 }, shot)
+    await this.visible(target)
+    await this.scrollEnded()
+    this.shootAt(await this.bringIn(target), shot)
   }
 
   private shootAt(area: Box, shot: ShotName | number) {
@@ -1443,7 +1556,8 @@ export class Director {
    * Frames the union of some page regions, measured live so the shot follows the layout. A part counts on both
    * axes, or only on one (a full-height side panel widens the shot but must not stop the push-in). `shot` is the
    * closest it gets (default `medium`); regions too big for that get a wider one. With `pad` or `max` in its place, the
-   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that.
+   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that. When all of them are out of
+   * view, the first is scrolled in before the camera moves.
    */
   async frame(parts: (string | FramePart)[], shot: ShotName | { pad?: number; max?: number } = 'medium') {
     const regions = parts.map(raw => {
@@ -1453,6 +1567,13 @@ export class Director {
     // Right after a click the page the parts are on may not be there yet.
     const there = async () => (await Promise.all(regions.map(({ target }) => target.isVisible()))).some(Boolean)
     await this.until(there, `frame: none of ${regions.map(({ at }) => at).join(', ')} is on the page`)
+    await this.scrollEnded()
+    // All of it above or below the window: scroll its first part in. With a part in view the page stays: moving the cursor
+    // to scroll could close a menu that is open only while hovered.
+    const boxes = await Promise.all(regions.map(({ target }) => target.isVisible().then(seen => (seen ? target.boundingBox() : null))))
+    const first = boxes.findIndex(Boolean)
+    if (boxes.every(box => !box || box.y >= this.viewport.height || box.y + box.height <= 0) && first >= 0)
+      await this.bringIn(regions[first].target)
     const xs: number[] = []
     const ys: number[] = []
     for (const { at, axis, target } of regions) {
@@ -1498,10 +1619,10 @@ export class Director {
     }
     // Point to point: a new move waits for the previous one to land.
     const last = this.moves.at(-1)
-    const start = Math.max(this.now(), this.readUntil, last ? last.start + this.motion.seconds + dwell : 0)
+    const start = Math.max(this.now(), this.readUntil, this.actedAt + SCROLL_GAP, last ? last.start + this.motion.seconds + dwell : 0)
     this.moves.push({ start, ...shot })
     this.camera = shot
-    this.beats.push({ time: start + this.motion.seconds, what: `camera lands, ${this.shotName()}` })
+    this.beats.push({ time: start + this.motion.seconds, what: `camera lands, ${this.shotName()}`, camera: true })
   }
 
   // ---------- Output ----------
@@ -1513,6 +1634,10 @@ export class Director {
     this.endCard(this.notes.at(-1))
     await this.read()
     if (this.stepped) await this.landed()
+    if (this.slips.length)
+      console.warn(
+        `! the page scrolled while the camera was moving, at ${this.slips[0].toFixed(1)} s: put the scroll before the camera call, or a hold() between them`
+      )
     if (!this.stepped) {
       const ages = await this.takePresses()
       this.presses.push(...ages.map(age => this.now() - age))

@@ -11,6 +11,8 @@ declare global {
     __demoCursorAt?: (x: number, y: number) => void
     /** Mouse presses since the director last looked, on the page's clock. */
     __demoPresses?: number[]
+    /** When something large on the page last scrolled, on the page's clock. */
+    __demoScrolledAt: number
     __demoNote: {
       measure: (text: string, sizes: NoteSizes) => { width: number; height: number; lines: number }
       show: (text: string, sizes: NoteSizes, layout: AnnotationLayout) => void

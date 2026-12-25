@@ -56,3 +56,37 @@ export function revealTarget(box: { y: number; height: number }, viewportHeight:
 export function wheelMoved(before: { y: number }, after: { y: number }): boolean {
   return Math.abs(after.y - before.y) >= 1
 }
+
+/**
+ * Notes in the page, on its clock, when it or a panel in it last scrolled: one in a frame of the same site or in a shadow
+ * root too, if it takes up a twentieth of the window or more. One that has scrolled for 1.5 s without a rest, such as a
+ * ticker, is part of the picture, and nothing waits for it.
+ */
+export const scrollScript = `
+(() => {
+  if (window.__demoScrolledAt !== undefined) return
+  window.__demoScrolledAt = -Infinity
+  let top = window
+  try { if (window.top.__demoScrolledAt !== undefined) top = window.top } catch {}
+  const runs = new WeakMap()
+  const onScroll = event => {
+    const target = event.composedPath()[0]
+    const box = target === document ? document.documentElement : target
+    if (box.clientWidth * box.clientHeight < (top.innerWidth * top.innerHeight) / 20) return
+    const now = top.performance.now()
+    const last = runs.get(target)
+    const from = last && now - last.at < 100 ? last.from : now
+    runs.set(target, { from, at: now })
+    if (target !== top.document && now - from > 1500) return
+    top.__demoScrolledAt = now
+  }
+  document.addEventListener('scroll', onScroll, true)
+  // A scroll in a shadow root doesn't reach the document.
+  const attach = Element.prototype.attachShadow
+  Element.prototype.attachShadow = function (options) {
+    const root = attach.call(this, options)
+    root.addEventListener('scroll', onScroll, true)
+    return root
+  }
+})()
+`

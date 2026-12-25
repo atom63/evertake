@@ -9,6 +9,7 @@ import { bandHeight, frameLayout } from '../dist/index.js'
 import { lookLayout, lookPage, renderLook, STAGES } from '../dist/look.js'
 import { LOOKS } from '../dist/looks/index.js'
 import { launchChromium } from '../dist/setup.js'
+import { checkCameraInStep } from './e2e-camera.mjs'
 import { checkCursorInShot } from './e2e-cursor.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -164,6 +165,7 @@ const jobs = [
   // At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
+  ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,
   longCaptions,
   () => run(['--preview', '--style', 'spec', 'rings']),
@@ -172,6 +174,7 @@ const jobs = [
 ]
 // By themselves: they run in real time.
 await checkCursorInShot(['slowmo'])
+await checkCameraInStep(['slowmo'])
 await slowmo()
 const lanes = Math.max(1, Math.floor(availableParallelism() / 2))
 await Promise.all(

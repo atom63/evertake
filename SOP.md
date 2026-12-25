@@ -249,7 +249,10 @@ the style, a scene's own `movement` goes over it, and `--movement` over both.
 - **Nothing is cut off.** A target too big for its shot gets the next zoom down the ladder (2.49, 2.07, 1.73, 1.44, 1.2)
   that shows all of it, or the full frame. It is measured once, when the move is asked for: for a panel that grows while
   you type, `focus()` the field first and the whole panel after.
-- **Presses wait for the camera** to land, in every style.
+- **Presses and keys wait for the camera** to land, in every style.
+- **The page and the camera take turns.** A target out of view is scrolled in before the camera moves, and a camera move
+  waits for a scroll the page does by itself, such as a smooth one after a click. When the page scrolls under a moving
+  camera all the same (the scene's own `scrollTo`, a scroll that comes late), evertake says when: put a `hold()` between them.
 - **Your own style.** Put a `Movement` in `movements` and name it in `movement`. Build it from the exported tokens
   (`ZOOM`, `MOVE`, `DWELL`, `PAD`, `REAIM`).
 - **Your app's curve.** `motion` goes over the style's curve and length; the shots, stays and room stay the style's.
@@ -434,7 +437,7 @@ radius or a font weight, can fall below what compression alone does, and then co
 | `select(select, value)` | Opens a select and clicks the option with that value: a native `<select>` by its locator, or a custom one by its trigger or the trigger's id. The browser's own list can't be filmed, so evertake draws one in its place. |
 | `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
 | `hover(locator)` / `press()` / `moveTo(x, y, ms)` | The parts of a click, and a bare cursor move. |
-| `reveal(locator)` | Wheel-scrolls until the target is in view, easing in and out a little each frame. `click`, `type` and `drag` do this. |
+| `reveal(locator)` | Wheel-scrolls until the target is in view, easing in and out a little each frame, once the camera has landed. `click`, `type` and `drag` do this, and `focus` and `frame` do when the target is out of view. |
 | `hold(ms)` | An intentional pause, kept at full length in the video. |
 | `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
 | `focus(locator, selector or {x, y}, shot)` | Camera move to a target: `medium`, `close` (default) or `detail`, wider when the target is too big for it. See "Camera movement". |
