@@ -145,7 +145,7 @@ export const annotationScript = (ease: string) => `
     return layer
   }
   const clear = () => {
-    for (const old of document.querySelectorAll('.demo-note:not([data-out])')) {
+    for (const old of window.__demoLayer.querySelectorAll('.demo-note:not([data-out])')) {
       old.dataset.out = ''
       setTimeout(() => old.remove(), 200)
     }

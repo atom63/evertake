@@ -179,7 +179,6 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       @keyframes demo-ripple { from { transform: scale(.15); opacity: .45 } 40% { opacity: .3 } to { transform: scale(1); opacity: 0 } }
       @keyframes demo-ink { from { transform: scale(0) } to { transform: scale(1) } }
       @keyframes demo-ink-out { 0%, 45% { opacity: .28 } 100% { opacity: 0 } }
-      * { cursor: none !important; caret-animation: manual; }
   `
   return `
 (() => {
@@ -188,6 +187,8 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
   const o = ${JSON.stringify(setup)}
   const install = () => {
     window.__demoStyle(${JSON.stringify(css)})
+    document.documentElement.appendChild(document.createElement('style')).textContent =
+      '* { cursor: none !important; caret-animation: manual; }'
     // A pale colour gets a dark outline and dark letters.
     const pale = (${lightness})(o.color) > 0.7
     const cursor = window.__demoDraw('', o.html)
@@ -244,7 +245,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       if (pinned) { const box = cursor.getBoundingClientRect(); x = box.left; y = box.top }
       cursor.setAttribute('data-down', '')
       stir()
-      if (o.click !== 'none') press(x, y, e.target)
+      if (o.click !== 'none') press(x, y, e.composedPath()[0])
       // For the click sound: the director collects these, so a press sounds exactly when it shows.
       window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
     }, true)

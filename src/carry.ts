@@ -31,19 +31,21 @@ export const carryScript = `
     \`)
     styled = true
   }
-  let carried // { el, dx, dy }: the picture, and the cursor's place in it
+  let carried // { el, card, dx, dy }: the picture, the copy of the page's element in it, and the cursor's place in it
   let x = 0, y = 0
   const place = () => {
     if (carried) carried.el.style.transform = 'translate(' + (x - carried.dx) + 'px,' + (y - carried.dy) + 'px)'
   }
-  const drop = () => { carried?.el.remove(); carried = undefined }
+  const drop = () => { carried?.el.remove(); carried?.card?.remove(); carried = undefined }
   const show = (kind, content, dx, dy) => {
     drop()
     style()
-    const el = window.__demoDraw('demo-carry', typeof content === 'string' ? content : '')
+    const card = typeof content === 'string' ? undefined : content
+    const el = window.__demoDraw('demo-carry', card ? '<slot></slot>' : content)
     el.dataset.kind = kind
-    if (typeof content !== 'string') el.append(content)
-    carried = { el, dx, dy }
+    // The copy stays the page's: its ::before and ::after come from the page's styles.
+    if (card) window.__demoLayer.host.append(card)
+    carried = { el, card, dx, dy }
     place()
   }
   /** A copy that looks the same outside its place in the page: every computed style is written onto it. */

@@ -6,6 +6,8 @@ import type { ClockControl } from './clock.ts'
 declare global {
   interface Window {
     __demoClock: ClockControl
+    /** What evertake draws in the page is in here, out of reach of the page's styles (`layer.ts`). */
+    __demoLayer: ShadowRoot
     __demoTimeScale: (k: number) => void
     __demoCarry?: CarryControl
     __demoCursorAt?: (x: number, y: number) => void

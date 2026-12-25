@@ -11,6 +11,7 @@ import { LOOKS } from '../dist/looks/index.js'
 import { launchChromium } from '../dist/setup.js'
 import { checkCameraInStep } from './e2e-camera.mjs'
 import { checkCursorInShot } from './e2e-cursor.mjs'
+import { checkPageStyles } from './e2e-styles.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const example = join(root, 'examples/basic')
@@ -67,7 +68,7 @@ const strict = async page => {
 }
 const press = async d => {
   await d.click(d.page.locator('button'))
-  const drawn = await d.page.evaluate(() => getComputedStyle(document.querySelector('#demo-cursor')).position)
+  const drawn = await d.page.evaluate(() => getComputedStyle(window.__demoLayer.querySelector('#demo-cursor')).position)
   if (drawn !== 'fixed') throw new Error("the page's policy kept the cursor's styles out")
 }
 // A list that scrolls beside others, in a page that scrolls too: only the one with the target may move, at any camera.
@@ -165,6 +166,7 @@ const jobs = [
   // At full quality, where the page's pixel ratio is 2: the scene checks it stays 2, across two pages.
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
+  checkPageStyles,
   ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,
   longCaptions,

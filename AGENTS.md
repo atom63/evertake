@@ -11,7 +11,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/movement.ts` | camera movement styles, the tokens they are built from, and how a shot is fitted to its target |
 | `src/camera.ts`, `src/motion.ts` | a camera move and the curves, and the ffmpeg filter that renders it |
 | `src/captions.ts`, `src/annotate.ts` | caption bands, SRT, reading time; annotation bubbles |
-| `src/layer.ts` | the top-layer element that holds everything evertake draws in the page, and the one way in: `__demoStyle(css)` and `__demoDraw(className, html)` |
+| `src/layer.ts` | the top-layer element that holds everything evertake draws in the page, a shadow root so that no page style reaches it, and the one way in: `__demoStyle(css)` and `__demoDraw(className, html)` |
 | `src/spec.ts` | the spec style's marks: outlines and measurements |
 | `src/globals.d.ts` | types for the functions evertake puts on the page's `window` |
 | `src/draw.ts` | what everything drawn around the page shares: boxes, type faces, HTML escaping, a blank page to draw on |
