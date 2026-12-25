@@ -788,7 +788,7 @@ export class Director {
         }
         const { cssVisualViewport: v } = await cdp.send('Page.getLayoutMetrics')
         const shot = this.shotOptions({ x: v.pageX, y: v.pageY }, scale, WIDE)
-        const { data } = await cdp.send('Page.captureScreenshot', shot)
+        const { data } = await this.screenshot(shot)
         const done = this.now()
         // Keep frames quick: a slow one lowers the scale, quick ones let it climb back.
         if (done - requested > 0.09) this.budget = Math.max(1, scale * 0.8)

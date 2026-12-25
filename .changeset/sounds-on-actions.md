@@ -9,4 +9,4 @@ your own. They are mixed with the click sound into one track, turned down where 
 scene. Videos without sounds are unchanged.
 
 With `clock: 'slowmo'`, the picture no longer falls behind the sound where a page is captured more than a thousand times a
-second of video.
+second of video. A click that leaves the page no longer stops such a recording for minutes.
