@@ -1922,7 +1922,13 @@ export class Director {
     for (const warning of captionWarnings(spoken)) console.warn(`  ${warning}`)
     const { clickSound, clicks, sounds, cues } = this
     const audio = soundTrack({ clickSound, clicks, sounds, cues }, end, join(dir, 'sound.wav'), graph.count)
-    const pictures = (await cutting) ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
+    const all = (await cutting) ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
+    // The list holds a picture for a millisecond at least, and in real time a small page is captured faster than that:
+    // each one too many would push the rest of the video back. Of those too close, the last one stays.
+    const pictures = all.reduceRight<typeof all>(
+      (kept, picture) => (kept.length && kept[0].time - picture.time < 0.001 ? kept : [picture, ...kept]),
+      []
+    )
     writePictureList(
       list,
       pictures.map(({ file, time }, i) => ({ file, seconds: Math.max((pictures[i + 1]?.time ?? end) - time, 0.001) }))

@@ -30,7 +30,7 @@ snap() // while the page loads: heard only when that is filmed
 </script>`
 
 /** Records it, and returns when the picture flips and when the track has a peak, both in seconds. */
-async function record(clock, run, captions = false) {
+async function record(clock, run, { captions = false, slowmo } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'evertake-sounds-'))
   const server = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE))
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -45,19 +45,13 @@ async function record(clock, run, captions = false) {
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     const d = new Director(page, dir, {
       clock,
+      slowmo,
       captions,
       pointer: { click: 'none' },
       cursor: { x: 200, y: 150 },
       sounds: { snap: join(dir, 'snap.wav') },
       capture: { width: SIZE.width, maxScale: 1 },
     })
-    const shots = []
-    const keep = d.keep.bind(d)
-    d.keep = (data, time, scale, moving) => {
-      const n = d.frames.length
-      keep(data, time, scale, moving)
-      shots.push([time.toFixed(3), scale.toFixed(2), data.length, d.frames.length > n ? 'K' : '-', (d.now() - time).toFixed(3)].join('/'))
-    }
     await d.start()
     await run(d, page)
     const file = join(dir, 'out.mp4')
@@ -67,10 +61,6 @@ async function record(clock, run, captions = false) {
     const grey = read('-vf', 'crop=iw/4:ih/4:iw*3/4:ih/4,scale=1:1:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo')
     const flips = []
     for (let i = 1; i < grey.length; i += 1) if (grey[i] > 127 !== grey[i - 1] > 127) flips.push(i / FPS)
-    if (clock === 'slowmo')
-      for (const [i, cue] of d.sounded.entries())
-        console.log(`cue ${cue.time.toFixed(3)} -> ${d.cues[i].time.toFixed(3)}:`, shots.filter(shot => Math.abs(parseFloat(shot) - cue.time - 0.03) < 0.05).join(' '))
-    if (clock === 'slowmo') console.log('flips', flips.map(t => t.toFixed(3)).join(), (await import('node:fs')).readFileSync(join(dir, 'frames/list.txt'), 'utf8').match(/duration.*/g).join(' ').slice(0, 3000))
     const pcm = hasSound(file) ? read('-map', '0:a', '-f', 's16le') : Buffer.alloc(0)
     const peaks = []
     for (let i = 0; i < pcm.length / 2; i += 1)
@@ -124,7 +114,7 @@ export async function checkSounds(clock = 'frames') {
   const late = clock === 'frames' ? 0.001 : 2 / FPS
   for (let i = 0; i < 5; i += 1)
     if (!(Math.abs(peaks[i] - flips[i]) <= late)) failures.push(`action ${i + 1} is seen at ${flips[i]} s and heard at ${peaks[i]} s`)
-  const rest = await record(clock, apart, {})
+  const rest = await record(clock, apart, { captions: {} })
   // What a scene does between two frames shows on the next one; a delay ends on its own.
   const off = [rest.peaks[0] - rest.flips[0], rest.flips[1] - rest.peaks[1] - 1 - 1 / FPS]
   if (!off.every(by => Math.abs(by) <= (clock === 'frames' ? 0.001 : 0.1)))
@@ -134,6 +124,18 @@ export async function checkSounds(clock = 'frames') {
     if (!first.pcm.equals(second.pcm)) failures.push(`another run sounds different: ${say(peaks)}, then ${say(second.peaks)}`)
     const quiet = await record(clock, d => d.hold(200))
     if (quiet.pcm.length) failures.push('a scene without sounds has a track')
+  }
+  if (clock === 'slowmo') {
+    // A small page is captured faster than the list of pictures can hold; the picture must not fall behind for it.
+    const dense = async d => {
+      for (let i = 0; i < 2; i += 1) {
+        await d.hold(300)
+        await d.press()
+      }
+      await d.hold(200)
+    }
+    const { flips, peaks } = await record(clock, dense, { slowmo: 16 })
+    if (!(Math.abs(peaks[1] - flips[1]) <= late)) failures.push(`captured fast: flips ${say(flips)}, sounds ${say(peaks)}`)
   }
   const wrong = await record(clock, async (d, page) => {
     await page.evaluate(() => window.evertake.sound('snpa'))
