@@ -50,7 +50,7 @@ import { BUILT_IN_STYLES, type DemoConfig, type RunningServer } from './config.t
 import { type ClickEffect, type CursorOptions, cursorScript, type CursorSize, type CursorStyle } from './cursor.ts'
 import { DRAFT_EVERY, draftProblems, PHONE_WIDTH } from './draft.ts'
 import { Director, type DirectorOptions, type Scene, SkipScene } from './director.ts'
-import { coverOf, ffmpeg, hasFfmpeg } from './ffmpeg.ts'
+import { addSilence, coverOf, ffmpeg, hasFfmpeg, hasSound } from './ffmpeg.ts'
 import { type FrameStyle, resolveFrame } from './frame.ts'
 import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
@@ -72,7 +72,7 @@ import {
   readPackageJson,
 } from './setup.ts'
 import { makeSheet } from './sheet.ts'
-import { loadClickSound } from './sound.ts'
+import { loadClickSound, loadSound } from './sound.ts'
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -342,8 +342,9 @@ async function record() {
   // --click-sound turns the sound on, with the config's file and volume when it has them.
   const clickSound = config.clickSound || flags['click-sound']
   loadClickSound(clickSound) // fails early on a missing or unreadable file
-  const { ui, fps, slowmo, clock, maxStall } = config
-  const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound }
+  const { ui, fps, slowmo, clock, maxStall, sounds } = config
+  for (const name of Object.keys(sounds ?? {})) loadSound(name, sounds)
+  const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound, sounds }
   const fileOf = style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
   /** A draft's storyboard; its beats and what to fix, as lines to print. */
@@ -487,10 +488,19 @@ async function record() {
     // The reel joins this run's videos in scene order; they share encoder settings, so the picture is not
     // re-encoded.
     const list = join(workRoot, 'reel.txt')
-    writeFileSync(list, recorded.map(file => `file '${file}'`).join('\n'))
+    // A sound track must run through all of them: a video without one gets silence.
+    const audible = recorded.map(hasSound)
+    const heard = audible.includes(true)
+    const chapters = recorded.map((file, i) => {
+      if (!heard || audible[i]) return file
+      const silent = join(workRoot, `reel-${i}.mp4`)
+      addSilence(file, silent)
+      return silent
+    })
+    writeFileSync(list, chapters.map(file => `file '${file}'`).join('\n'))
     // Copied AAC adds its encoder's padding at every join, so later chapters' clicks came late: join the decoded
     // sound on the videos' own times instead.
-    const sound = clickSound ? ['-af', 'aresample=async=1:min_hard_comp=0.001', '-c:a', 'aac', '-b:a', '160k'] : []
+    const sound = heard ? ['-af', 'aresample=async=1:min_hard_comp=0.001', '-c:a', 'aac', '-b:a', '160k'] : []
     ffmpeg('-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', ...sound, '-movflags', '+faststart', reel)
     console.log(`✓ reel: ${reel} (${recorded.length} videos)`)
   }

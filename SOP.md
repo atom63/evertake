@@ -172,12 +172,42 @@ The **cursor** has four settings that combine freely, in `cursor` or by flag:
 
 `color` paints all of it. `cursorColor` and `cursorLabel` still work, short for `cursor: { color, name }`.
 
-Videos have no audio track unless you ask for the click sound: `--click-sound` for one run, or `clickSound: true`
+Videos have no audio track unless something plays a sound (next section) or you ask for the click sound: `--click-sound` for one run, or `clickSound: true`
 in the config. Every mouse press sounds once (`click`, `type`, `select`, the start of a `drag`, and
 `page.mouse.down()`), on the frame where its ring appears. Use your own sound with `clickSound: 'click.wav'` (any
 format ffmpeg reads; the path starts at the folder you run evertake in) and set its peak level with
 `{ file, volume }`, up to 1 (default 0.5). The silence a recording opens with is cut for you. The built-in click is
 computed by evertake, so there is no licence to check. A GIF and the pull request comparisons stay silent.
+
+### Sounds on actions
+
+Something that happens on the page can have its own sound: a card flies off, a part snaps on, a device starts. Ask for it
+where it happens, in the page:
+
+```js
+window.evertake?.sound('thunk') // window.evertake exists only while evertake films
+window.evertake?.sound('rattle', { volume: 0.2, delay: 0.03 })
+```
+
+The sound's first peak lands on the frame that shows the action, and stays on it when the scene changes. For a page you
+don't edit, listen from the scene, before the click:
+
+```ts
+await button.evaluate(el => el.addEventListener('click', () => (window as any).evertake.sound('thunk'), { once: true }))
+await d.click(button)
+```
+
+`await d.sound('whoosh')` in a scene plays one at that point of the script, on the next frame. `d.click()` moves the cursor
+first, so a `d.sound()` before it is heard before the press.
+
+- Built in, computed by evertake: `whoosh`, `thunk`, `metal`, `rattle`, `boot`.
+- Your own, in the config: `sounds: { snap: 'snap.wav', hum: { file: 'hum.mp3', volume: 0.3 } }`. The path starts at the
+  folder you run evertake in, the silence a file opens with is cut, and its first ten seconds play.
+  `{ thunk: { volume: 0.3 } }` changes a built-in one's level.
+- `volume` is the peak level, up to 1 (default 0.5); `delay` is in seconds; `pitch` 1.1 plays it a little higher and
+  faster, so that three knocks in a row are not the same knock.
+- A name that doesn't exist fails the scene. Sounds on top of each other are turned down where they would clip.
+- In TypeScript, declare it once: `declare global { interface Window { evertake?: import('evertake').PageApi } }`.
 
 A scene that throws is skipped, leaves `demos/<scene>.failed.png`, and makes the run exit 1. A scene's
 `setup` can `throw new SkipScene('why')` when the build has no such feature; that is not a failure.

@@ -33,6 +33,19 @@ export function probe(file: string) {
   return { width, height, seconds: Number(format.duration), fps: frames / per }
 }
 
+/** Whether a video has a sound track. */
+export const hasSound = (file: string) =>
+  execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], {
+    encoding: 'utf8',
+  }).trim() !== ''
+
+/** Copies a video to `outFile` with a silent sound track, like the one evertake gives a video. */
+export const addSilence = (file: string, outFile: string) =>
+  ffmpeg(
+    ...['-i', file, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', probe(file).seconds.toFixed(3)],
+    ...['-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', outFile]
+  )
+
 /**
  * The ffmpeg option that reads a filtergraph from a file. FFmpeg 7 reads any option's value from a file as
  * `-/<option> <file>`; later builds no longer have `-filter_complex_script`, which builds before 7 still need.

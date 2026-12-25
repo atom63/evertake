@@ -24,7 +24,8 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/cursor.ts` | the cursor: pointers, sizes, press effects, name and avatar |
 | `src/frame.ts` | plain frames in place of a look (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
 | `fonts/` | the looks' typefaces (woff2, SIL OFL; keep each licence file) |
-| `src/sound.ts` | the optional click sound: the built-in click, trimming and aligning a file, the mixed track |
+| `src/sound.ts` | the click sound and the named sounds of the page and the scene: trimming and aligning, the mixed track |
+| `src/sound-effects.ts` | the built-in named sounds, one function each |
 | `src/compare.ts` | before and after videos (`recordComparison`, `composeComparison`) |
 | `src/pair.ts` | a comparison in a look: where its two windows, labels, code cards and headline go, and their type |
 | `src/pr.ts` | `evertake pr`: classify scenes between two runs, the side-by-side videos, the comment |
@@ -51,6 +52,7 @@ Each axis is a table, and `pnpm test` checks every entry in it:
   none at all, then a comparison in each format (`src/pair.ts` places it; the look needs no code for it).
 - **A camera movement style:** an entry in `MOVEMENTS` in `src/movement.ts`, every number from a token table, and a row in
   SOP.md's "Camera movement" table.
+- **A sound:** an entry in `SOUND_EFFECTS` in `src/sound-effects.ts`, and its name in SOP.md's "Sounds on actions".
 - **A pointer or a press effect:** an entry in `POINTERS` or `EFFECTS` in `src/cursor.ts`.
 
 ## Checks

@@ -1,6 +1,7 @@
 import type { AnnotationLayout, NoteSizes } from './annotate.ts'
 import type { CarryControl } from './carry.ts'
 import type { ClockControl } from './clock.ts'
+import type { PageApi } from './sound.ts'
 
 /** What evertake's init scripts put on the filmed page's window. Not part of the package's types. */
 declare global {
@@ -13,6 +14,10 @@ declare global {
     __demoCursorAt?: (x: number, y: number) => void
     /** Mouse presses since the director last looked, on the page's clock. */
     __demoPresses?: number[]
+    /** What the page may call itself. */
+    evertake?: PageApi
+    /** Hands a sound to the director. Only there while one films. */
+    __demoSound?: (sound: object) => void
     /** When something large on the page last scrolled, on the page's clock. */
     __demoScrolledAt: number
     __demoNote: {

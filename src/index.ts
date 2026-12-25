@@ -27,7 +27,7 @@ export type { Box, Format, Look, LookContext, LookFont, LookFormat, LookLayout, 
 export { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 export type { KeyStyle } from './keys.ts'
 export { resolveClickSound } from './sound.ts'
-export type { ClickSound, ClickSoundOptions } from './sound.ts'
+export type { ClickSound, ClickSoundOptions, PageApi, Sound, SoundCue, SoundOptions, Sounds } from './sound.ts'
 export { bandHeight, captionWarnings, readingSeconds, toSrt } from './captions.ts'
 export type { CaptionCue, CaptionOptions, CaptionPlace, CaptionTheme } from './captions.ts'
 export {
