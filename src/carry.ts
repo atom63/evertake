@@ -63,6 +63,7 @@ export const carryScript = `
       to[i].removeAttribute('id')
       if (el instanceof HTMLCanvasElement) to[i].getContext('2d')?.drawImage(el, 0, 0)
     })
+    clone.removeAttribute('slot') // it goes in the layer's own
     for (const [name, value] of Object.entries({ position: 'static', margin: '0', transform: 'none', translate: 'none',
       'box-sizing': 'border-box', width: box.width + 'px', height: box.height + 'px' })) clone.style.setProperty(name, value)
     return clone

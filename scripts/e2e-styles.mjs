@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Director } from '../dist/director.js'
+import { listScript } from '../dist/native-select.js'
 import { launchChromium } from '../dist/setup.js'
 
 /** Below this many dB two frames differ. The edges of what moves are rastered a shade apart (48); a cursor that is gone is 31. */
@@ -48,6 +49,44 @@ async function scene(d, file) {
   await d.hold(200)
 }
 
+/** What is no style rule but gets at the overlays all the same: zoom and direction on the root, slots and shadow roots. */
+async function odd(browser, dir) {
+  const tab = await browser.newPage({ viewport })
+  const pointer = { style: 'arrow', click: 'ink', name: 'Ada (QA)!' }
+  await Director.prepare(tab, undefined, pointer)
+  await tab.setContent(`<html dir="rtl" style="zoom:1.25"><body style="margin:0">
+    <x-button role="button" style="position:absolute;left:40px;top:40px;width:200px;height:60px;background:#ccc"></x-button>
+    <x-list><div slot="item" draggable="true" style="position:absolute;left:40px;top:200px;width:100px;height:40px">Card</div></x-list>
+    <select style="position:absolute;left:300px;top:40px;width:120px"><option>One<option>Two</select>
+    <script>
+      document.querySelector('x-button').attachShadow({ mode: 'open' }).innerHTML = '<span>Press</span>'
+      document.querySelector('x-list').attachShadow({ mode: 'open' }).innerHTML = '<slot name="item"></slot>'
+    </script>`)
+  const d = new Director(tab, join(dir, 'odd'), { pointer, every: 6, capture: { width: 640, maxScale: 1 } })
+  await d.start()
+  const box = selector => tab.locator(selector).first().boundingBox()
+  const near = (what, a, b) => {
+    if (!(Math.abs(a - b) < 2)) throw new Error(`page styles: ${what} is ${a}, not ${b}`)
+  }
+  await d.click(tab.locator('x-button span'))
+  near('the cursor', (await box('#demo-cursor')).x, d.x)
+  near('the ink', (await box('.demo-press')).width, (await box('x-button')).width)
+  const direction = await tab.locator('.demo-cursor__tag').evaluate(tag => getComputedStyle(tag).direction)
+  if (direction !== 'ltr') throw new Error("page styles: the page's direction turned the name tag around")
+  await d.moveTo(100, 270)
+  await tab.mouse.down()
+  await d.moveTo(300, 200)
+  near('the dragged card', (await box('.demo-carry')).width, (await box('[slot=item]')).width)
+  await tab.mouse.up()
+  const select = tab.locator('select')
+  await select.evaluate(listScript)
+  await d.click(select)
+  near('the list', (await box('#demo-select-list > div, #demo-select-list div')).x, (await box('select')).x)
+  await d.stop()
+  await tab.close()
+  console.log('page styles, zoom, direction, slots and shadow roots: ok')
+}
+
 export async function checkPageStyles() {
   const dir = mkdtempSync(join(tmpdir(), 'evertake-styles-'))
   const browser = await launchChromium(false)
@@ -72,6 +111,7 @@ export async function checkPageStyles() {
       { style: 'touch', click: 'ink' },
       { style: 'dot', click: 'ripple' },
     ]
+    await odd(browser, dir)
     await Promise.all(
       pointers.map(async pointer => {
         const plain = await film(`${pointer.style}-plain`, '', pointer)

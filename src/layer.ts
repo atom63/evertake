@@ -16,7 +16,8 @@ export const layerScript = `
   layer.popover = 'manual'
   // From scratch: neither the browser's popover box nor the page's own styles apply.
   layer.style.cssText = 'all: initial !important; display: block !important; position: fixed !important; ' +
-    'inset: 0 !important; z-index: 2147483647 !important; pointer-events: none !important;'
+    'inset: 0 !important; z-index: 2147483647 !important; pointer-events: none !important; ' +
+    'direction: ltr !important; unicode-bidi: isolate !important;' // "all" leaves these two out
   const root = window.__demoLayer = layer.attachShadow({ mode: 'open' })
   window.__demoClock?.watch(root)
   window.__demoStyle = (css) => {
@@ -36,6 +37,8 @@ export const layerScript = `
     return root
   }
   window.__demoDraw = (className, html) => {
+    // A page with a zoom on its root would scale the layer, and all in it would be off its place.
+    layer.style.setProperty('zoom', 1 / (document.documentElement.currentCSSZoom ?? 1), 'important')
     const el = document.createElement('div')
     el.className = className
     el.innerHTML = html

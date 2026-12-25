@@ -15,7 +15,7 @@ export const specScript = (ease: string) => `
     .demo-spec > u:nth-child(n + 3) { top: 0; bottom: 0; border-left-width: 1px; }
     .demo-spec[data-bare] > u { display: none; }
     .demo-spec > i { border: 1px dashed var(--pink); border-radius: 6px; }
-    .demo-spec > b { font: 500 12px/1 ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
+    .demo-spec > b { unicode-bidi: plaintext; font: 500 12px/1 ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
       color: var(--pink); white-space: nowrap; letter-spacing: .02em; padding: 4px 6px; border-radius: 4px;
       background: rgb(16 16 18 / .92); box-shadow: 0 0 0 1px rgb(255 92 138 / .35); transform: translateY(-50%); }
     @keyframes demo-spec-in { from { opacity: 0 } to { opacity: 1 } }
