@@ -512,6 +512,34 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   for (const fire of realTimers) fire()
   if (log.length !== 5) failures.push('a real timer fired while the clock was paused')
 }
+// The page's frozen timeline (at 900 here) is read, and an animation's start on it written, on the page's clock.
+{
+  const Timeline = class { get currentTime() { return 900 } }
+  const Animation = class {
+    raw: unknown = null
+    timeline: unknown
+    constructor(timeline: unknown) { this.timeline = timeline }
+    get startTime() { return this.raw }
+    set startTime(time) { this.raw = time }
+  }
+  const [timeline, other] = [new Timeline(), new Timeline()]
+  const win = {
+    performance: { now: () => 1000 }, Date, setTimeout, clearTimeout, setInterval, clearInterval,
+    requestAnimationFrame: () => 0, cancelAnimationFrame: () => undefined,
+    document: { timeline }, Animation, AnimationTimeline: Timeline,
+  } as unknown as ClockWindow
+  installClock(win)
+  const [animation, elsewhere] = [new Animation(timeline), new Animation(other)]
+  if (timeline.currentTime !== 900) failures.push('clock moved the timeline while time was real')
+  win.__demoClock!.pause()
+  win.__demoClock!.advance(500)
+  animation.startTime = elsewhere.startTime = win.performance.now()
+  if (animation.raw !== 900 || animation.startTime !== 1500 || timeline.currentTime !== 1500)
+    failures.push('clock: a start time set to now is not now on the frozen timeline')
+  if (elsewhere.raw !== 1500 || other.currentTime !== 900) failures.push('clock moved a timeline that is not frozen')
+  animation.startTime = null
+  if (animation.startTime !== null) failures.push('clock: a start time of null has to stay null')
+}
 // Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), no GPU.
 {
   const options = launchOptions({})
