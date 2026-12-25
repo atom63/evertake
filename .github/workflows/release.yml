@@ -1,0 +1,60 @@
+# Publishes the GitHub release of a version once npm has it as `latest`, and moves the major tag to it, so that
+# `uses: atom63/evertake@v0` gets it. Both in one job, because a release made with this token starts no workflow.
+# npm can't start one either, hence the hourly look; start it by hand to skip the wait.
+#
+# GitHub refuses this token a release whose commit has a workflow file that main has changed or deleted since. Then YZ
+# publishes it by hand, and v0.yml moves the tag.
+name: release
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # to find the commit that raised the version
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(jq -r .version package.json)
+          latest=$(curl -fsS --retry 5 https://registry.npmjs.org/-/package/evertake/dist-tags | jq -r .latest)
+          if [ "$latest" != "$version" ]; then
+            echo "Nothing to release: main is at $version, npm's latest is $latest"
+            exit
+          fi
+
+          tag="v$version"
+          if ! gh release view "$tag" --repo "$REPO" > /dev/null; then
+            # The package is built from the commit that raised the version (AGENTS.md); main may have moved on since.
+            commit=$(git log -1 --format=%H -S"\"version\": \"$version\"" -- package.json)
+            git show "$commit:CHANGELOG.md" |
+              awk -v heading="## $version" '/^## / { on = $0 == heading; next } on' > "$RUNNER_TEMP/notes.md"
+            grep -q . "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" --repo "$REPO" --target "$commit" --title "evertake $version" \
+              --notes-file "$RUNNER_TEMP/notes.md" ||
+              { echo "::error::Publish $tag by hand, targeting $commit"; exit 1; }
+          fi
+
+          major="v${version%%.*}"
+          commit=$(gh api "repos/$REPO/commits/$tag" --jq .sha)
+          if [ "$(git rev-parse --verify --quiet "refs/tags/$major^{commit}")" != "$commit" ]; then
+            gh api -X PATCH "repos/$REPO/git/refs/tags/$major" -f sha="$commit" -F force=true --silent ||
+              gh api "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$commit" --silent
+            echo "$major is now $tag ($commit)"
+          fi

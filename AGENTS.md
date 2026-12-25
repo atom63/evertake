@@ -70,15 +70,16 @@ request could run code on that machine.
 ## Releases
 
 To prepare a release, run `pnpm changeset version` and commit the result in a pull request. Merging it publishes nothing.
-With YZ's go-ahead it is then published from their Mac: in a clean clone, build, test and `pnpm pack`, then
-`npm publish <tgz> --access public --ignore-scripts` with the `--tag` that `node scripts/release-tag.mjs` prints. YZ
-confirms with 2FA in the browser.
+With YZ's go-ahead it is then published from their Mac: in a clean clone, at the commit that raised the version (the
+release's tag goes there), build, test and `pnpm pack`, then `npm publish <tgz> --access public --ignore-scripts` with
+the `--tag` that `node scripts/release-tag.mjs` prints. YZ confirms with 2FA in the browser.
 
 `.github/workflows/publish.yml` stages a version on npm from GitHub instead, without a token; don't add one. It is
 started by hand and fails until npm fixes https://github.com/npm/cli/issues/9969.
 
-A GitHub release tagged `v0.…` moves the `v0` tag that people's workflows use (`.github/workflows/v0.yml`). YZ creates it,
-with "Publish this Action to the GitHub Marketplace" ticked.
+Once npm has the version as `latest`, `.github/workflows/release.yml` publishes the GitHub release, with the notes from
+CHANGELOG.md, and moves the `v0` tag that people's workflows use. It looks every hour; start it by hand to skip the wait.
+Don't merge a workflow change between a version's commit and its release: GitHub would refuse the release.
 
 ## Rules
 
