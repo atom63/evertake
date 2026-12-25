@@ -76,6 +76,53 @@ const cases = {
     await d.focus(page.locator('#sheet'))
     if ((await page.evaluate(() => scrollY)) !== at) throw new Error('scroll: a fixed sheet scrolled the page behind it')
   },
+  // A target under a fixed header is scrolled clear of it, in a shot that has it. A camera move waits for a scroll in a
+  // frame or a shadow root, and not for a ticker that never stops.
+  async covered(d) {
+    const { page } = d
+    await page.setContent(`<body style="margin:0;height:4000px;background:#eee">
+      <header style="position:fixed;inset:0 0 auto;height:64px;background:#ccc"></header>
+      <button style="position:absolute;left:600px;top:1010px;width:200px;height:40px" onclick="document.title = 'clicked'">Go</button>
+      <iframe style="position:absolute;left:100px;top:1200px;width:500px;height:400px" srcdoc="<body style='height:3000px'>"></iframe>
+      <div id="host" style="position:absolute;left:700px;top:1200px"></div>
+      <div id="ticker" style="position:absolute;left:900px;top:900px;width:400px;height:250px;overflow:hidden"><p style="height:90000px"></div>`)
+    await page.evaluate(() => {
+      scrollTo(0, 1000)
+      const root = document.querySelector('#host').attachShadow({ mode: 'open' })
+      root.innerHTML = '<div style="width:400px;height:300px;overflow:auto"><p style="height:3000px"></div>'
+      window.glide = (move, ms, from = performance.now()) => {
+        const step = () => {
+          const t = performance.now() - from
+          move(t)
+          if (t < ms) requestAnimationFrame(step)
+        }
+        step()
+      }
+    })
+    await d.focus(page.locator('button'))
+    await d.click(page.locator('button'))
+    if ((await page.title()) !== 'clicked') throw new Error('covered: a fixed header got the click')
+    d.wide()
+    await d.hold(1500)
+    const late = async what => {
+      await d.hold(60)
+      const from = d.now()
+      await d.focus({ x: 720, y: 450 })
+      await d.hold(1500)
+      const waited = d.moves.at(-1).start - from
+      d.wide()
+      await d.hold(1500)
+      if (d.slips.length) throw new Error(`covered: ${what} scrolled under the camera`)
+      return waited
+    }
+    await page.evaluate(() => glide(t => document.querySelector('iframe').contentWindow.scrollTo(0, t), 500))
+    if ((await late('a frame')) < 0.35) throw new Error('covered: the camera did not wait for a frame')
+    await page.evaluate(() => glide(t => (document.querySelector('#host').shadowRoot.firstChild.scrollTop = t), 500))
+    if ((await late('a shadow root')) < 0.35) throw new Error('covered: the camera did not wait for a shadow root')
+    await page.evaluate(() => glide(t => (document.querySelector('#ticker').scrollTop = t / 5), 1e9))
+    await d.hold(1800)
+    if ((await late('a ticker')) > 0.1) throw new Error('covered: the camera waited for a ticker')
+  },
   // A dialog still sliding in when the cursor, right beside its controls, sets off: each is pressed where it ends up.
   async late(d) {
     const open = control =>

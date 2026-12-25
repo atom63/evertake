@@ -962,7 +962,7 @@ export class Director {
       const delta = revealDelta(part, this.viewport.height)
       if (delta === 0) return
       const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
-      if (inView && (this.shows(part) || !(await this.scrolls(target, delta)))) return
+      if (inView && ((await this.shows(target, box, part)) || !(await this.scrolls(target, delta)))) return
       await this.read()
       await this.landed()
       const hoverX = clamp(box.x + box.width / 2, 8, this.viewport.width - 8)
@@ -1051,10 +1051,14 @@ export class Director {
     await this.page.mouse.wheel(0, delta)
   }
 
-  /** Whether a pushed-in camera has that height of the page in its shot. */
-  private shows({ y, height }: { y: number; height: number }) {
+  /** Whether a pushed-in camera has a target in its shot, with nothing over it (a fixed header) and not cut off by its panel. */
+  private async shows(target: Locator, box: Box, { y, height }: { y: number; height: number }) {
     const shot = shotRect(this.camera, this.viewport)
-    return this.camera.zoom > 1.001 && y >= shot.top && y + height <= shot.bottom
+    if (this.camera.zoom <= 1.001 || y < shot.top || y + height > shot.bottom) return false
+    return target.evaluate(
+      (element, points) => points.every(([x, y]) => element.contains(document.elementFromPoint(x, y))),
+      [y + 1, y + height / 2, y + height - 1].map(at => [box.x + box.width / 2, at])
+    )
   }
 
   /** Whether the target is fixed to the window, such as a toast or a dialog, with no panel around it that scrolls. */
