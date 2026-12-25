@@ -122,7 +122,7 @@ export interface DemoConfig {
    */
   clickSound?: ClickSound
   /**
-   * Your own sounds by name, for `d.sound(name)` in a scene and `window.evertake?.sound(name)` in the page: a file, or
+   * Your own sounds by name, for `window.evertake?.sound(name)` in the page and `d.sound(name)` in a scene: a file, or
    * `{ file, volume }`. Built in: `whoosh`, `thunk`, `metal`, `rattle`, `boot`; `{ volume }` alone changes one's level.
    */
   sounds?: Sounds

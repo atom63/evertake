@@ -88,7 +88,7 @@ In `cursor`, `style` is `'arrow'`, `'system'`, `'dot'` or `'touch'`. `size` is `
 number from 0.5 to 4. `click` is `'ring'`, `'ripple'`, `'ink'` or `'none'`. `name` and `avatar` (an image file or a URL)
 put a tag beside the cursor.
 
-A sound plays when the page or a scene asks for it by name: `window.evertake?.sound('thunk')` or `d.sound('thunk')`. Built
+A sound plays when the page or a scene asks for it by name: `window.evertake?.sound('thunk')` or `await d.sound('thunk')`. Built
 in are `whoosh`, `thunk`, `metal`, `rattle` and `boot`. See
 [sounds on actions](https://github.com/atom63/evertake/blob/main/SOP.md#sounds-on-actions).
 

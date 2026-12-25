@@ -1506,12 +1506,14 @@ export class Director {
   }
 
   /**
-   * Plays a sound with what the script does next: a built-in one (`whoosh`, `thunk`, `metal`, `rattle`, `boot`) or one of
-   * the config's `sounds`. Its first peak lands on the next frame, `delay` seconds later. When the page itself knows
-   * the moment (something lands, a device starts), call `window.evertake?.sound(name, options)` there instead.
+   * Plays a sound at this point of the script: a built-in one (`whoosh`, `thunk`, `metal`, `rattle`, `boot`) or one of
+   * the config's `sounds`. Its first peak lands on the next frame, `delay` seconds later. `click()` and the like move the
+   * cursor first, so what they set off needs its sound in the page: `window.evertake?.sound(name, options)`.
    */
-  sound(name: string, options: SoundOptions = {}) {
-    this.addSound(name, options, Math.max(this.now() + (this.stepped ? 1 / this.fps : 0), this.readUntil))
+  async sound(name: string, options: SoundOptions = {}) {
+    checkSound(name, options, this.sounds)
+    await this.read()
+    this.addSound(name, options, this.now() + (this.stepped ? 1 / this.fps : 0))
   }
 
   /**
@@ -1828,7 +1830,9 @@ export class Director {
     const shown = (press: number) =>
       warp(this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press))
     this.clicks = this.presses.map(shown)
-    this.cues = this.sounded.map(cue => ({ ...cue, time: shown(cue.time) }))
+    // A sound may go with nothing that is seen: the next picture is then no part of it.
+    const seen = (time: number) => (frames.some(frame => frame.time >= time && frame.time < time + 0.1) ? shown(time) : warp(time))
+    this.cues = this.sounded.map(cue => ({ ...cue, time: seen(cue.time) }))
     for (const { name, time } of this.cues)
       if (time >= end) console.warn(`  the sound "${name}" at ${time.toFixed(1)} s comes after the video's end`)
     const inVideo = (cards: Caption[]) =>

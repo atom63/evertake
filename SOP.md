@@ -189,9 +189,16 @@ window.evertake?.sound('thunk') // window.evertake exists only while evertake fi
 window.evertake?.sound('rattle', { volume: 0.2, delay: 0.03 })
 ```
 
-or in the scene, just before the step that causes it: `d.sound('whoosh')`. The sound's first peak lands on the frame that
-shows the action. Prefer the page when it knows the moment (an animation that ends, a timer): the sound then stays on it
-when the scene changes.
+The sound's first peak lands on the frame that shows the action, and stays on it when the scene changes. For a page you
+don't edit, listen from the scene, before the click:
+
+```ts
+await button.evaluate(el => el.addEventListener('click', () => (window as any).evertake.sound('thunk'), { once: true }))
+await d.click(button)
+```
+
+`await d.sound('whoosh')` in a scene plays one at that point of the script, on the next frame. `d.click()` moves the cursor
+first, so a `d.sound()` before it is heard before the press.
 
 - Built in, computed by evertake: `whoosh`, `thunk`, `metal`, `rattle`, `boot`.
 - Your own, in the config: `sounds: { snap: 'snap.wav', hum: { file: 'hum.mp3', volume: 0.3 } }`. The path starts at the

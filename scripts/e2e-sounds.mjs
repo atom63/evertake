@@ -30,7 +30,7 @@ snap() // while the page loads: heard only when that is filmed
 </script>`
 
 /** Records it, and returns when the picture flips and when the track has a peak, both in seconds. */
-async function record(clock, run) {
+async function record(clock, run, captions = false) {
   const dir = mkdtempSync(join(tmpdir(), 'evertake-sounds-'))
   const server = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE))
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -40,12 +40,12 @@ async function record(clock, run) {
     const snap = new Float32Array(SOUND_RATE / 10)
     snap[2000] = 1
     writeFileSync(join(dir, 'snap.wav'), toWav(snap))
-    const page = await browser.newPage({ viewport: SIZE })
+    const page = await (await browser.newContext({ viewport: SIZE })).newPage()
     await Director.prepare(page, undefined, { click: 'none' })
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     const d = new Director(page, dir, {
       clock,
-      captions: false,
+      captions,
       pointer: { click: 'none' },
       cursor: { x: 200, y: 150 },
       sounds: { snap: join(dir, 'snap.wav') },
@@ -56,8 +56,8 @@ async function record(clock, run) {
     const file = join(dir, 'out.mp4')
     await d.encode(file, await d.stop(), { width: SIZE.width, preset: 'ultrafast', cover: false })
     const read = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-i', file, ...args, '-'], { maxBuffer: 2 ** 28 })
-    // The mean grey of the lower right quarter, frame by frame.
-    const grey = read('-vf', 'crop=iw/4:ih/4:iw*3/4:ih*3/4,scale=1:1:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo')
+    // The mean grey of a part at the right, clear of the cursor and a caption, frame by frame.
+    const grey = read('-vf', 'crop=iw/4:ih/4:iw*3/4:ih/4,scale=1:1:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo')
     const flips = []
     for (let i = 1; i < grey.length; i += 1) if (grey[i] > 127 !== grey[i - 1] > 127) flips.push(i / FPS)
     const pcm = hasSound(file) ? read('-map', '0:a', '-f', 's16le') : Buffer.alloc(0)
@@ -82,12 +82,25 @@ const everyWay = async (d, page) => {
   await d.hold(400)
   await page.evaluate(() => (setTimeout(flip, 210), snap({ delay: 0.21, volume: 0.9 })))
   await d.hold(500)
-  d.sound('snap')
+  await d.sound('snap')
   await page.evaluate(() => flip())
   await d.hold(400)
   await d.click(page.locator('a')) // the sound of a click that leaves the page
   await page.waitForURL('**/next')
   await d.hold(500)
+}
+
+/** A sound after captions that take a while to read, and one that goes with nothing seen, a second before a flip. */
+const apart = async (d, page) => {
+  d.caption('One two')
+  d.caption('Three four')
+  await d.sound('snap')
+  await page.evaluate(() => flip())
+  await d.hold(500)
+  await page.evaluate(() => snap({ delay: 0.5 }))
+  await d.hold(1500)
+  await page.evaluate(() => flip())
+  await d.hold(300)
 }
 
 export async function checkSounds(clock = 'frames') {
@@ -100,6 +113,11 @@ export async function checkSounds(clock = 'frames') {
   const late = clock === 'frames' ? 0.001 : 2 / FPS
   for (let i = 0; i < 5; i += 1)
     if (!(Math.abs(peaks[i] - flips[i]) <= late)) failures.push(`action ${i + 1} is seen at ${flips[i]} s and heard at ${peaks[i]} s`)
+  const rest = await record(clock, apart, {})
+  // What a scene does between two frames shows on the next one; a delay ends on its own.
+  const off = [rest.peaks[0] - rest.flips[0], rest.flips[1] - rest.peaks[1] - 1 - 1 / FPS]
+  if (!off.every(by => Math.abs(by) <= (clock === 'frames' ? 0.001 : 0.1)))
+    failures.push(`with captions, and with nothing seen: flips ${say(rest.flips)}, sounds ${say(rest.peaks)}`)
   if (clock === 'frames') {
     const second = await record(clock, everyWay)
     if (!first.pcm.equals(second.pcm)) failures.push(`another run sounds different: ${say(peaks)}, then ${say(second.peaks)}`)
