@@ -1,15 +1,15 @@
-# Sends a new version to npm when it reaches main. Merging the pull request that raises `version` in package.json
-# starts it. The version is only staged: nobody can install it until YZ approves it with 2FA on npmjs.com, under
-# Staged Packages, which works from a phone (https://docs.npmjs.com/staged-publishing).
+# Stages the version in package.json on npm. It is only staged: nobody can install it until YZ approves it with 2FA on
+# npmjs.com, under Staged Packages, which works from a phone (https://docs.npmjs.com/staged-publishing).
+#
+# Started by hand, because npm refuses this repository for now: it doesn't accept the OIDC subject GitHub gives
+# repositories created after 2026-07-15 (https://github.com/npm/cli/issues/9969), so a run on each version's merge
+# only left a failure. Once npm accepts it, run again on a push to main that changes package.json.
 #
 # There is no token: npm trusts this file in this repository (https://docs.npmjs.com/trusted-publishers), and only to
 # stage. Renaming the file breaks that until the package's settings on npmjs.com name the new one.
 name: publish
 
 on:
-  push:
-    branches: [main]
-    paths: [package.json]
   workflow_dispatch:
 
 permissions:

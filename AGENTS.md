@@ -69,9 +69,13 @@ request could run code on that machine.
 
 ## Releases
 
-Merging a pull request that raises `version` in `package.json` stages it on npm (`.github/workflows/publish.yml`). It
-is public once YZ approves it with 2FA under Staged Packages on npmjs.com. To prepare one, run `pnpm changeset version`
-and commit the result. npm trusts `publish.yml` by its file name, only to stage, so there is no token; don't add one.
+To prepare a release, run `pnpm changeset version` and commit the result in a pull request. Merging it publishes nothing.
+With YZ's go-ahead it is then published from their Mac: in a clean clone, build, test and `pnpm pack`, then
+`npm publish <tgz> --access public --ignore-scripts` with the `--tag` that `node scripts/release-tag.mjs` prints. YZ
+confirms with 2FA in the browser.
+
+`.github/workflows/publish.yml` stages a version on npm from GitHub instead, without a token; don't add one. It is
+started by hand and fails until npm fixes https://github.com/npm/cli/issues/9969.
 
 A GitHub release tagged `v0.…` moves the `v0` tag that people's workflows use (`.github/workflows/v0.yml`). YZ creates it,
 with "Publish this Action to the GitHub Marketplace" ticked.
