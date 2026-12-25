@@ -53,7 +53,7 @@ import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { type Movement, resolveMovement, type ShotName, shotZoom } from './movement.ts'
 import { listScript, NATIVE_LIST } from './native-select.ts'
 import { revealDelta, revealTarget, scrollScript, wheelMoved, wheelSteps } from './reveal.ts'
-import { type ClickSound, clickTrack } from './sound.ts'
+import { checkSound, type ClickSound, type SoundCue, type SoundOptions, type Sounds, soundScript, soundTrack } from './sound.ts'
 import { specScript } from './spec.ts'
 
 /**
@@ -119,6 +119,8 @@ export interface DirectorOptions {
   captions?: CaptionOptions | false
   /** A sound on each mouse press: `true`, a sound file, or `ClickSoundOptions`. Default off, with no audio track. */
   clickSound?: ClickSound
+  /** The project's sounds by name, for `sound()` and the page's `evertake.sound()`, beside the built-in ones. */
+  sounds?: Sounds
   /** The page is in a context with Playwright's `isMobile`. */
   mobile?: boolean
 }
@@ -247,7 +249,11 @@ const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions
   cursorScript(motion.ease.css, pointer),
   carryScript,
   scrollScript,
+  soundScript,
 ]
+
+/** A sound the page asked for, at a time on its clock. `page` tells one document's clock from the next one's. */
+type PageSound = { name: string; options?: SoundOptions | null; at: number; page: number }
 
 /** A caption card for one beat, on the screencast clock. */
 type Caption = { start: number; end?: number; title: string; detail?: string }
@@ -330,12 +336,19 @@ export class Director {
   private specCount = 0
   /** Mouse presses on the scene clock: on the stepped clock, the time of the first frame that shows each. */
   private presses: number[] = []
+  /** Sounds on the scene clock, each at the first frame that shows what it goes with. */
+  private sounded: SoundCue[] = []
+  /** What the page asked for since the last frame. */
+  private asked: PageSound[] = []
+  private soundError?: unknown
   /** `key()` presses on the scene clock. */
   private keys: KeyPress[] = []
   /** Files on their way in from the desktop: while set, the cursor sends the page drag events, not mouse events. */
   private files?: { paths: string[]; entered: boolean }
   /** When each mouse press shows, in video seconds. Set by `encode()`. */
   clicks: number[] = []
+  /** The sounds, in video seconds. Set by `encode()`. */
+  cues: SoundCue[] = []
   /** What the script did and when: camera moves and captions, and each control it pressed. */
   readonly beats: Beat[] = []
   readonly pressed: Pressed[] = []
@@ -382,6 +395,7 @@ export class Director {
   private maxStall: number
   private captionOptions: CaptionOptions | false
   private clickSound?: ClickSound
+  private sounds?: Sounds
   private pointer?: CursorStyle | CursorOptions
 
   constructor(page: Page, workDir: string, options: DirectorOptions = {}) {
@@ -402,6 +416,7 @@ export class Director {
     this.y = options.cursor?.y ?? this.viewport.height * 0.78
     this.captionOptions = options.captions ?? {}
     this.clickSound = options.clickSound
+    this.sounds = options.sounds
     this.captureWidth = options.capture?.width ?? 1920
     this.maxScale = options.capture?.maxScale ?? 3
   }
@@ -532,12 +547,13 @@ export class Director {
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
         const down = Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]'))
-        return { offset, pressed, down, scrolling: performance.now() - window.__demoScrolledAt < gap }
+        const clock = { now: performance.now(), page: performance.timeOrigin }
+        return { offset, pressed, down, clock, scrolling: clock.now - window.__demoScrolledAt < gap }
       },
       [ms, this.x, this.y, SCROLL_GAP * 1000] as const
     )
     // A click that opens another page can take this one away mid-step: the frame is then the new page's.
-    const { offset, pressed, down, scrolling } = await advance().catch(async (error: unknown) => {
+    const { offset, pressed, down, clock, scrolling } = await advance().catch(async (error: unknown) => {
       if (!/context was destroyed|navigation|Cannot find context/i.test(String(error))) throw error
       await this.page.waitForLoadState('domcontentloaded')
       return advance()
@@ -549,6 +565,7 @@ export class Director {
       this.trail.push({ time: this.now(), x: this.x, y: this.y })
       // The frame about to be filmed is the first to show the press.
       if (pressed) this.presses.push(this.now())
+      this.takeSounds(clock)
       if (scrolling) this.holdCamera(1 / this.fps)
       else this.heldBack = 0
     }
@@ -666,6 +683,17 @@ export class Director {
     })
     this.presses = []
     await this.takePresses() // the clicks `setup` made
+    // From here on the page's sounds count. A call reaches the director even from a page that a click is taking away.
+    await this.page.exposeFunction('__demoSound', (sound: PageSound) => {
+      this.asked.push(sound)
+      if (this.stepped || this.stopping) return
+      // In real time it belongs to now. A wrong name can't be thrown to the page: `stop()` does.
+      try {
+        this.takeSounds()
+      } catch (error) {
+        this.soundError ??= error
+      }
+    })
     this.cdp = await this.page.context().newCDPSession(this.page)
     // A screenshot drops the pixel ratio that another session set (Playwright's), so a canvas drew at 1x from the first
     // frame on. Set by the session that takes the screenshots, it stays.
@@ -711,6 +739,25 @@ export class Director {
       window.__demoPresses = []
       return ages
     })
+  }
+
+  /**
+   * Puts the sounds the page asked for on the scene clock; the page's own reads `clock` in the frame about to be filmed.
+   * One asked for by a page that has gone belongs to this frame.
+   */
+  private takeSounds(clock?: { now: number; page: number }) {
+    for (const { name, options, at, page } of this.asked.splice(0))
+      this.addSound(name, options ?? {}, this.now() - (clock?.page === page ? (clock.now - at) / 1000 : 0))
+  }
+
+  /** A sound for what happens at `time` on the scene clock, which the frame about to be filmed is the first to show. */
+  private addSound(name: string, options: SoundOptions, time: number) {
+    checkSound(name, options, this.sounds)
+    const { delay = 0, volume, pitch } = options
+    let at = time + delay
+    if (this.stepped) at = Math.max(this.now(), Math.ceil(at * this.fps - 1e-3) / this.fps)
+    this.sounded.push({ time: at, name, volume, pitch })
+    this.beats.push({ time: at, what: `sound ${name}` })
   }
 
   private captureScale() {
@@ -1459,6 +1506,15 @@ export class Director {
   }
 
   /**
+   * Plays a sound with what the script does next: a built-in one (`whoosh`, `thunk`, `metal`, `rattle`, `boot`) or one of
+   * the config's `sounds`. Its first peak lands on the next frame, `delay` seconds later. When the page itself knows
+   * the moment (something lands, a device starts), call `window.evertake?.sound(name, options)` there instead.
+   */
+  sound(name: string, options: SoundOptions = {}) {
+    this.addSound(name, options, Math.max(this.now() + (this.stepped ? 1 / this.fps : 0), this.readUntil))
+  }
+
+  /**
    * Points at a piece of UI: a dot on the target, a straight line out from it, and `text` in a bubble at the end
    * of the line. The dot sits on the middle of the target's `edge` (default `top`), or at `at` (page pixels from
    * the box's top left, for a text baseline). The bubble goes on that side, or the other when it doesn't fit,
@@ -1644,6 +1700,7 @@ export class Director {
     }
     this.stopping = true
     await this.capturing
+    if (this.soundError) throw this.soundError
     // The page's clock stays stopped: with no limit on its frame rate, an animation would run the cores the encoder needs.
     await Promise.all(this.writes)
     await this.cdp?.detach().catch(() => undefined)
@@ -1771,6 +1828,9 @@ export class Director {
     const shown = (press: number) =>
       warp(this.stepped ? press : (frames.find(frame => frame.time >= press)?.time ?? press))
     this.clicks = this.presses.map(shown)
+    this.cues = this.sounded.map(cue => ({ ...cue, time: shown(cue.time) }))
+    for (const { name, time } of this.cues)
+      if (time >= end) console.warn(`  the sound "${name}" at ${time.toFixed(1)} s comes after the video's end`)
     const inVideo = (cards: Caption[]) =>
       cards.map(card => ({ ...card, start: warp(card.start), end: Math.min(warp(card.end ?? endTime), end) }))
     const captions = inVideo(this.captions)
@@ -1856,7 +1916,8 @@ export class Director {
 
     const spoken = [...captions, ...inVideo(this.notes)].sort((a, b) => a.start - b.start)
     for (const warning of captionWarnings(spoken)) console.warn(`  ${warning}`)
-    const audio = clickTrack(this.clickSound, this.clicks, end, join(dir, 'clicks.wav'), graph.count)
+    const { clickSound, clicks, sounds, cues } = this
+    const audio = soundTrack({ clickSound, clicks, sounds, cues }, end, join(dir, 'sound.wav'), graph.count)
     const pictures = (await cutting) ?? frames.map(({ file }, i) => ({ file, time: times[i] }))
     writePictureList(
       list,

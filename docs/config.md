@@ -82,10 +82,15 @@ To write your own look, see [SOP.md](https://github.com/atom63/evertake/blob/mai
 | `cursor` | the look's, or `'arrow'` | A style, or `{ style, size, color, name, avatar, click }`. |
 | `cursorLabel`, `cursorColor` | | Short for `cursor: { name }` and `cursor: { color }`. |
 | `clickSound` | off | `true`, a sound file, or `{ file, volume }` with a volume up to 1 (default 0.5). |
+| `sounds` | | Your own sounds by name, `{ snap: 'snap.wav' }` or `{ snap: { file, volume } }`, for the page and scenes to play. |
 
 In `cursor`, `style` is `'arrow'`, `'system'`, `'dot'` or `'touch'`. `size` is `'small'`, `'medium'`, `'large'` or a
 number from 0.5 to 4. `click` is `'ring'`, `'ripple'`, `'ink'` or `'none'`. `name` and `avatar` (an image file or a URL)
 put a tag beside the cursor.
+
+A sound plays when the page or a scene asks for it by name: `window.evertake?.sound('thunk')` or `d.sound('thunk')`. Built
+in are `whoosh`, `thunk`, `metal`, `rattle` and `boot`. See
+[sounds on actions](https://github.com/atom63/evertake/blob/main/SOP.md#sounds-on-actions).
 
 ## Output and engine
 

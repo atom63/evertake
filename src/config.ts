@@ -7,7 +7,7 @@ import type { Scene, UiAdapter } from './director.ts'
 import type { FrameOptions, FrameStyle } from './frame.ts'
 import type { CameraMotion } from './motion.ts'
 import type { Movement } from './movement.ts'
-import type { ClickSound } from './sound.ts'
+import type { ClickSound, Sounds } from './sound.ts'
 
 /** A running app to record: its URL, and how to stop it when the run is done. */
 export interface RunningServer {
@@ -121,6 +121,11 @@ export interface DemoConfig {
    * click, a string your own sound file, `{ file, volume }` both. Default off: the videos have no audio track.
    */
   clickSound?: ClickSound
+  /**
+   * Your own sounds by name, for `d.sound(name)` in a scene and `window.evertake?.sound(name)` in the page: a file, or
+   * `{ file, volume }`. Built in: `whoosh`, `thunk`, `metal`, `rattle`, `boot`; `{ volume }` alone changes one's level.
+   */
+  sounds?: Sounds
   /** Longest a page stall outside `hold()` lasts in the video, in seconds. Default 0.12. */
   maxStall?: number
   /** Files that `verifyMotion` scans for zooms and camera timing by hand. Default: none (pass your scene files). */

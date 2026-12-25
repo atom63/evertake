@@ -11,6 +11,7 @@ import { LOOKS } from '../dist/looks/index.js'
 import { launchChromium } from '../dist/setup.js'
 import { checkCameraInStep } from './e2e-camera.mjs'
 import { checkCursorInShot } from './e2e-cursor.mjs'
+import { checkSounds } from './e2e-sounds.mjs'
 import { checkPageStyles } from './e2e-styles.mjs'
 import { checkStartTimes } from './e2e-timeline.mjs'
 
@@ -168,6 +169,7 @@ const jobs = [
   () => run(['--out', join(example, 'demos/final'), 'pages']),
   () => checkCursorInShot(['frames']),
   checkPageStyles,
+  () => checkSounds('frames'),
   checkStartTimes,
   ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,
@@ -180,6 +182,7 @@ const jobs = [
 await checkCursorInShot(['slowmo'])
 await checkCameraInStep(['slowmo'])
 await slowmo()
+await checkSounds('slowmo')
 const lanes = Math.max(1, Math.floor(availableParallelism() / 2))
 await Promise.all(
   Array.from({ length: lanes }, async () => {
@@ -367,4 +370,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log('✓ e2e: every example video renders and moves; frames draw; clicks sound; pr mode compares, reports and passes')
+console.log('✓ e2e: every example video renders and moves; frames draw; clicks and page actions sound; pr mode compares, reports and passes')

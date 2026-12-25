@@ -16,7 +16,7 @@ import { Graph, repeat, writeCover } from './ffmpeg.ts'
 import { addLookCaptions, formatOf, renderLook, type ResolvedLook, STAGES } from './look.ts'
 import { type CameraMotion, DEFAULT_MOTION } from './motion.ts'
 import { dressPair, headlineHtml, noteHtml, pairCss, pairHtml, type PairLayout, pairLayout, type PairNote } from './pair.ts'
-import { clickTrack, mergeClicks } from './sound.ts'
+import { mergeClicks, mergeCues, type SoundCue, soundTrack } from './sound.ts'
 
 /** One side of a comparison: the page it records and what is written under it. */
 export interface ComparisonSide {
@@ -249,11 +249,12 @@ export type ComposeComparisonOptions = Omit<
   'baseUrl' | 'context' | 'deviceScaleFactor' | 'look'
 >
 
-/** One side's finished video; `clicks` are its mouse presses in seconds, for the click sound. */
+/** One side's finished video; `clicks` are its mouse presses in seconds, for the click sound, and `cues` its sounds. */
 export interface Clip {
   file: string
   length: number
   clicks?: number[]
+  cues?: SoundCue[]
 }
 
 /** The caption cards' times, in the finished video. */
@@ -419,7 +420,7 @@ export async function recordComparison(
       const file = join(workDir, `side-${index}.mp4`)
       const keys = look?.look.keys
       const length = await director.encode(file, end, { width, preset: encode.preset, crf: 12, cover: false, keys })
-      clips.push({ file, length, clicks: director.clicks })
+      clips.push({ file, length, clicks: director.clicks, cues: director.cues })
     } finally {
       await context.close()
     }
@@ -456,7 +457,7 @@ async function composite(
   // Both panels start together, or after waits for before to finish. Then both outcomes side by side, and a fade back
   // to the stage, so chapters joined with `--reel` dip through it instead of cutting. A look opens and ends on the full
   // picture, as it does for any scene, so its first frame and cover are never empty.
-  const { motion = DEFAULT_MOTION, every = 1, clickSound } = options.director ?? {}
+  const { motion = DEFAULT_MOTION, every = 1, clickSound, sounds } = options.director ?? {}
   const fps = (options.director?.fps ?? 60) / every
   const S = motion.seconds
   const [before, after] = clips
@@ -530,10 +531,15 @@ async function composite(
   }
   graph.add(`${addCards(graph, bg ? '[staged]' : '[s2]')}format=yuv420p[v]`)
 
-  // The click sound: each side's presses where that side plays.
-  const [first, second] = clips.map((clip, i) => (clip.clicks ?? []).map(time => starts[i] + time))
-  const presses = sequential ? [...first, ...second] : mergeClicks(first, second)
-  const audio = clickTrack(clickSound, presses, total, join(options.workDir, 'clicks.wav'), graph.count)
+  // The clicks and sounds of each side, where that side plays.
+  const heard = clips.map((clip, i) => ({
+    clicks: (clip.clicks ?? []).map(time => starts[i] + time),
+    cues: (clip.cues ?? []).map(cue => ({ ...cue, time: starts[i] + cue.time })),
+  }))
+  const [first, second] = heard
+  const clicks = sequential ? heard.flatMap(side => side.clicks) : mergeClicks(first.clicks, second.clicks)
+  const effects = sequential ? heard.flatMap(side => side.cues) : mergeCues(first.cues, second.cues)
+  const audio = soundTrack({ clickSound, clicks, sounds, cues: effects }, total, join(options.workDir, 'sound.wav'), graph.count)
   graph.encode('[v]', outFile, options.workDir, { ...options.encode, audio })
   writeSrt(outFile, cues)
   // The last frame before the fade out: both outcomes side by side.

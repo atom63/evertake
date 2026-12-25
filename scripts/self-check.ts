@@ -17,7 +17,8 @@ import { addDevCommand, configWithServer, guessApp, launchOptions } from '../src
 import { urlIn } from '../src/serve.ts'
 import { sheetGrid } from '../src/sheet.ts'
 import { draftProblems, stillStretches, storyboardTimes } from '../src/draft.ts'
-import { alignSound, builtInClick, clickTrack, mergeClicks, mixClicks, resolveClickSound, SOUND_RATE, toWav } from '../src/sound.ts'
+import { SOUND_EFFECTS } from '../src/sound-effects.ts'
+import { alignSound, builtInClick, checkSound, limit, loadSound, mergeClicks, mergeCues, mixSounds, repitch, resolveClickSound, SOUND_RATE, soundTrack, toWav } from '../src/sound.ts'
 import { keepCursorIn, onPixels, shotRect } from '../src/camera.ts'
 import { keyCaps, keyCues, keyStripHeight, parseKeys } from '../src/keys.ts'
 import { CLICK_EFFECTS, CURSOR_STYLES, cursorScript, resolveCursor } from '../src/cursor.ts'
@@ -557,7 +558,8 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
 // Click sound: off by default; the silence before a sound is cut and its first peak lands on the press.
 {
   if (resolveClickSound() || resolveClickSound(false)) failures.push('the click sound is on by default')
-  if (clickTrack(undefined, [1], 2, '/nowhere/x.wav', 1).output.length) failures.push('clickTrack adds audio when off')
+  if (soundTrack({ clicks: [1], sounds: { snap: 'snap.wav' }, cues: [] }, 2, '/nowhere/x.wav', 1).output.length)
+    failures.push('soundTrack adds audio when nothing sounds')
   if (resolveClickSound('a.wav')?.file !== 'a.wav' || resolveClickSound(true)?.volume !== 0.5)
     failures.push('resolveClickSound defaults')
   for (const volume of [0, 1.5, Number.NaN])
@@ -582,15 +584,58 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (sound.peak !== loudestAt(sound.samples, 0, 1000)) failures.push('alignSound missed the press for the release')
   if (Math.abs(sound.samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0) - 0.5) > 1e-6)
     failures.push('alignSound does not set the peak level')
-  const track = mixClicks([0, 0.5, 1.99], sound, 2)
-  if (track.length !== 2 * SOUND_RATE) failures.push('mixClicks changed the length')
-  if (loudestAt(track, 23_000, 25_000) !== 24_000) failures.push('mixClicks put the first peak off the press')
+  const track = mixSounds([0, 0.5, 1.99].map(time => ({ time, sound })), 2)
+  if (track.length !== 2 * SOUND_RATE) failures.push('mixSounds changed the length')
+  if (loudestAt(track, 23_000, 25_000) !== 24_000) failures.push('mixSounds put the first peak off the press')
   if (toWav(track).length !== 44 + track.length * 2) failures.push('toWav length')
   try {
     alignSound(new Float32Array(100), 0.5)
     failures.push('alignSound accepts silence')
   } catch {}
   if (mergeClicks([1, 3], [1.02, 2, 3.5]).join() !== '1,2,3,3.5') failures.push('mergeClicks')
+}
+// Named sounds: each built-in is the same every time, clean at both ends and has its first peak near its start; a wrong
+// name or option is refused; sounds on top of each other stay under full scale, and what is quiet stays as it was.
+{
+  const refused = (what: string, call: () => unknown, message: RegExp) => {
+    try {
+      call()
+      failures.push(`sounds: ${what} is accepted`)
+    } catch (error) {
+      if (!message.test(String(error))) failures.push(`sounds: ${what}: ${error}`)
+    }
+  }
+  const loudest = (samples: Float32Array) => samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+  for (const [name, make] of Object.entries(SOUND_EFFECTS)) {
+    const { samples, volume } = loadSound(name)
+    const again = make(SOUND_RATE)
+    if (!samples.every((value, i) => value === again[i])) failures.push(`sound ${name} differs between runs`)
+    if (samples.some(Number.isNaN)) failures.push(`sound ${name} has holes`)
+    const { samples: ready, peak } = alignSound(samples, volume, SOUND_RATE, Infinity)
+    if (Math.abs(loudest(ready) - volume) > 1e-6) failures.push(`sound ${name}: level ${loudest(ready)}`)
+    if (peak > SOUND_RATE * 0.1) failures.push(`sound ${name}: first peak after ${peak} samples`)
+    if (Math.abs(ready[ready.length - 1]) > 0.03 * volume) failures.push(`sound ${name} is cut off`)
+  }
+  // A swell keeps its beginning; only a click's lead-in is cut short.
+  const swell = Float32Array.from({ length: 4800 }, (_, i) => (i / 4800) * Math.sin(i / 5))
+  if (alignSound(swell, 0.5, SOUND_RATE, Infinity).peak < 1000) failures.push('alignSound cut the start of a swell')
+  refused('a wrong name', () => checkSound('thnuk', {}, { snap: 'snap.wav' }), /no sound "thnuk".*thunk.*snap/)
+  refused('a name from Object', () => loadSound('toString'), /no sound/)
+  refused('a sound without a file', () => loadSound('snap', { snap: { volume: 0.3 } }), /has no file/)
+  refused('a missing file', () => loadSound('snap', { snap: '/nowhere/snap.wav' }), /no file/)
+  for (const options of [{ volume: 0 }, { volume: 2 }, { delay: -1 }, { delay: NaN }, { pitch: 0 }])
+    refused(JSON.stringify(options), () => checkSound('thunk', options), /sound "thunk"/)
+  if (loadSound('thunk', { thunk: { volume: 0.2 } }).volume !== 0.2) failures.push('sounds: a level for a built-in one')
+  if (repitch(new Float32Array(1000), 2).length !== 500) failures.push('repitch length')
+  // Ten at once, a second after a quiet one.
+  const sound = alignSound(SOUND_EFFECTS.thunk(SOUND_RATE), 0.5, SOUND_RATE, Infinity)
+  const pile = mixSounds([0.1, ...Array.from({ length: 10 }, (_, i) => 1.5 + i * 0.0005)].map(time => ({ time, sound })), 3)
+  const limited = limit(pile)
+  if (!(loudest(pile) > 1) || loudest(limited) > 0.8901) failures.push(`limit: ${loudest(pile)} to ${loudest(limited)}`)
+  if (!limited.subarray(0, SOUND_RATE).every((value, i) => value === pile[i])) failures.push('limit changed a quiet sound')
+  const cue = (name: string, time: number) => ({ name, time })
+  const merged = mergeCues([cue('thunk', 1)], [cue('thunk', 1.05), cue('metal', 1.05), cue('thunk', 2)])
+  if (merged.map(({ name, time }) => name + time).join() !== 'thunk1,metal1.05,thunk2') failures.push('mergeCues')
 }
 // Looks: every one lays out in every format with its captions clear of the window, and the page fills the window.
 {
