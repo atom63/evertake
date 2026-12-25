@@ -179,6 +179,7 @@ const jobs = [
   () => run(['--preview', '--frame', 'browser', '--click-sound', '--out', browserOut, 'rings']),
 ]
 // By themselves: they run in real time.
+await checkSounds('slowmo')
 await checkCursorInShot(['slowmo'])
 await checkCameraInStep(['slowmo'])
 await slowmo()

@@ -51,6 +51,13 @@ async function record(clock, run, captions = false) {
       sounds: { snap: join(dir, 'snap.wav') },
       capture: { width: SIZE.width, maxScale: 1 },
     })
+    const shots = []
+    const keep = d.keep.bind(d)
+    d.keep = (data, time, scale, moving) => {
+      const n = d.frames.length
+      keep(data, time, scale, moving)
+      shots.push([time.toFixed(3), scale.toFixed(2), data.length, d.frames.length > n ? 'K' : '-', (d.now() - time).toFixed(3)].join('/'))
+    }
     await d.start()
     await run(d, page)
     const file = join(dir, 'out.mp4')
@@ -60,6 +67,10 @@ async function record(clock, run, captions = false) {
     const grey = read('-vf', 'crop=iw/4:ih/4:iw*3/4:ih/4,scale=1:1:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo')
     const flips = []
     for (let i = 1; i < grey.length; i += 1) if (grey[i] > 127 !== grey[i - 1] > 127) flips.push(i / FPS)
+    if (clock === 'slowmo')
+      for (const [i, cue] of d.sounded.entries())
+        console.log(`cue ${cue.time.toFixed(3)} -> ${d.cues[i].time.toFixed(3)}:`, shots.filter(shot => Math.abs(parseFloat(shot) - cue.time - 0.03) < 0.05).join(' '))
+    if (clock === 'slowmo') console.log('flips', flips.map(t => t.toFixed(3)).join(), (await import('node:fs')).readFileSync(join(dir, 'frames/list.txt'), 'utf8').match(/duration.*/g).join(' ').slice(0, 3000))
     const pcm = hasSound(file) ? read('-map', '0:a', '-f', 's16le') : Buffer.alloc(0)
     const peaks = []
     for (let i = 0; i < pcm.length / 2; i += 1)
