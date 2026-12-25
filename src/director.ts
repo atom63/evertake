@@ -531,7 +531,7 @@ export class Director {
         const offset = window.__demoClock.advance(ms)
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
-        const down = Boolean(document.querySelector('#demo-cursor[data-down]'))
+        const down = Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]'))
         return { offset, pressed, down, scrolling: performance.now() - window.__demoScrolledAt < gap }
       },
       [ms, this.x, this.y, SCROLL_GAP * 1000] as const
@@ -683,7 +683,7 @@ export class Director {
       // The page starts at rest, not wherever real time had got to: what the cursor's arrival changed has changed, and
       // what goes round for ever is at the start of its round.
       await this.page.evaluate(() => {
-        for (const animation of document.getAnimations()) {
+        for (const animation of new Set([...document.getAnimations(), ...window.__demoLayer.getAnimations()])) {
           if (animation instanceof CSSTransition) animation.finish()
           else if (animation.playState === 'running' && animation.effect?.getComputedTiming().endTime === Infinity)
             animation.currentTime = 0
@@ -734,7 +734,7 @@ export class Director {
       this.trail.push({ time: requested, x: this.x, y: this.y })
       try {
         if (this.cameraLeft() > 0) {
-          this.down = await this.page.evaluate(() => Boolean(document.querySelector('#demo-cursor[data-down]')))
+          this.down = await this.page.evaluate(() => Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]')))
           if (await this.scrolling()) this.holdCamera(REAL_FRAME)
           else this.heldBack = 0
           await this.goAlong()

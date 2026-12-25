@@ -165,7 +165,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       #demo-cursor > div > .demo-cursor__dot, #demo-cursor > div > .demo-cursor__touch { transform-origin: 50% 50%; }
       #demo-cursor[data-down] > div > .demo-cursor__touch { transform: scale(.8);
         background: color-mix(in srgb, var(--c) 52%, transparent); }
-      .demo-cursor__tag { position: absolute; left: ${pointer.tag.x}px; top: ${pointer.tag.y}px; display: flex; align-items: center;
+      .demo-cursor__tag { unicode-bidi: plaintext; position: absolute; left: ${pointer.tag.x}px; top: ${pointer.tag.y}px; display: flex; align-items: center;
         gap: 5px; padding: 3px 7px; border-radius: 999px; background: var(--c); color: var(--on);
         font: 600 11px/1.1 -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
         letter-spacing: .01em; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
@@ -179,7 +179,6 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       @keyframes demo-ripple { from { transform: scale(.15); opacity: .45 } 40% { opacity: .3 } to { transform: scale(1); opacity: 0 } }
       @keyframes demo-ink { from { transform: scale(0) } to { transform: scale(1) } }
       @keyframes demo-ink-out { 0%, 45% { opacity: .28 } 100% { opacity: 0 } }
-      * { cursor: none !important; caret-animation: manual; }
   `
   return `
 (() => {
@@ -188,6 +187,8 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
   const o = ${JSON.stringify(setup)}
   const install = () => {
     window.__demoStyle(${JSON.stringify(css)})
+    document.documentElement.appendChild(document.createElement('style')).textContent =
+      '* { cursor: none !important; caret-animation: manual; }'
     // A pale colour gets a dark outline and dark letters.
     const pale = (${lightness})(o.color) > 0.7
     const cursor = window.__demoDraw('', o.html)
@@ -220,11 +221,12 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
     // A native drag sends the page drag events instead of mouse events, and may end without a mouseup.
     window.addEventListener('dragover', place, true)
     for (const type of ['drop', 'dragend']) window.addEventListener(type, () => cursor.removeAttribute('data-down'), true)
-    const press = (x, y, target) => {
+    const press = (x, y, path) => {
       let box = { left: x + 'px', top: y + 'px' }
       let ink = ''
       if (o.click === 'ink') {
-        const control = target?.closest?.('button, a, label, summary, input, select, [role], [tabindex]') ?? target
+        // Up from what was pressed, out of any shadow root it is in.
+        const control = path.find(el => el.matches?.('button, a, label, summary, input, select, [role], [tabindex]')) ?? path[0]
         // Nothing to fill: a press on the page itself, or on something as good as the page.
         const r = control?.getBoundingClientRect?.()
         if (!r || r.width * r.height > innerWidth * innerHeight * 0.25) return
@@ -244,7 +246,7 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       if (pinned) { const box = cursor.getBoundingClientRect(); x = box.left; y = box.top }
       cursor.setAttribute('data-down', '')
       stir()
-      if (o.click !== 'none') press(x, y, e.target)
+      if (o.click !== 'none') press(x, y, e.composedPath())
       // For the click sound: the director collects these, so a press sounds exactly when it shows.
       window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
     }, true)

@@ -118,7 +118,7 @@ export const annotationScript = (ease: string) => `
   window.__demoStyle(\`
     .demo-note { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; --ink: #18181b; --paper: #fafafa; }
     @media (prefers-color-scheme: dark) { .demo-note { --ink: #fafafa; --paper: #18181b; } }
-    .demo-note__bubble { position: absolute; box-sizing: border-box; background: var(--ink); color: var(--paper);
+    .demo-note__bubble { unicode-bidi: plaintext; position: absolute; box-sizing: border-box; background: var(--ink); color: var(--paper);
       font-family: ${SANS}; font-weight: 560;
       letter-spacing: -0.01em; line-height: 1.3; box-shadow: 0 6px 20px rgb(0 0 0 / .16);
       animation: demo-note-bubble .18s ${ease} .2s both; }
@@ -145,7 +145,7 @@ export const annotationScript = (ease: string) => `
     return layer
   }
   const clear = () => {
-    for (const old of document.querySelectorAll('.demo-note:not([data-out])')) {
+    for (const old of window.__demoLayer.querySelectorAll('.demo-note:not([data-out])')) {
       old.dataset.out = ''
       setTimeout(() => old.remove(), 200)
     }

@@ -21,8 +21,15 @@ export interface ClockControl {
    * Moves a paused clock on by `ms`, firing what falls due; returns the visual viewport's page offset, and
    * whether the page may look different: something fell due, an animation ran, or it changed since the last call. */
   advance: (ms: number) => { x: number; y: number; busy: boolean }
+  /** Counts what changes in a shadow root too, and moves its animations on. */
+  watch: (root: ClockRoot) => void
   /** The clock's reading, in `performance.now()` milliseconds. */
   now: () => number
+}
+
+/** A document or a shadow root, as far as the clock goes. */
+export interface ClockRoot {
+  getAnimations?: () => { playState: string; currentTime: unknown; playbackRate: number }[]
 }
 
 /** The parts of a window the clock replaces or reads. */
@@ -35,8 +42,7 @@ export interface ClockWindow {
   clearInterval: (id?: unknown) => void
   requestAnimationFrame: (fn: (time: number) => void) => unknown
   cancelAnimationFrame: (id: unknown) => void
-  document?: {
-    getAnimations?: () => { playState: string; currentTime: unknown; playbackRate: number }[]
+  document?: ClockRoot & {
     querySelector?: (selector: string) => unknown
     addEventListener?: (type: string, listener: () => void, capture: boolean) => void
   }
@@ -80,7 +86,12 @@ export function installClock(win: ClockWindow) {
   let stirred = true
   const stir = () => void (stirred = true)
   const changes = win.MutationObserver && new win.MutationObserver(stir)
-  changes?.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true })
+  const roots: ClockRoot[] = []
+  const watch = (root: ClockRoot) => {
+    roots.push(root)
+    changes?.observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+  }
+  if (win.document) watch(win.document)
   for (const type of [
     'pointerdown', 'pointerup', 'keydown', 'keyup', 'input', 'change', 'focusin', 'focusout', 'selectionchange',
     'scroll', 'toggle', 'load',
@@ -185,6 +196,7 @@ export function installClock(win: ClockWindow) {
 
   win.__demoClock = {
     now,
+    watch,
     pause(at = now()) {
       if (paused) return
       virtual = at
@@ -220,7 +232,7 @@ export function installClock(win: ClockWindow) {
       const step = Math.max(0, ms)
       virtual = target
       // CSS transitions, CSS animations and Web Animations: the timeline is frozen, so move each one on itself.
-      for (const animation of win.document?.getAnimations?.() ?? [])
+      for (const animation of new Set(roots.flatMap(root => root.getAnimations?.() ?? [])))
         if (animation.playState === 'running') {
           stirred = true
           if (typeof animation.currentTime === 'number')
