@@ -249,7 +249,10 @@ the style, a scene's own `movement` goes over it, and `--movement` over both.
 - **Nothing is cut off.** A target too big for its shot gets the next zoom down the ladder (2.49, 2.07, 1.73, 1.44, 1.2)
   that shows all of it, or the full frame. It is measured once, when the move is asked for: for a panel that grows while
   you type, `focus()` the field first and the whole panel after.
-- **Presses wait for the camera** to land, in every style.
+- **Presses and keys wait for the camera** to land, in every style.
+- **The page and the camera take turns.** A target out of view is scrolled in before the camera moves, and a camera move
+  waits for a scroll the page does by itself, such as a smooth one after a click. When the page scrolls under a moving
+  camera all the same (the scene's own `scrollTo`, a scroll that comes late), evertake says when: put a `hold()` between them.
 - **Your own style.** Put a `Movement` in `movements` and name it in `movement`. Build it from the exported tokens
   (`ZOOM`, `MOVE`, `DWELL`, `PAD`, `REAIM`).
 - **Your app's curve.** `motion` goes over the style's curve and length; the shots, stays and room stay the style's.

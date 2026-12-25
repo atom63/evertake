@@ -16,6 +16,8 @@ const SMALLEST_TEXT = 6
 export interface Beat {
   time: number
   what: string
+  /** A camera move, whose time shifts with it when the page keeps it waiting. */
+  camera?: boolean
 }
 
 /** A control the cursor pressed: whether the shot cut it off, and its smallest text, in pixels of the page as zoomed. */

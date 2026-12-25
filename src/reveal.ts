@@ -56,3 +56,15 @@ export function revealTarget(box: { y: number; height: number }, viewportHeight:
 export function wheelMoved(before: { y: number }, after: { y: number }): boolean {
   return Math.abs(after.y - before.y) >= 1
 }
+
+/** Notes in the page when it, or a panel that takes up a tenth of the window or more, last scrolled. */
+export const scrollScript = `
+(() => {
+  if (window.__demoScrolledAt !== undefined) return
+  window.__demoScrolledAt = -Infinity
+  document.addEventListener('scroll', ({ target }) => {
+    const large = target === document || target.clientWidth * target.clientHeight >= (innerWidth * innerHeight) / 10
+    if (large) window.__demoScrolledAt = performance.now()
+  }, true)
+})()
+`
