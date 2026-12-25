@@ -1,4 +1,5 @@
-// The cursor stays in a zoomed shot and catches a moving target, on both clocks: films a blank page with a real Director
+// The cursor stays in a zoomed shot and catches a moving target, and the page never scrolls under a moving camera, on both
+// clocks: films a blank page with a real Director
 // and checks where the cursor was. Part of e2e.mjs; alone:
 // `node -e "import('./scripts/e2e-cursor.mjs').then(m => m.checkCursorInShot())"`.
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -41,6 +42,32 @@ const cases = {
     await d.focus({ x: 200, y: 200 }, 1.44)
     await d.moveTo(200, 200)
     await d.hold(900)
+  },
+  // Targets below the fold: the page scrolls first and the camera moves after, once, straight to where the target is.
+  async scroll(d) {
+    const { page } = d
+    const wheel = d.wheel.bind(d)
+    d.wheel = step => {
+      if (d.cameraLeft() > 1e-3) throw new Error('scroll: the page scrolled while the camera was moving')
+      return wheel(step)
+    }
+    const button = (id, top) => `<button id="${id}" style="position:absolute;left:600px;top:${top}px;width:200px;height:40px">${id}</button>`
+    await page.setContent(`<body style="margin:0;height:4000px;background:#eee">${button('one', 1500)}${button('two', 2600)}${button('three', 3700)}`)
+    const aimed = async id => {
+      const box = await page.locator(`#${id}`).boundingBox()
+      const at = shotRect(d.camera, viewport)
+      if (box.y < at.top || box.y + box.height > at.bottom) throw new Error(`scroll: the camera missed "${id}"`)
+    }
+    await d.focus(page.locator('#one'), 'close')
+    await aimed('one')
+    await d.hover(page.locator('#one'))
+    await d.frame(['#two'], 'close')
+    await aimed('two')
+    await d.hover(page.locator('#two'))
+    if (d.moves.length > 2) throw new Error(`scroll: ${d.moves.length} camera moves for 2 shots`)
+    // The camera pulls back, and a click right after it has to scroll.
+    d.wide()
+    await d.click(page.locator('#three'))
   },
   // A dialog still sliding in when the cursor, right beside its controls, sets off: each is pressed where it ends up.
   async late(d) {

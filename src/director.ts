@@ -166,6 +166,15 @@ export interface FramePart {
   axis?: 'x' | 'y' | 'xy'
 }
 
+/** The smallest box around some boxes. */
+const around = (boxes: Box[]): Box => {
+  const x = Math.min(...boxes.map(box => box.x))
+  const y = Math.min(...boxes.map(box => box.y))
+  const right = Math.max(...boxes.map(box => box.x + box.width))
+  const bottom = Math.max(...boxes.map(box => box.y + box.height))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
 /** Thrown from a scene's `setup` when the scene cannot run on this build (say, its tool is not there). */
 export class SkipScene extends Error {
   name = 'SkipScene'
@@ -889,11 +898,17 @@ export class Director {
    * follows the viewport's height, and it stops as soon as a wheel moves nothing (a page or panel that can't
    * scroll), so a control near the bottom of a short panel is clicked at once. A target already in the viewport is
    * left where it is when nothing around it scrolls: a wheel there would pan a canvas or a map. `ay` is the height in
-   * the target that matters when all of it can't be in view.
+   * the target that matters when all of it can't be in view. A camera move under way lands first: a page that scrolls
+   * while the camera moves looks like a pan and a zoom out of step.
    */
   async reveal(target: Locator, ay = 0.5) {
+    return this.scrollIn(target, () => target.boundingBox(), ay)
+  }
+
+  /** `reveal` for an area measured by `measure`, which scrolls with `target`. */
+  private async scrollIn(target: Locator, measure: () => Promise<Box | null>, ay = 0.5) {
     for (let attempt = 0; attempt < 30; attempt += 1) {
-      const box = await target.boundingBox()
+      const box = await measure()
       if (!box) return
       const part = revealTarget(box, this.viewport.height, ay)
       const delta = revealDelta(part, this.viewport.height)
@@ -901,6 +916,7 @@ export class Director {
       const inView = part.y >= 0 && part.y + part.height <= this.viewport.height
       if (inView && !(await this.scrolls(target, delta))) return
       await this.read()
+      await this.landed()
       const hoverX = clamp(box.x + box.width / 2, 8, this.viewport.width - 8)
       // Mid-page, or as near to it as the shot goes, so wheeling never swings a pushed-in camera there and back.
       const shot = shotRect(this.camera, this.viewport)
@@ -918,16 +934,28 @@ export class Director {
       for (const step of wheelSteps(delta, this.fps)) {
         await this.wheel(step)
         if (this.stepped) await this.scrolled(target)
-        const now = (await target.boundingBox())?.y
+        const now = (await measure())?.y
         still = now === last ? still + 1 : 0
         last = now ?? last
         if (still >= STILL_STEPS) break
         await this.wait(1000 / this.fps)
       }
       await this.wait(120)
-      const after = await target.boundingBox()
+      const after = await measure()
       if (!after || !wheelMoved(box, after)) return
     }
+  }
+
+  /**
+   * The area a camera move is for, where it will be when the camera gets there: one out of view is scrolled in first.
+   * Otherwise the camera would aim at the edge of the page, and the click after it would scroll the page mid-move.
+   */
+  private async bringIn(target: Locator, measure: () => Promise<Box>) {
+    const box = await measure()
+    const part = revealTarget(box, this.viewport.height)
+    if (part.y >= 0 && part.y + part.height <= this.viewport.height) return box
+    await this.scrollIn(target, measure)
+    return measure()
   }
 
   /**
@@ -1420,12 +1448,13 @@ export class Director {
   /**
    * Moves the camera onto a target: a locator, a selector or a viewport point. `shot` says how close; the movement style has the zoom for
    * it, and a target too big for that gets a wider shot, so it is never cut off. A number is an exact zoom with no such
-   * check, for a shot no name gives; `verifyMotion` flags it.
+   * check, for a shot no name gives; `verifyMotion` flags it. A target out of view is scrolled in before the camera moves.
    */
   async focus(to: Locator | string | Point, shot: ShotName | number = 'close') {
     const target = typeof to === 'string' ? this.page.locator(to).first() : to
-    if (!('x' in target)) await this.visible(target)
-    this.shootAt('x' in target ? { ...target, width: 0, height: 0 } : await this.boxOf(target), shot)
+    if ('x' in target) return this.shootAt({ ...target, width: 0, height: 0 }, shot)
+    await this.visible(target)
+    this.shootAt(await this.bringIn(target, () => this.boxOf(target)), shot)
   }
 
   private shootAt(area: Box, shot: ShotName | number) {
@@ -1443,7 +1472,8 @@ export class Director {
    * Frames the union of some page regions, measured live so the shot follows the layout. A part counts on both
    * axes, or only on one (a full-height side panel widens the shot but must not stop the push-in). `shot` is the
    * closest it gets (default `medium`); regions too big for that get a wider one. With `pad` or `max` in its place, the
-   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that.
+   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that. Regions out of view are scrolled in
+   * before the camera moves.
    */
   async frame(parts: (string | FramePart)[], shot: ShotName | { pad?: number; max?: number } = 'medium') {
     const regions = parts.map(raw => {
@@ -1453,6 +1483,9 @@ export class Director {
     // Right after a click the page the parts are on may not be there yet.
     const there = async () => (await Promise.all(regions.map(({ target }) => target.isVisible()))).some(Boolean)
     await this.until(there, `frame: none of ${regions.map(({ at }) => at).join(', ')} is on the page`)
+    const tall: Locator[] = []
+    for (const { axis, target } of regions) if (axis !== 'x' && (await target.isVisible())) tall.push(target)
+    if (tall.length) await this.bringIn(tall[0], async () => around(await Promise.all(tall.map(part => this.boxOf(part)))))
     const xs: number[] = []
     const ys: number[] = []
     for (const { at, axis, target } of regions) {
