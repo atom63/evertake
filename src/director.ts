@@ -166,15 +166,6 @@ export interface FramePart {
   axis?: 'x' | 'y' | 'xy'
 }
 
-/** The smallest box around some boxes. */
-const around = (boxes: Box[]): Box => {
-  const x = Math.min(...boxes.map(box => box.x))
-  const y = Math.min(...boxes.map(box => box.y))
-  const right = Math.max(...boxes.map(box => box.x + box.width))
-  const bottom = Math.max(...boxes.map(box => box.y + box.height))
-  return { x, y, width: right - x, height: bottom - y }
-}
-
 /** Thrown from a scene's `setup` when the scene cannot run on this build (say, its tool is not there). */
 export class SkipScene extends Error {
   name = 'SkipScene'
@@ -902,13 +893,8 @@ export class Director {
    * while the camera moves looks like a pan and a zoom out of step.
    */
   async reveal(target: Locator, ay = 0.5) {
-    return this.scrollIn(target, () => target.boundingBox(), ay)
-  }
-
-  /** `reveal` for an area measured by `measure`, which scrolls with `target`. */
-  private async scrollIn(target: Locator, measure: () => Promise<Box | null>, ay = 0.5) {
     for (let attempt = 0; attempt < 30; attempt += 1) {
-      const box = await measure()
+      const box = await target.boundingBox()
       if (!box) return
       const part = revealTarget(box, this.viewport.height, ay)
       const delta = revealDelta(part, this.viewport.height)
@@ -923,6 +909,7 @@ export class Director {
       const inset = (shot.bottom - shot.top) * 0.12
       const hoverY = clamp(this.viewport.height / 2, shot.top + inset, shot.bottom - inset)
       if (Math.hypot(this.x - hoverX, this.y - hoverY) > 30) await this.moveTo(hoverX, hoverY, 420)
+      await this.landed() // that can have re-aimed the camera
       // A little each frame, eased in and out, so the page glides. On the stepped clock the frame is filmed only once
       // the wheel has scrolled: Chromium scrolls on its compositor after the event returns, and a frame filmed at the
       // offset read before that would show the page shifted, with a strip of the ground at the window's edge. A gesture
@@ -934,14 +921,14 @@ export class Director {
       for (const step of wheelSteps(delta, this.fps)) {
         await this.wheel(step)
         if (this.stepped) await this.scrolled(target)
-        const now = (await measure())?.y
+        const now = (await target.boundingBox())?.y
         still = now === last ? still + 1 : 0
         last = now ?? last
         if (still >= STILL_STEPS) break
         await this.wait(1000 / this.fps)
       }
       await this.wait(120)
-      const after = await measure()
+      const after = await target.boundingBox()
       if (!after || !wheelMoved(box, after)) return
     }
   }
@@ -950,12 +937,22 @@ export class Director {
    * The area a camera move is for, where it will be when the camera gets there: one out of view is scrolled in first.
    * Otherwise the camera would aim at the edge of the page, and the click after it would scroll the page mid-move.
    */
-  private async bringIn(target: Locator, measure: () => Promise<Box>) {
-    const box = await measure()
+  private async bringIn(target: Locator) {
+    const box = await this.boxOf(target)
     const part = revealTarget(box, this.viewport.height)
     if (part.y >= 0 && part.y + part.height <= this.viewport.height) return box
-    await this.scrollIn(target, measure)
-    return measure()
+    // No scroll brings in what is fixed to the window, such as a toast still sliding in.
+    const pinned = await target.evaluate(element => {
+      for (let el: Element | null = element; el; el = el.parentElement) {
+        const { position, overflowY } = getComputedStyle(el)
+        if (position === 'fixed') return true
+        if (el !== element && /auto|scroll|overlay/.test(overflowY) && el.scrollHeight > el.clientHeight) return false
+      }
+      return false
+    })
+    if (pinned) return box
+    await this.reveal(target)
+    return this.boxOf(target)
   }
 
   /**
@@ -1454,7 +1451,7 @@ export class Director {
     const target = typeof to === 'string' ? this.page.locator(to).first() : to
     if ('x' in target) return this.shootAt({ ...target, width: 0, height: 0 }, shot)
     await this.visible(target)
-    this.shootAt(await this.bringIn(target, () => this.boxOf(target)), shot)
+    this.shootAt(await this.bringIn(target), shot)
   }
 
   private shootAt(area: Box, shot: ShotName | number) {
@@ -1472,8 +1469,8 @@ export class Director {
    * Frames the union of some page regions, measured live so the shot follows the layout. A part counts on both
    * axes, or only on one (a full-height side panel widens the shot but must not stop the push-in). `shot` is the
    * closest it gets (default `medium`); regions too big for that get a wider one. With `pad` or `max` in its place, the
-   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that. Regions out of view are scrolled in
-   * before the camera moves.
+   * zoom is exactly what fits, up to `max` (default 2.4); `verifyMotion` flags that. When all of them are out of
+   * view, the first is scrolled in before the camera moves.
    */
   async frame(parts: (string | FramePart)[], shot: ShotName | { pad?: number; max?: number } = 'medium') {
     const regions = parts.map(raw => {
@@ -1483,9 +1480,12 @@ export class Director {
     // Right after a click the page the parts are on may not be there yet.
     const there = async () => (await Promise.all(regions.map(({ target }) => target.isVisible()))).some(Boolean)
     await this.until(there, `frame: none of ${regions.map(({ at }) => at).join(', ')} is on the page`)
-    const tall: Locator[] = []
-    for (const { axis, target } of regions) if (axis !== 'x' && (await target.isVisible())) tall.push(target)
-    if (tall.length) await this.bringIn(tall[0], async () => around(await Promise.all(tall.map(part => this.boxOf(part)))))
+    // All of it above or below the window: scroll its first part in. With a part in view the page stays: moving the cursor
+    // to scroll could close a menu that is open only while hovered.
+    const boxes = await Promise.all(regions.map(({ target }) => target.isVisible().then(seen => (seen ? target.boundingBox() : null))))
+    const first = boxes.findIndex(Boolean)
+    if (boxes.every(box => !box || box.y >= this.viewport.height || box.y + box.height <= 0) && first >= 0)
+      await this.bringIn(regions[first].target)
     const xs: number[] = []
     const ys: number[] = []
     for (const { at, axis, target } of regions) {

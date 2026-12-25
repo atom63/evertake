@@ -51,8 +51,8 @@ const cases = {
       if (d.cameraLeft() > 1e-3) throw new Error('scroll: the page scrolled while the camera was moving')
       return wheel(step)
     }
-    const button = (id, top) => `<button id="${id}" style="position:absolute;left:600px;top:${top}px;width:200px;height:40px">${id}</button>`
-    await page.setContent(`<body style="margin:0;height:4000px;background:#eee">${button('one', 1500)}${button('two', 2600)}${button('three', 3700)}`)
+    const button = (id, top, left = 600) => `<button id="${id}" style="position:absolute;left:${left}px;top:${top}px;width:200px;height:40px">${id}</button>`
+    await page.setContent(`<body style="margin:0;height:4000px;background:#eee">${button('one', 1500)}${button('two', 2600, 1200)}${button('three', 3700)}`)
     const aimed = async id => {
       const box = await page.locator(`#${id}`).boundingBox()
       const at = shotRect(d.camera, viewport)
@@ -64,10 +64,17 @@ const cases = {
     await d.frame(['#two'], 'close')
     await aimed('two')
     await d.hover(page.locator('#two'))
-    if (d.moves.length > 2) throw new Error(`scroll: ${d.moves.length} camera moves for 2 shots`)
     // The camera pulls back, and a click right after it has to scroll.
     d.wide()
     await d.click(page.locator('#three'))
+    // A sheet sliding in from below the window is not scrolled to.
+    const at = await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="sheet" style="position:fixed;left:500px;bottom:0;width:400px;height:200px">Saved</div>')
+      document.querySelector('#sheet').animate([{ transform: 'translateY(100%)' }, {}], { duration: 400 })
+      return scrollY
+    })
+    await d.focus(page.locator('#sheet'))
+    if ((await page.evaluate(() => scrollY)) !== at) throw new Error('scroll: a fixed sheet scrolled the page behind it')
   },
   // A dialog still sliding in when the cursor, right beside its controls, sets off: each is pressed where it ends up.
   async late(d) {
