@@ -1,6 +1,6 @@
 {
   "name": "evertake",
-  "version": "0.1.0-beta.4",
+  "version": "0.1.0-beta.5",
   "description": "Product demo videos that never go stale. Script a demo once against your real web app; evertake re-records it on every change, with a fake cursor, one smooth camera move and a sharp 60 fps MP4.",
   "keywords": [
     "demo",
