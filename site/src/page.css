@@ -49,7 +49,6 @@
   font-size: clamp(28px, 3.05vw, 44px);
   line-height: 1.09;
   margin-bottom: 24px;
-  max-width: 380px;
 }
 .copy p {
   color: var(--soft);
@@ -90,10 +89,19 @@ h2 {
 .tx .in {
   padding: 16px;
 }
-.tx pre {
-  font: inherit;
-  line-height: 24px;
-  white-space: pre-wrap;
+/* the post: a line of text over the video */
+.po .in {
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.po .clip {
+  flex: 1;
+  align-self: start;
+  border-radius: 8px;
+}
+.po .clip::before {
+  content: none;
 }
 /* the recorder taken apart: blocks start assembled and slide to their place */
 .apart {

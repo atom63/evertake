@@ -8,19 +8,19 @@ export const DESCRIPTION =
   'evertake is a demo recorder for coding agents. it clicks through your real web app and saves a 60 fps video, with zooms and captions.'
 
 export const HERO = {
-  headline: 'stop recording demos by hand.',
-  lead: 'evertake is a demo recorder for coding agents.',
-  body: 'it clicks through your real web app and saves a 60&nbsp;fps video, with zooms and captions. press the red key to see another look.'
+  headline: 'you built it. now let people see it.',
+  lead: 'your coding agent records the demo. you post it.',
+  body: 'you don’t have to record your voice or edit anything. evertake clicks through your real web app and saves a video, with zooms and captions. press the red key to see another look.'
 }
 
 /** One capability per section. `layout` is `wide` (16:9), `side tall` (9:16, in a phone) or `side sq` (1:1). */
 export const EXAMPLES = [
   {
-    id: 'poster',
+    id: 'ticket',
     layout: 'wide',
-    headline: '60 real frames per second. even on a slow machine.',
-    text: 'by default, evertake waits for every frame, so none are dropped. recording takes longer: 43 seconds for a 12&#8209;second video on a 4&#8209;core linux machine.<br><br>every video on this page was recorded with evertake.',
-    shows: 'A slider is dragged and a wall of coloured rings grows to fill the screen'
+    headline: 'zoom in. small text stays sharp.',
+    text: 'close-ups are rendered again, up to 3× the size, instead of being enlarged. a note points at what changed.',
+    shows: 'The camera moves in on a ticket price, which drops when a student switch is turned on'
   },
   {
     id: 'scoop',
@@ -52,13 +52,26 @@ export const EXAMPLES = [
     shows: 'A csv file is dropped on a blue page and a bar chart grows from it'
   },
   {
-    id: 'ticket',
+    id: 'poster',
     layout: 'wide',
-    headline: 'zoom in. small text stays sharp.',
-    text: 'close-ups are rendered again, up to 3× the size, instead of being enlarged. a note points at what changed.',
-    shows: 'The camera moves in on a ticket price, which drops when a student switch is turned on'
+    headline: '60 real frames per second. even on a slow machine.',
+    text: 'by default, evertake waits for every frame, so none are dropped. recording takes longer: 43 seconds for a 12&#8209;second video on a 4&#8209;core linux machine.<br><br>every video on this page was recorded with evertake.',
+    shows: 'A slider is dragged and a wall of coloured rings grows to fill the screen'
   }
 ]
+
+/** From the request to the post, in three steps. The clip and the contact sheet are the same take. */
+export const HOW = {
+  headline: 'ask your agent for a demo video. then post it.',
+  ask: ['ask', 'say it in your own words. evertake init installs a skill your agent follows.'],
+  record: [
+    'record',
+    'your agent writes a short script, films your real app and checks the frames. the script stays in your repo.'
+  ],
+  post: ['post', 'you get an mp4 and a cover image. ask for square or vertical if you need it.'],
+  request: 'make a short demo of my release board. add a line, then drag it to shipped.',
+  words: 'my release board now has drag and drop'
+}
 
 /** The recorder taken apart: what each block stands for. */
 export const PARTS = {
@@ -85,6 +98,10 @@ export const FAQ = [
   [
     'does it work behind a login?',
     'yes. the script can sign in before the recording starts, so it isn’t in the video.'
+  ],
+  [
+    'does it add a voice-over?',
+    'no. captions say what’s happening, and you can add sound effects to clicks and other actions.'
   ],
   ['can it record a native app?', 'no. it records web apps in Chromium.'],
   ['where does it run?', 'on your own machine.'],
