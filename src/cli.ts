@@ -156,7 +156,9 @@ async function init() {
   const files: [string, () => string][] = [
     ['demo.config.ts', server ? () => configWithServer(server) : own('templates/demo.config.ts')],
     ['demo/scenes.ts', own('templates/scenes.ts')],
+    // the same skill twice: Claude Code reads .claude, Codex and Gemini CLI read .agents
     ['.claude/skills/record-ui-demo/SKILL.md', own('skills/record-ui-demo/SKILL.md')],
+    ['.agents/skills/record-ui-demo/SKILL.md', own('skills/record-ui-demo/SKILL.md')],
     ['.github/workflows/demos.yml', own('templates/evertake.yml')],
   ]
   for (const [name, content] of files) {
@@ -179,7 +181,7 @@ async function init() {
   console.log(ffmpeg.ok ? `✓ ${ffmpeg.detail}` : `✗ ffmpeg ${ffmpeg.detail}: ${ffmpegInstallHint()}`)
 
   console.log(`\nNext: write your first scene in demo/scenes.ts (or ask your coding agent: the skill is in
-.claude/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --draft\`. SOP: node_modules/evertake/SOP.md`)
+.claude/skills and .agents/skills), then \`${{ npm: 'npx', bun: 'bunx', pnpm: 'pnpm', yarn: 'yarn' }[manager]} evertake --draft\`. SOP: node_modules/evertake/SOP.md`)
 }
 
 /** What this machine and project still need. */

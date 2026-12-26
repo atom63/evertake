@@ -15,9 +15,10 @@ npx evertake doctor    # what is still missing, with the fix for each
 ```
 
 `init` adds `evertake` and `playwright` as dev dependencies with the project's package manager (`--skip-install`
-to do that yourself), writes `demo.config.ts`, `demo/scenes.ts`, `.claude/skills/record-ui-demo/SKILL.md` and
-`.github/workflows/demos.yml`, adds a `demo` script and `demos/` to `.gitignore`, and downloads Playwright's
-Chromium. It keeps files that exist (`--force` to overwrite).
+to do that yourself), writes `demo.config.ts`, `demo/scenes.ts`, the agent skill `record-ui-demo` in
+`.claude/skills` (Claude Code) and `.agents/skills` (Codex, Gemini CLI), and `.github/workflows/demos.yml`, adds a
+`demo` script and `demos/` to `.gitignore`, and downloads Playwright's Chromium. It keeps files that exist
+(`--force` to overwrite).
 
 Then:
 

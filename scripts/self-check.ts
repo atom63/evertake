@@ -1,5 +1,6 @@
 // The package's own CI check: the default motion token and the example's scenes pass the motion rule.
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { verifyMotion } from '../src/verify.ts'
@@ -351,6 +352,18 @@ if (captureScale({ width: 2400, viewport: 1200, zoom: 1.4, maxScale: 3, budget: 
     failures.push('configWithServer does not import the helper it uses')
   if (addDevCommand('bun', ['evertake'], '/nowhere').join(' ') !== 'bun add -d --exact evertake')
     failures.push('addDevCommand for bun')
+}
+// init puts the skill where each agent looks: Claude Code in .claude, Codex and Gemini CLI in .agents. Runs the built CLI.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'evertake-init-'))
+  writeFileSync(join(dir, 'package.json'), '{}')
+  execFileSync(process.execPath, [join(import.meta.dirname, '../bin/evertake.mjs'), 'init', '--skip-install'], { cwd: dir })
+  const skill = readFileSync('skills/record-ui-demo/SKILL.md', 'utf8')
+  for (const folder of ['.claude', '.agents']) {
+    const file = join(dir, folder, 'skills/record-ui-demo/SKILL.md')
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== skill) failures.push(`init did not put the skill in ${folder}/skills`)
+  }
+  rmSync(dir, { recursive: true })
 }
 // The cursor stays in a moving shot: held at its edge with room for the arrow, but never pushed off its target.
 {
@@ -759,5 +772,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; draft storyboard and checks; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess; chromium launch; frame layout; click sound; looks; cursor; movement styles`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; draft storyboard and checks; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess and skill folders; chromium launch; frame layout; click sound; looks; cursor; movement styles`
 )

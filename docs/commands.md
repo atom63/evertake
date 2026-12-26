@@ -7,7 +7,7 @@ Run these in the folder that has your `demo.config.ts`, with `npx evertake` (or 
 
 | Command | Does |
 | --- | --- |
-| `evertake init` | Adds evertake and Playwright, a config that starts your app, a first scene, an agent skill, a pull request workflow and Chromium. It also adds a `demo` script to `package.json` and `demos/` to `.gitignore`. Files you already have are kept. |
+| `evertake init` | Adds evertake and Playwright, a config that starts your app, a first scene, an agent skill for Claude Code (`.claude/skills`), Codex and Gemini CLI (`.agents/skills`), a pull request workflow and Chromium. It also adds a `demo` script to `package.json` and `demos/` to `.gitignore`. Files you already have are kept. |
 | `evertake init --force` | Overwrites those files. |
 | `evertake init --skip-install` | The same, without installing dependencies or Chromium. |
 | `evertake doctor` | Checks Node, ffmpeg, Playwright, Chromium and the config, and names the fix for each gap. |
