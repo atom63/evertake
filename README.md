@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://evertake.atom63.io/readme/hero-dark.png">
-    <img src="https://evertake.atom63.io/readme/hero-light.png" alt="evertake: stop recording demos by hand." width="100%">
+    <img src="https://evertake.atom63.io/readme/hero-light.png" alt="evertake: you built it. now let people see it." width="100%">
   </picture>
 </p>
 
-**evertake is a demo recorder for coding agents.** It clicks through your real web app and saves a 60 fps video, with zooms and captions. You can also write the script and run it yourself.
+**Your coding agent records the demo. You post it.** evertake is a demo recorder for coding agents. It clicks through your real web app and saves a 60 fps video, with zooms and captions, so you don't have to record your voice or edit anything.
 
 <a href="https://evertake.atom63.io/readme/main.mp4">
   <img src="https://evertake.atom63.io/readme/main.jpg" alt="Play the video: a slider is dragged and a wall of coloured rings grows to fill the screen" width="100%">
@@ -17,15 +17,22 @@
 
 ```bash
 npx evertake init                       # adds a first scene and an agent skill
+```
+
+Then ask your coding agent for the video you want:
+
+```text
+Record a demo of the new export dialog, square, for X.
+```
+
+You can also write the scene yourself, in `demo/scenes.ts`:
+
+```bash
 npx evertake --draft first-feature      # a storyboard, in about 10 seconds
 npx evertake                            # every scene, in final quality
 ```
 
-The first scene looks for a `<main>` element and a text field. If your page doesn't have both, edit `demo/scenes.ts`, or ask your coding agent for the demo you want:
-
-```text
-Record a demo of the new export dialog.
-```
+The first scene looks for a `<main>` element and a text field. If your page doesn't have both, edit the scene before you record.
 
 You need Node 20 or later and ffmpeg. `npx evertake doctor` checks what's missing.
 

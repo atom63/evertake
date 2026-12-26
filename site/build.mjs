@@ -2,7 +2,7 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { MEDIA, fetchMedia } from './media.mjs'
-import { DESCRIPTION, EXAMPLES, FAQ, GITHUB, HERO, NPM, PARTS, SITE, TITLE } from './src/content.mjs'
+import { DESCRIPTION, EXAMPLES, FAQ, GITHUB, HERO, HOW, NPM, PARTS, SITE, TITLE } from './src/content.mjs'
 import { DIGITS, LAYOUT, armFace, counterFace, dialNumbers, headAt, keyFace, mark, recorder } from './src/recorder.mjs'
 
 const at = path => fileURLToPath(new URL(path, import.meta.url))
@@ -30,13 +30,21 @@ const clip = ({ id, layout, shows }) => {
   return `<div class="clip ${shape}" data-id="${id}" style="--ph:url(${placeholders[id]});--phs:url(${placeholders[`${id}-s`]})"><picture><source media="(max-width:600px)" srcset="v/x-${id}-s.jpg"><img src="v/x-${id}.jpg" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></picture>${player(shows)}</div>`
 }
 
-/** The hero's first clip, on the screen of the recorder taken apart. */
-const screenClip = `<div class="clip" data-id="screen" data-src="glass-new"><picture><img src="v/glass-new-0.jpg" alt="" width="1152" height="648" loading="lazy" decoding="async"></picture>${player('A line is added to a release board and dragged to shipped')}</div>`
+/** The hero's first clip: in the post, and on the screen of the recorder taken apart. */
+const heroClip = id =>
+  `<div class="clip" data-id="${id}" data-src="glass-new"><picture><img src="v/glass-new-0.jpg" alt="" width="1152" height="648" loading="lazy" decoding="async"></picture>${player('A line is added to a release board and dragged to shipped')}</div>`
 
 const examples = EXAMPLES.map(e => {
   const picture = e.layout.includes('tall') ? `<div class="ph"><div class="bz">${clip(e)}</div></div>` : clip(e)
   return `<section class="ex ${e.layout}" id="${e.id}"><div class="hd"><h2>${lines(e.headline)}</h2><p class="soft">${e.text}</p></div><div class="fm">${picture}</div></section>`
 }).join('\n')
+
+const step = ([name, text], screen, kind = '') =>
+  `<div><div class="scr${kind}"><div class="in">${screen}</div></div><b>${name}</b><p class="soft">${text}</p></div>`
+const how = `<section id="how"><h2>${lines(HOW.headline)}</h2><div class="three">
+${step(HOW.ask, `<p class="t20">${HOW.request}</p>`, ' tx')}
+${step(HOW.record, '<img src="a/sheet.jpg" alt="Contact sheet of one take" width="960" height="540" loading="lazy" decoding="async">')}
+${step(HOW.post, `<p>${HOW.words}</p>${heroClip('post')}`, ' po')}</div></section>`
 
 /** The recorder taken apart: blocks start assembled and slide to their place. One unit is 56 px on a 1344 px stage. */
 function apart() {
@@ -56,7 +64,7 @@ function apart() {
     arm: () => armFace('d', true) + `<i class="head" style="${headAt('d', 0, true)}"></i>`,
     screen: () =>
       '<div class="glass" style="left:3.65%;top:4.2%;width:92.7%;height:78.9%">' +
-      screenClip +
+      heroClip('screen') +
       '</div><div class="strip" aria-hidden="true" style="left:3.65%;top:84%;width:92.7%;height:11.5%"><span>evertake</span><span>glass, after</span></div>',
     counter: () => counterFace('001') + '<div class="ct" style="left:16.4%;top:69%;width:60%;height:16%">take</div>',
     dial: () =>
@@ -107,20 +115,13 @@ ${icons}
 <link rel="stylesheet" href="sys.css"><link rel="stylesheet" href="page.css">
 <noscript><style>.apart .mod{transform:none!important}.apart p{opacity:1!important}.clip .pp,.dev .hit{display:none!important}.dev .glass{background:url(v/glass-new-0.jpg) center/cover!important}</style></noscript>
 <script src="app.js" defer></script><script src="ex.js" defer></script></head><body>
-<header class="hero" id="top"><nav class="nav" aria-label="page"><a href="#top" class="t20 lg">${mark(28)}evertake</a><a href="#how"><span class="ln">how it works</span><small>ask, script, check</small></a><a href="#examples"><span class="ln">examples</span><small>six apps, six videos</small></a><a href="#faq"><span class="ln">faq</span><small>agents, setup, price</small></a><a href="${GITHUB}"><span class="ln">github</span><small>open source, MIT</small></a></nav>
+<header class="hero" id="top"><nav class="nav" aria-label="page"><a href="#top" class="t20 lg">${mark(28)}evertake</a><a href="#how"><span class="ln">how it works</span><small>ask, record, post</small></a><a href="#examples"><span class="ln">examples</span><small>six apps, six videos</small></a><a href="#faq"><span class="ln">faq</span><small>agents, setup, price</small></a><a href="${GITHUB}"><span class="ln">github</span><small>open source, MIT</small></a></nav>
 ${recorder('d')}
 ${recorder('m')}
 <div class="copy"><h1>${lines(HERO.headline)}</h1><p class="ld">${HERO.lead}</p><p>${HERO.body}</p><p id="st" class="vh" aria-live="polite"></p>${copyButton}<small>free and open source, on <a href="${GITHUB}"><span class="ln on">github</span></a>.</small></div></header>
 <main>
+${how}
 <div id="examples">${examples}</div>
-<section id="how"><h2>ask your agent for a demo video.</h2><div class="three">
-<div><div class="scr tx"><div class="in"><p class="t20">record adding a line, then dragging it to shipped.</p></div></div><b>ask</b><p class="soft">say it in your own words. evertake init installs a skill your agent follows.</p></div>
-<div><div class="scr tx"><div class="in"><pre>d.caption('add what comes next')
-await d.type(item, 'keyboard shortcuts')
-await d.click(add)
-d.caption('drag it over when it ships')
-await d.dragTo(card, shipped)</pre></div></div><b>script</b><p class="soft">a few lines of TypeScript, run by Playwright. it stays in your repo, so you can edit it.</p></div>
-<div><div class="scr"><div class="in"><img src="a/sheet.jpg" alt="Contact sheet of one take" width="960" height="540" loading="lazy" decoding="async"></div></div><b>check</b><p class="soft">your agent looks through the frames and fixes what’s off before the final recording.</p></div></div></section>
 <section><h2>what it does.</h2>${apart()}</section>
 <section id="faq"><h2>questions.</h2><div class="qa">${FAQ.map(([q, a], i) => `<details${i ? '' : ' open'}><summary>${q}<i></i></summary><p>${a}</p></details>`).join('')}</div></section>
 </main>
