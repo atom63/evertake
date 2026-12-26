@@ -1,5 +1,12 @@
 # evertake
 
+## 0.1.0-beta.6
+
+### Patch Changes
+
+- d624bb6: The README opens with what evertake is for: your coding agent records the demo, and you post it.
+- f3895eb: `evertake init` also puts the agent skill in `.agents/skills`, where Codex and Gemini CLI look for it. In a project that is already set up, upgrade evertake and run `npx evertake init` again to add it; your own files are kept.
+
 ## 0.1.0-beta.5
 
 ### Minor Changes
