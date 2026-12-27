@@ -37,6 +37,9 @@ export const dusk: Look = {
       radius: 20,
     },
   },
-  css: ({ format }) => lightCss(format),
+  // A comparison's headline is over the windows, on the dark part, and its labels are anywhere between.
+  css: ({ format }) => `${lightCss(format)}
+    .headline { --mark-text: #fff; color: #fff; }
+    .label[data-verdict] { padding: 0 .75em; border-radius: 99px; background: rgb(255 255 255 / .42); }`,
   ground: field(sky),
 }

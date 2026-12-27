@@ -9,10 +9,12 @@ const lamp: Shader = (x, y, { accent, windows, mix, smooth }) => {
     const dy = y - window.y
     // Behind the page, clear of its round corners: nobody sees it.
     if (Math.abs(dx) < window.width / 2 - 0.04 && dy > 0.04 && dy < window.height - 0.04) return [0.13, 0, 0]
-    for (let i = -24; i <= 24; i += 1) {
+    // Further off, fewer parts of the tube give the same light.
+    const step = Math.abs(dy) > 0.4 ? 6 : Math.abs(dy) > 0.15 ? 3 : 1
+    for (let i = -24; i <= 24; i += step) {
       const at = i / 48
       const away = Math.hypot(dx - at * window.width, 0.006 - dy) + 0.012
-      light += (Math.exp(-7 * at * at - 2.2 * away) * (0.0005 / (away * away) + 0.0075 / away)) / 5.6
+      light += (step * Math.exp(-7 * at * at - 2.2 * away) * (0.0005 / (away * away) + 0.0075 / away)) / 5.6
     }
   }
   const t = 1 - Math.exp(-light)
@@ -39,6 +41,8 @@ export const backlight: Look = {
       background: radial-gradient(60% 90% at 50% 0%, oklch(from var(--accent) .97 calc(min(c, .15) * .35) h),
         oklch(from var(--accent) .72 min(c, .15) h / .75) 45%, rgb(255 255 255 / .1)); }
     .window::after { content: ''; position: absolute; inset: 0; border-radius: var(--r); background: #0a0b0c; }
-    .caption em { color: #9ba0a6; }`,
+    .caption em { color: #9ba0a6; }
+    /* A comparison's headline is in the light. */
+    .headline { text-shadow: 0 0 .5em rgb(0 0 0 / .7), 0 0 1.4em rgb(0 0 0 / .6); }`,
   ground: field(lamp),
 }
