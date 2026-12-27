@@ -1,6 +1,6 @@
 import type { Format, Look } from '../look.ts'
 
-const TYPE = { wide: 34, square: 40, tall: 62 }
+const TYPE = { wide: 38, square: 48, tall: 62 }
 /** The bar, and from its top to the words. */
 const BAR = { wide: 8, square: 8, tall: 10 }
 const WORDS = { wide: 28, square: 34, tall: 46 }
@@ -37,7 +37,7 @@ export const chapters: Look = {
     square: {
       window: { x: 90, y: 90, width: 1260, height: 1010 },
       page: 1040,
-      captions: { x: 90, y: 1150, width: 1260, height: 220 },
+      captions: { x: 90, y: 1150, width: 1260, height: 200 },
       radius: 20,
     },
     tall: {
