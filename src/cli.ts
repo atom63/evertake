@@ -18,7 +18,7 @@
  *   evertake movements                   # the built-in movement styles, one line each
  *   evertake looks                       # the built-in looks, one line each
  *   evertake --look poster                # the finished look: aura (default), poster, blueprint, steps, night,
- *                                       # block, glass
+ *                                       # block, edge
  *   evertake --accent '#5b5bd6'          # the brand colour a look is built from
  *   evertake --page 800                  # the page's width in a look: narrower makes the app's UI larger
  *   evertake --frame browser             # the window around the page: studio (default), browser, bare, none

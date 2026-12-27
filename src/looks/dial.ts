@@ -1,6 +1,6 @@
 import type { LookFormat } from '../look.ts'
 
-/** What `block` and `glass` share: light lower-case type, a ruler with a mark that crosses it, dot-matrix numbers. */
+/** What `block` and `edge` share: light lower-case type, a ruler with a mark that crosses it, dot-matrix numbers. */
 
 export const DIAL_TYPE = `Archivo, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif`
 

@@ -59,9 +59,9 @@ The built-in looks:
 | `steps` | a flow: every caption in a list, with bars that fill in real time |
 | `night` | a dark UI: light from under the window, large captions |
 | `block` | a feed: a graphite block, numbered captions, a red mark that crosses a ruler |
-| `glass` | a dark page or a device: the page edge to edge on black, one line under it |
+| `edge` | a dark page or a device: the page edge to edge on black, one line under it |
 
-- `accent` is your brand colour. `block` and `glass` keep their greys and use it for the mark and the cursor.
+- `accent` is your brand colour. `block` and `edge` keep their greys and use it for the mark and the cursor.
 - `page` is the page's width in CSS pixels, one number or `{ wide, square, tall }`. Narrower makes your app's UI larger.
 - `number` is what `block` shows in place of the caption's own number, 0 to 99.
 

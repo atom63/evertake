@@ -4,8 +4,8 @@ import { dialCss } from './dial.ts'
 const TYPE = { wide: 60, square: 60, tall: 56 }
 
 /** A screen: the page to the edges on black and one line under it, for a video that sits in a dark frame already. */
-export const glass: Look = {
-  about: 'black glass, the page edge to edge, one quiet line under it: for a dark page or a device',
+export const edge: Look = {
+  about: 'the page edge to edge on black, one quiet line under it: for a dark page or a device',
   accent: '#ff3d2f',
   list: 'stack',
   formats: {

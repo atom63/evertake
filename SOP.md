@@ -134,10 +134,10 @@ Every recording is set in a **look**: its ground, window, captions and keycaps, 
 | `steps` | a flow: every caption in a list beside the window, bars that fill in real time |
 | `night` | a dark UI: light from under the window, large captions that come into focus |
 | `block` | a video on its own in a feed: a graphite block on light grey, numbered captions, a red mark that crosses a ruler over the whole video |
-| `glass` | a video inside a dark page or a device: the page edge to edge on black, one quiet line under it |
+| `edge` | a video inside a dark page or a device: the page edge to edge on black, one quiet line under it |
 
 Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
-The accent is your brand colour; every look builds its palette from it (`block` and `glass` keep their greys and give it to the mark and the cursor).
+The accent is your brand colour; every look builds its palette from it (`block` and `edge` keep their greys and give it to the mark and the cursor).
 `block` numbers its captions; `look: { name: 'block', number: 3 }` shows that number instead, for the third take or part. A look also sizes the page to fill its window
 (about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped. When the app's text comes out small,
 set a narrower page: `look: { name, accent, page: { square: 800 } }` (`wide`, `square`, `tall`, or one number for every format, or `--page 800`

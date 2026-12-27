@@ -118,12 +118,18 @@ export interface ResolvedLook {
   format?: Format
 }
 
+/** Looks that were renamed, old name to new: configs that have the old one keep working. */
+const RENAMED: Record<string, string> = { glass: 'edge' }
+
+/** The look a config or a flag names, with its colour and page width. */
 export function resolveLook(
   value: string | LookOptions,
   looks: Record<string, Look>,
   format?: Format
 ): ResolvedLook {
-  const { name, accent, page, number }: LookOptions = typeof value === 'string' ? { name: value } : value
+  const { name: given, accent, page, number }: LookOptions = typeof value === 'string' ? { name: value } : value
+  // A project's own look may have the old name: it wins.
+  const name = Object.hasOwn(RENAMED, given) && !Object.hasOwn(looks, given) ? RENAMED[given] : given
   if (!Object.hasOwn(looks, name)) throw new Error(`unknown look "${name}": use ${Object.keys(looks).join(', ')}`)
   if (number !== undefined && !(Number.isInteger(number) && number >= 0 && number <= 99))
     throw new Error(`look number: ${number} is not a whole number from 0 to 99`)

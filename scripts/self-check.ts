@@ -723,8 +723,11 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
       // refused, as it should be
     }
   if (resolveLook({ name: 'block', number: 7 }, LOOKS).number !== 7) failures.push('look number')
+  // A look's old name still works, unless the project has its own look by that name.
+  if (resolveLook({ name: 'glass', accent: '#123456' }, LOOKS).look !== LOOKS.edge) failures.push('look: the old name glass')
+  if (resolveLook('glass', { ...LOOKS, glass: LOOKS.night! }).look !== LOOKS.night) failures.push("look: a project's own glass")
   // The machine looks take the accent for their cursor.
-  for (const { cursor } of [LOOKS.block!, LOOKS.glass!])
+  for (const { cursor } of [LOOKS.block!, LOOKS.edge!])
     if (typeof cursor !== 'function' || cursor('#123456').color !== '#123456') failures.push('a look cursor ignores the accent')
   const own = lookLayout(LOOKS.aura!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
   if (own.width !== own.height) failures.push('lookLayout stretched a square page')

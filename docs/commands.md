@@ -42,13 +42,13 @@ These go over the [config](https://github.com/atom63/evertake/blob/main/docs/con
 
 | Flag | Does |
 | --- | --- |
-| `--look <name>` | `aura` (default), `poster`, `blueprint`, `steps`, `night`, `block` or `glass`, or one of your own. |
+| `--look <name>` | `aura` (default), `poster`, `blueprint`, `steps`, `night`, `block` or `edge`, or one of your own. |
 | `--accent <colour>` | The brand colour the look is built from, any CSS colour. |
 | `--page <width>` | The page's width in the look, in CSS pixels. Narrower makes your app's UI larger. From 280 to 3000. |
 | `--frame <style>` | A plain frame in place of a look: `studio`, `browser`, `bare` or `none`. |
 | `--movement <style>` | How the camera moves: `steady` (default), `glide`, `snap`, `follow` or `still`. |
 | `--cursor <style>` | `arrow` (default), `system`, `dot` or `touch`. |
-| `--cursor-size <size>` | `small`, `medium` (default; `large` in `block` and `glass`), `large`, or a number from 0.5 to 4: `2` is twice `medium`. |
+| `--cursor-size <size>` | `small`, `medium` (default; `large` in `block` and `edge`), `large`, or a number from 0.5 to 4: `2` is twice `medium`. |
 | `--click <effect>` | What a press shows: `ring` (default), `ripple`, `ink` or `none`. |
 | `--click-sound` | A click on every mouse press. Without it, videos have no audio track. |
 
