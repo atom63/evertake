@@ -118,8 +118,11 @@ export interface ResolvedLook {
   format?: Format
 }
 
-/** Looks that were renamed, old name to new: configs that have the old one keep working. */
-const RENAMED: Record<string, string> = { glass: 'edge' }
+/**
+ * Names that are gone, and the look each one gives now, so configs that have them keep working. `edge` is `glass`
+ * renamed; `daylight` and `backlight` replaced `aura` and `night`.
+ */
+const RENAMED: Record<string, string> = { glass: 'edge', aura: 'daylight', night: 'backlight' }
 
 /** The look a config or a flag names, with its colour and page width. */
 export function resolveLook(

@@ -10,7 +10,7 @@ import { scenes } from './demo/scenes'
 export default defineConfig({
   scenes,
   server: () => serve('npm run dev', 'http://localhost:3000'),
-  look: { name: 'aura', accent: '#2c7fff' },
+  look: { name: 'daylight', accent: '#2c7fff' },
   movement: 'steady',
   cursor: { size: 'large', name: 'Mia', click: 'ripple' },
 })
@@ -44,7 +44,7 @@ stops with an error: give the URL alone to record that app. For an app with a lo
 
 | Field | Default | |
 | --- | --- | --- |
-| `look` | `'aura'` | A name, or `{ name, accent, page, number }`. |
+| `look` | `'daylight'` | A name, or `{ name, accent, page, number }`. |
 | `looks` | | Your own looks by name. |
 | `frame` | | A plain frame in place of a look: `'studio'`, `'browser'`, `'bare'`, `'none'`, or `{ style, theme, background, url }`. |
 | `captions` | `{ place: 'band' }` | With a `frame` only: `place` is `'band'` (under the video) or `'overlay'`, `theme` is `'light'` or `'dark'`. `vertical` and `spec` default to `'overlay'`. A look sets its own. |
@@ -53,14 +53,19 @@ The built-in looks:
 
 | Look | For |
 | --- | --- |
-| `aura` | any product: soft light in your colour, a quiet caption under the window |
+| `daylight` | any product: sun through a window on a pale wall in your colour, a quiet caption under the page |
+| `dusk` | the same page on more colour: an evening sky, deep at the top and bright at the caption |
+| `paper` | more shape behind the page: curved sheets of paper in your colour |
+| `paper-dark` | a dark UI: the same sheets in near black, their edges lit in your colour |
+| `graphite` | a dark UI in any colour: dark grey, the page a screen with a metal edge |
+| `backlight` | a dark UI, best in 9:16: light in your colour from behind the top of the page |
 | `poster` | a launch post: your colour edge to edge and a huge headline |
 | `blueprint` | a design detail: drafting paper, corner marks, values in mono |
 | `steps` | a flow: every caption in a list, with bars that fill in real time |
-| `night` | a dark UI: light from under the window, large captions |
 | `block` | a feed: a graphite block, numbered captions, a red mark that crosses a ruler |
 | `edge` | a dark page or a device: the page edge to edge on black, one line under it |
 
+- `aura` and `night`, from 0.1.0-beta.6 and older, now give `daylight` and `backlight`.
 - `accent` is your brand colour. `block` and `edge` keep their greys and use it for the mark and the cursor.
 - `page` is the page's width in CSS pixels, one number or `{ wide, square, tall }`. Narrower makes your app's UI larger.
 - `number` is what `block` shows in place of the caption's own number, 0 to 99.

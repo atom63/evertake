@@ -703,14 +703,14 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
         }
   // A page of its own shape keeps it.
   // A page width of the project's own: same window and captions, larger UI; the other formats keep theirs.
-  const narrow = resolveLook({ name: 'night', page: { square: 700 } }, LOOKS, 'square').look
-  if (lookPage(narrow, 'square').width !== 700 || lookPage(narrow, 'wide').width !== LOOKS.night!.formats.wide.page)
+  const narrow = resolveLook({ name: 'graphite', page: { square: 700 } }, LOOKS, 'square').look
+  if (lookPage(narrow, 'square').width !== 700 || lookPage(narrow, 'wide').width !== LOOKS.graphite!.formats.wide.page)
     failures.push('look page: { square } did not set the square page alone')
   const windowOf = (look: typeof narrow) => JSON.stringify(lookLayout(look, lookPage(look, 'square'), 1440, true, 'square').content)
-  if (windowOf(narrow) !== windowOf(LOOKS.night!)) failures.push('a narrower page moved the window')
+  if (windowOf(narrow) !== windowOf(LOOKS.graphite!)) failures.push('a narrower page moved the window')
   for (const page of [0, 99.5, NaN, { round: 700 } as object])
     try {
-      resolveLook({ name: 'night', page }, LOOKS)
+      resolveLook({ name: 'graphite', page }, LOOKS)
       failures.push(`resolveLook accepts page ${JSON.stringify(page)}`)
     } catch {
       // refused, as it should be
@@ -725,11 +725,13 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (resolveLook({ name: 'block', number: 7 }, LOOKS).number !== 7) failures.push('look number')
   // A look's old name still works, unless the project has its own look by that name.
   if (resolveLook({ name: 'glass', accent: '#123456' }, LOOKS).look !== LOOKS.edge) failures.push('look: the old name glass')
-  if (resolveLook('glass', { ...LOOKS, glass: LOOKS.night! }).look !== LOOKS.night) failures.push("look: a project's own glass")
+  if (resolveLook('aura', LOOKS).look !== LOOKS.daylight || resolveLook('night', LOOKS).look !== LOOKS.backlight)
+    failures.push('look: the old names aura and night')
+  if (resolveLook('glass', { ...LOOKS, glass: LOOKS.graphite! }).look !== LOOKS.graphite) failures.push("look: a project's own glass")
   // The machine looks take the accent for their cursor.
   for (const { cursor } of [LOOKS.block!, LOOKS.edge!])
     if (typeof cursor !== 'function' || cursor('#123456').color !== '#123456') failures.push('a look cursor ignores the accent')
-  const own = lookLayout(LOOKS.aura!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
+  const own = lookLayout(LOOKS.daylight!, { width: 1000, height: 1000 }, 1920, true, 'wide').content
   if (own.width !== own.height) failures.push('lookLayout stretched a square page')
   if (formatOf({ width: 1440, height: 900 }) !== 'wide' || formatOf({ width: 405, height: 720 }) !== 'tall')
     failures.push('formatOf')

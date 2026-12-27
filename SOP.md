@@ -128,16 +128,20 @@ Every recording is set in a **look**: its ground, window, captions and keycaps, 
 
 | Look | For |
 | --- | --- |
-| `aura` (default) | any product: soft light in your colour, a glass rim, a quiet caption under the window |
+| `daylight` (default) | any product: sun through a window on a pale wall in your colour, a quiet caption under the page |
+| `dusk` | the same page on more colour: an evening sky, deep at the top and bright at the caption |
+| `paper` | more shape behind the page: curved sheets of paper in your colour, one over the other |
+| `paper-dark` | a dark UI: the same sheets in near black, their edges lit in your colour |
+| `graphite` | a dark UI in any colour: dark grey under a soft lamp, the page a screen with a metal edge |
+| `backlight` | a dark UI, best in 9:16: light in your colour from behind the top of the page |
 | `poster` | a launch post: your colour edge to edge, a huge headline, the window rising from the bottom |
 | `blueprint` | a design detail: drafting paper, corner marks, the caption's detail in mono |
 | `steps` | a flow: every caption in a list beside the window, bars that fill in real time |
-| `night` | a dark UI: light from under the window, large captions that come into focus |
 | `block` | a video on its own in a feed: a graphite block on light grey, numbered captions, a red mark that crosses a ruler over the whole video |
 | `edge` | a video inside a dark page or a device: the page edge to edge on black, one quiet line under it |
 
 Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
-The accent is your brand colour; every look builds its palette from it (`block` and `edge` keep their greys and give it to the mark and the cursor).
+The accent is your brand colour; every look builds its palette from it (`block` and `edge` keep their greys and give it to the mark and the cursor; `graphite` keeps its greys and gives it to the caption).
 `block` numbers its captions; `look: { name: 'block', number: 3 }` shows that number instead, for the third take or part. A look also sizes the page to fill its window
 (about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped. When the app's text comes out small,
 set a narrower page: `look: { name, accent, page: { square: 800 } }` (`wide`, `square`, `tall`, or one number for every format, or `--page 800`
@@ -146,14 +150,14 @@ keeps its `viewport` and sits inside the window. One size of type serves all of 
 smaller, and one that still doesn't fit is an error, so cut the words. In a video with no captions the window moves to
 the middle.
 
-Your own look goes in the config beside the built-in ones; `src/looks/aura.ts` in the evertake repository is a good
+Your own look goes in the config beside the built-in ones; `src/looks/poster.ts` in the evertake repository is a good
 one to start from:
 
 ```ts
 import { defineConfig, type Look } from 'evertake'
 
-const paper: Look = { about: '…', accent: '#c2410c', formats: { wide, square, tall }, fonts: ['Geist'], css: () => `…` }
-export default defineConfig({ looks: { paper }, look: 'paper', /* … */ })
+const receipt: Look = { about: '…', accent: '#c2410c', formats: { wide, square, tall }, fonts: ['Geist'], css: () => `…` }
+export default defineConfig({ looks: { receipt }, look: 'receipt', /* … */ })
 ```
 
 A **frame** is the plain choice in place of a look: `frame: 'studio'` (a rounded window on a gradient), `browser`

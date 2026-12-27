@@ -30,11 +30,14 @@ cursor or format, or the config has one, keep it.
 
 | Look (`look: { name, accent }`) | Pick it when |
 | --- | --- |
-| `aura` (default) | in doubt; a product page; a form or table people should read |
+| `daylight` (default) | in doubt; a product page; a form or table people should read |
+| `dusk`, `paper` | as `daylight`, when the video should stand out more: a strong colour, or shapes behind the page |
 | `poster` | a launch post: a few strong words, a simple picture |
 | `steps` | three or more captioned steps; its window is a third smaller, so not for dense UI |
 | `blueprint` | a design or CSS detail with values (`param  from → to`) in the caption's second line |
-| `night` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
+| `paper-dark` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
+| `graphite` | a dark UI whose own colours should stay the only ones |
+| `backlight` | a dark UI in vertical, where the light over the page has room |
 | `block` | a clip on its own in a feed that should look like a small machine; short captions, numbered |
 | `edge` | the video goes inside a dark page or a device mockup, so it brings no frame of its own |
 

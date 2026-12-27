@@ -124,8 +124,8 @@ export default defineConfig({
   scenes,
   // The app to record, started once per run. Or a URL that is already running: server: 'http://localhost:3000'
   ${server}
-  // The finished look: 'aura' (default), 'poster', 'blueprint', 'steps', 'night', 'block' or 'edge', in your brand colour.
-  //   look: { name: 'aura', accent: '#5b5bd6' },
+  // The finished look: 'daylight' (default), 'paper-dark' for a dark UI, or another (npx evertake looks), in your brand colour.
+  //   look: { name: 'daylight', accent: '#5b5bd6' },
   // How the camera moves: 'steady' (default), 'glide', 'snap', 'follow' or 'still'.
   //   movement: 'glide',
   // The token your UI animates with, over the movement's curve and length, so videos and product move alike:
