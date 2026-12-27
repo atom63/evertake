@@ -1,15 +1,19 @@
-# Stages the version in package.json on npm. It is only staged: nobody can install it until YZ approves it with 2FA on
-# npmjs.com, under Staged Packages, which works from a phone (https://docs.npmjs.com/staged-publishing).
+# Stages the version in package.json on npm, on every push to main that raises it. It is only staged: nobody can install
+# it until YZ approves it with 2FA on npmjs.com, under Staged Packages, which works from a phone
+# (https://docs.npmjs.com/staged-publishing).
 #
-# Started by hand, because npm refuses this repository for now: it doesn't accept the OIDC subject GitHub gives
-# repositories created after 2026-07-15 (https://github.com/npm/cli/issues/9969), so a run on each version's merge
-# only left a failure. Once npm accepts it, run again on a push to main that changes package.json.
+# Started by hand it also runs from a branch: a change to a workflow has to wait on its branch while a version is not
+# released yet (see release.yml), and that version can be staged from there.
 #
-# There is no token: npm trusts this file in this repository (https://docs.npmjs.com/trusted-publishers), and only to
-# stage. Renaming the file breaks that until the package's settings on npmjs.com name the new one.
+# The NPM_TOKEN secret is a granular token for this package that may only stage, so it can't publish by itself. When it
+# expires, runs fail until YZ makes a new one on npmjs.com and replaces the secret. Trusted publishing would need no
+# token, but npm refuses this repository for now (https://github.com/npm/cli/issues/9969).
 name: publish
 
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +25,6 @@ concurrency:
 
 jobs:
   pack:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -48,27 +51,25 @@ jobs:
           path: ${{ runner.temp }}/package/*.tgz
           if-no-files-found: error
 
-  # Apart from `pack`, so that no code from this repository or its dependencies runs where npm's trust is.
+  # Apart from `pack`, so that no code from this repository or its dependencies runs where the token is.
   stage:
     needs: pack
     if: needs.pack.outputs.tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      id-token: write
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v4
         with:
           name: package
       - name: Stage on npm
         env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ needs.pack.outputs.tag }}
         run: |
+          [ -n "$NODE_AUTH_TOKEN" ] || { echo "::error::The NPM_TOKEN secret is missing"; exit 1; }
           npx --yes npm@12.2.3 stage publish ./*.tgz --ignore-scripts --access public --tag "$TAG"
           echo "Staged. Approve it on npmjs.com under Staged Packages." >> "$GITHUB_STEP_SUMMARY"
-      # npm only says ENEEDAUTH when it doesn't trust this workflow; its debug log has the reason.
-      - if: failure()
-        run: grep -h oidc ~/.npm/_logs/*-debug-0.log

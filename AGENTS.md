@@ -71,13 +71,12 @@ request could run code on that machine.
 
 ## Releases
 
-To prepare a release, run `pnpm changeset version` and commit the result in a pull request. Merging it publishes nothing.
-With YZ's go-ahead it is then published from their Mac: in a clean clone, at the commit that raised the version (the
-release's tag goes there), build, test and `pnpm pack`, then `npm publish <tgz> --access public --ignore-scripts` with
-the `--tag` that `node scripts/release-tag.mjs` prints. YZ confirms with 2FA in the browser.
+To prepare a release, run `pnpm changeset version` and commit the result in a pull request. When it is merged,
+`.github/workflows/publish.yml` builds, tests and stages the version on npm. Nobody can install it until YZ approves it
+with 2FA on npmjs.com, under Staged Packages, so merge a version only with YZ's go-ahead.
 
-`.github/workflows/publish.yml` stages a version on npm from GitHub instead, without a token; don't add one. It is
-started by hand and fails until npm fixes https://github.com/npm/cli/issues/9969.
+It uses the `NPM_TOKEN` secret, a token that may only stage and only this package. If a run fails because the token has
+expired, YZ replaces it. Never print it, and never use a token that can publish directly.
 
 Once npm has the version as `latest`, `.github/workflows/release.yml` publishes the GitHub release, with the notes from
 CHANGELOG.md, and moves the `v0` tag that people's workflows use. It looks every hour; start it by hand to skip the wait.
