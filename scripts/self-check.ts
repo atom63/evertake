@@ -728,6 +728,11 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (resolveLook('aura', LOOKS).look !== LOOKS.daylight || resolveLook('night', LOOKS).look !== LOOKS.backlight)
     failures.push('look: the old names aura and night')
   if (resolveLook('glass', { ...LOOKS, glass: LOOKS.graphite! }).look !== LOOKS.graphite) failures.push("look: a project's own glass")
+  // Words beside the window keep their room in a comparison; words over or under it leave the windows the full width.
+  for (const name of ['split', 'steps', 'chat']) {
+    const pair = pairLayout(LOOKS[name]!, { format: 'wide', width: 1920, ratio: 1.6, captions: true, headline: false, codeLines: 0 })
+    if (pair.windows.some(box => !apart(box, LOOKS[name]!.formats.wide.captions))) failures.push(`pair ${name}: a window is over the words`)
+  }
   // The machine looks take the accent for their cursor.
   for (const { cursor } of [LOOKS.block!, LOOKS.edge!])
     if (typeof cursor !== 'function' || cursor('#123456').color !== '#123456') failures.push('a look cursor ignores the accent')

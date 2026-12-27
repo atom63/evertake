@@ -33,7 +33,12 @@ cursor or format, or the config has one, keep it.
 | `daylight` (default) | in doubt; a product page; a form or table people should read |
 | `dusk`, `paper` | as `daylight`, when the video should stand out more: a strong colour, or shapes behind the page |
 | `poster` | a launch post: a few strong words, a simple picture |
+| `keynote` | a feature that a few words sell; captions of two to five words |
+| `split` | a bold clip for a feed, with a strong brand colour; short captions |
+| `laptop` | the product should look like a real thing on a desk or in a hand; the page is smaller, so not for dense UI |
 | `steps` | three or more captioned steps; its window is a third smaller, so not for dense UI |
+| `chat` | two or more captions that read like someone explaining; a bit smaller window |
+| `chapters` | a longer demo with three or more parts, and the viewer should see how far it is |
 | `blueprint` | a design or CSS detail with values (`param  from → to`) in the caption's second line |
 | `paper-dark` | a dark UI (set `context: { colorScheme: 'dark' }`; for a light UI, `'light'`) |
 | `graphite` | a dark UI whose own colours should stay the only ones |

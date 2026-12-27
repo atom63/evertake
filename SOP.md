@@ -135,13 +135,18 @@ Every recording is set in a **look**: its ground, window, captions and keycaps, 
 | `graphite` | a dark UI in any colour: dark grey under a soft lamp, the page a screen with a metal edge |
 | `backlight` | a dark UI, best in 9:16: light in your colour from behind the top of the page |
 | `poster` | a launch post: your colour edge to edge, a huge headline, the window rising from the bottom |
+| `keynote` | a feature in a few words: white, the words large and centred above the page |
+| `split` | a bold clip in your colour: large words on it, the page across the line to a pale half |
+| `laptop` | a product photo: the page on a laptop in a white studio, or on a phone in 9:16 and for a portrait page |
 | `blueprint` | a design detail: drafting paper, corner marks, the caption's detail in mono |
 | `steps` | a flow: every caption in a list beside the window, bars that fill in real time |
+| `chat` | a walkthrough in a friendly voice: each caption arrives as a message beside the window, and the earlier ones stay |
+| `chapters` | a longer demo: the captions name the pieces of a progress bar. With more than three, and always in 9:16, only the current one's words show |
 | `block` | a video on its own in a feed: a graphite block on light grey, numbered captions, a red mark that crosses a ruler over the whole video |
 | `edge` | a video inside a dark page or a device: the page edge to edge on black, one quiet line under it |
 
 Set `look: { name: 'poster', accent: '#5b5bd6' }` in the config or a style, or `--look` and `--accent` for one run.
-The accent is your brand colour; every look builds its palette from it (`block` and `edge` keep their greys and give it to the mark and the cursor; `graphite` keeps its greys and gives it to the caption).
+The accent is your brand colour; every look builds its palette from it (`block` and `edge` keep their greys and give it to the mark and the cursor; `graphite` and `laptop` keep their greys and give it to the caption).
 `block` numbers its captions; `look: { name: 'block', number: 3 }` shows that number instead, for the third take or part. A look also sizes the page to fill its window
 (about 1400 px wide in 16:9, 1040 in 1:1, 430 in 9:16), so nothing is cropped. When the app's text comes out small,
 set a narrower page: `look: { name, accent, page: { square: 800 } }` (`wide`, `square`, `tall`, or one number for every format, or `--page 800`

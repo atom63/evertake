@@ -78,7 +78,7 @@ export interface DemoConfig {
   captions?: CaptionOptions
   /**
    * The look of the finished videos: `daylight` (default), `dusk`, `paper`, `paper-dark`, `graphite`, `backlight`,
-   * `poster`, `blueprint`, `steps`, `block`, `edge`, or one of your `looks`. Pass `{ name, accent }` to build it from your brand colour. It sets the ground, the window, the page
+   * `poster`, `keynote`, `split`, `laptop`, `blueprint`, `steps`, `chat`, `chapters`, `block`, `edge`, or one of your `looks`. Pass `{ name, accent }` to build it from your brand colour. It sets the ground, the window, the page
    * size, the captions and the keycaps. A comparison takes it too, unless the scene sets a `stage`.
    */
   look?: string | LookOptions

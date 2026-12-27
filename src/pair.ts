@@ -81,8 +81,10 @@ export function pairLayout(
   const { outset = 0 } = spec
   const size = SIZES[format]
   const room = options.captions ? { ...spec.window } : around(spec.window, spec.captions)
-  // Two windows need the width more than one does: up to the stage's margins, unless a list stands beside them.
-  if (!(look.list && options.captions)) {
+  // Two windows need the width more than one does: up to the stage's margins, unless the words stand beside them.
+  const { window, captions } = spec
+  const beside = captions.x >= window.x + window.width || captions.x + captions.width <= window.x
+  if (!(beside && options.captions)) {
     // A frame keeps the margin it has round one window, also where the captions' box is wider.
     room.x = Math.min(outset ? spec.window.x : room.x, stage.width * MARGIN)
     room.width = stage.width - room.x * 2
@@ -101,10 +103,10 @@ export function pairLayout(
   const headline = options.headline ? size.headline * 1.3 : 0
   const headroom = headline ? headline + size.gap * 0.6 + outset : 0
   const height = room.height - headroom
-  const beside = Math.min((room.width - between.x) / 2, (height - note) * ratio)
+  const across = Math.min((room.width - between.x) / 2, (height - note) * ratio)
   const over = Math.min(room.width, ((height - between.y) / 2 - note) * ratio)
-  const stacked = over > beside * STACK_GAIN
-  const w = stacked ? over : beside
+  const stacked = over > across * STACK_GAIN
+  const w = stacked ? over : across
   if (w < stage.width * 0.13)
     throw new Error('no room for the two pages in this look: shorten the code cards or change the panel')
   const h = w / ratio

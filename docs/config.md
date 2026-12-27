@@ -60,8 +60,13 @@ The built-in looks:
 | `graphite` | a dark UI in any colour: dark grey, the page a screen with a metal edge |
 | `backlight` | a dark UI, best in 9:16: light in your colour from behind the top of the page |
 | `poster` | a launch post: your colour edge to edge and a huge headline |
+| `keynote` | a feature in a few words: large and centred on white, above the page |
+| `split` | a bold clip: large words on your colour, the page across the line to a pale half |
+| `laptop` | a product photo: the page on a laptop in a white studio, on a phone in 9:16 |
 | `blueprint` | a design detail: drafting paper, corner marks, values in mono |
 | `steps` | a flow: every caption in a list, with bars that fill in real time |
+| `chat` | a walkthrough: the captions arrive as messages beside the page |
+| `chapters` | a longer demo: the captions as chapters on a progress bar |
 | `block` | a feed: a graphite block, numbered captions, a red mark that crosses a ruler |
 | `edge` | a dark page or a device: the page edge to edge on black, one line under it |
 

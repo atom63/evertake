@@ -55,6 +55,8 @@ export interface LookContext {
   windows: Box[]
   /** The page's size in CSS pixels. */
   page: Size
+  /** The video has captions. */
+  words: boolean
 }
 
 export interface Look {
@@ -353,8 +355,8 @@ export async function renderLook(
   // A grounded window is square where it meets the stage's bottom edge.
   const cornersOf = (box: Box) =>
     look.grounded && layout.windows && box.y + box.height > stage.height - 2 ? `${corners} ${corners} 0 0` : corners
-  const about: LookContext = { format, stage, window, windows, page: options.page }
   const cues = layout.captions ? options.cues : []
+  const about: LookContext = { format, stage, window, windows, page: options.page, words: cues.length > 0 }
   const vars = (box: Box, r: string) =>
     `--x: ${box.x}px; --y: ${box.y}px; --w: ${box.width}px; --h: ${box.height}px; --r: ${r};`
   const base = `html, body { margin: 0; overflow: hidden; }
@@ -504,7 +506,9 @@ function measureCaptions(list: boolean | 'stack') {
     const over = final.offsetTop + final.offsetHeight - top - box.offsetHeight
     if (over > 0) {
       box.style.justifyContent = 'flex-start'
-      root.style.maskImage = 'linear-gradient(transparent, #000 48px, #000 calc(100% - 48px), transparent)'
+      root.style.maskImage =
+        'linear-gradient(transparent, #000 min(48px, var(--above)), #000 calc(100% - min(48px, var(--below))), transparent)'
+      root.style.setProperty('--over', `${over}px`)
       offsets = items.map(item =>
         Math.min(over, Math.max(0, item.offsetTop - items[0].offsetTop + (item.offsetHeight - box.offsetHeight) / 2))
       )
@@ -518,6 +522,9 @@ function showCaption({ state, scroll }: { state: CaptionState; scroll: number })
   const list = document.querySelector<HTMLElement>('.list')!
   if (state.on) {
     list.style.transform = scroll ? `translateY(${-scroll}px)` : ''
+    // The ends of a list that scrolls fade only where there is more of it.
+    list.parentElement!.style.setProperty('--above', `${scroll}px`)
+    list.parentElement!.style.setProperty('--below', `calc(var(--over, 0px) - ${scroll}px)`)
     list.style.setProperty('--time', String(state.time))
   }
   document.querySelectorAll<HTMLElement>('.caption').forEach((caption, i) => {

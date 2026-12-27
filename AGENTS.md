@@ -20,7 +20,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/native-select.ts` | the list of a native `<select>`, drawn in the page because no screenshot holds the browser's |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |
 | `src/look.ts` | looks: the `Look` contract, layout per format, drawing the ground and captions, caption timing |
-| `src/looks/` | the built-in looks, one file each, and their table; `scene.ts` paints the grounds of `daylight`, `dusk`, `paper`, `graphite` and `backlight` pixel by pixel |
+| `src/looks/` | the built-in looks, one file each, and their table; `scene.ts` paints the grounds of `daylight`, `dusk`, `paper`, `graphite`, `backlight` and `laptop` pixel by pixel |
 | `src/cursor.ts` | the cursor: pointers, sizes, press effects, name and avatar |
 | `src/frame.ts` | plain frames in place of a look (`studio`, `browser`, `bare`): layout, stage and mask, ffmpeg chain |
 | `fonts/` | the looks' typefaces (woff2, SIL OFL; keep each licence file) |

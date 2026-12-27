@@ -42,7 +42,7 @@ These go over the [config](https://github.com/atom63/evertake/blob/main/docs/con
 
 | Flag | Does |
 | --- | --- |
-| `--look <name>` | `daylight` (default), `dusk`, `paper`, `paper-dark`, `graphite`, `backlight`, `poster`, `blueprint`, `steps`, `block` or `edge`, or one of your own. |
+| `--look <name>` | `daylight` (default), `dusk`, `paper`, `paper-dark`, `graphite`, `backlight`, `poster`, `keynote`, `split`, `laptop`, `blueprint`, `steps`, `chat`, `chapters`, `block` or `edge`, or one of your own. |
 | `--accent <colour>` | The brand colour the look is built from, any CSS colour. |
 | `--page <width>` | The page's width in the look, in CSS pixels. Narrower makes your app's UI larger. From 280 to 3000. |
 | `--frame <style>` | A plain frame in place of a look: `studio`, `browser`, `bare` or `none`. |
