@@ -88,7 +88,7 @@ export const PARTS = {
 export const FAQ = [
   [
     'which agents does it work with?',
-    'evertake init adds a skill for Claude Code. other agents can follow SOP.md, which comes with the package.'
+    'evertake init adds a skill that Claude Code, Codex and Gemini CLI can find. other agents can follow SOP.md, which comes with the package.'
   ],
   [
     'can i use it without an agent?',
