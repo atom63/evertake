@@ -1,24 +1,26 @@
 import type { Look, LookContext } from '../look.ts'
 
 const TYPE = { wide: 104, square: 128, tall: 136 }
+/** How far the words come in from: room at their left, so nothing cuts them off on the way. */
+const SLIDE = 32
 
 const FORMATS: Look['formats'] = {
   wide: {
     window: { x: 660, y: 110, width: 1180, height: 860 },
     page: 1240,
-    captions: { x: 84, y: 110, width: 510, height: 860 },
+    captions: { x: 84 - SLIDE, y: 110, width: 510 + SLIDE, height: 860 },
     radius: 16,
   },
   square: {
     window: { x: 90, y: 520, width: 1260, height: 830 },
     page: 1040,
-    captions: { x: 90, y: 90, width: 1260, height: 370 },
+    captions: { x: 90 - SLIDE, y: 90, width: 1260 + SLIDE, height: 370 },
     radius: 20,
   },
   tall: {
     window: { x: 80, y: 660, width: 920, height: 1160 },
     page: 430,
-    captions: { x: 80, y: 130, width: 920, height: 470 },
+    captions: { x: 80 - SLIDE, y: 130, width: 920 + SLIDE, height: 470 },
     radius: 32,
   },
 }
@@ -63,9 +65,9 @@ export const split: Look = {
     }
     .captions { font: 560 calc(${TYPE[format]}px * var(--fit))/.98 Archivo, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
       letter-spacing: -.045em; color: var(--over); }
-    .caption { display: flex; flex-direction: column; justify-content: ${wide ? 'space-between' : 'flex-end'}; gap: .3em;
+    .caption { padding-left: ${SLIDE}px; display: flex; flex-direction: column; justify-content: ${wide ? 'space-between' : 'flex-end'}; gap: .3em;
       animation: in .7s cubic-bezier(.16, 1, .3, 1) both; }
     .caption em { font-size: .37em; font-weight: 500; line-height: 1.2; letter-spacing: -.02em; }
-    @keyframes in { from { opacity: 0; transform: translateX(-32px); } }`
+    @keyframes in { from { opacity: 0; transform: translateX(-${SLIDE}px); } }`
   },
 }

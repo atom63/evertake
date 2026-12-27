@@ -50,7 +50,7 @@ export const chapters: Look = {
   fonts: ['Geist'],
   css: ({ format }) => `
     main { --mark: oklch(from var(--accent) .84 calc(min(c, .17) * .8) h); --on-mark: #0d0f10; --mark-text: var(--mark);
-      background: oklch(from var(--accent) .27 calc(min(c, .15) * .85) h); }
+      background: oklch(from var(--accent) .27 calc(min(c, .11) * .85) h); }
     .window { box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 50px 90px -20px rgb(0 0 0 / .5); }
     .captions { font: 600 calc(${TYPE[format]}px * var(--fit))/1.15 Geist, system-ui, 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
       letter-spacing: -.025em; color: #fff; }
