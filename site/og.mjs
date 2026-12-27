@@ -12,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, byp
 await page.goto(url + 'no-such-page') // for the address: the fonts and pictures below come from the build
 await page.setContent(`<base href="${url}"><link rel="stylesheet" href="sys.css">
 <style>body{width:1200px;height:630px;position:relative;overflow:hidden}p{position:absolute;margin:0}</style>
-${recorder('d', { still: 'v/glass-new.jpg', style: 'position:absolute;right:48px;bottom:36px;width:530px' })}
+${recorder('d', { still: 'v/edge-new.jpg', style: 'position:absolute;right:48px;bottom:36px;width:530px' })}
 <p class="t88 lg" style="left:48px;top:40px;font-size:78px"><img src="a/icon.webp" width="68" height="68" alt="">evertake</p>
 <p class="t44" style="left:52px;bottom:100px;width:480px">${HERO.headline.replace('. ', '.<br>')}</p>
 <p class="t20" style="left:52px;bottom:52px">${HERO.lead}</p>`)

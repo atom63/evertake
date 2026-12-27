@@ -65,7 +65,7 @@ GITHUB_TOKEN=$(gh auth token) node media.mjs push
 ```
 
 The scenes are in `clips/scenes.ts` and the small apps they film in `clips/app/`. The duplicates clips film
-`examples/shortlist`. Expect small differences from the clips online, which were recorded before the block and glass
+`examples/shortlist`. Expect small differences from the clips online, which were recorded before the block and edge
 looks were built in.
 
 ## Pictures of the recorder

@@ -131,7 +131,7 @@ export function recorder(kind, { still, style = '' } = {}) {
   return `<div class="dev ${kind}"${still ? '' : ` data-k="${kind}"`} style="aspect-ratio:${v[2]}/${v[3].toFixed(4)};--ang:${-J.ang}deg;--piv:${pc(((pivot[0] - v[0]) / v[2]) * 100)} ${pc(((v[1] + v[3] - pivot[1]) / v[3]) * 100)};${style}" role="group" aria-label="The evertake recorder from the front">
 ${img('body')}
 <div class="glass" style="${box(kind, V)}">${still ? `<img src="${still}" alt="">` : ''}</div>
-<div class="strip" style="${strip}"><span>evertake</span><span class="lk">glass, after</span></div>
+<div class="strip" style="${strip}"><span>evertake</span><span class="lk">edge, after</span></div>
 <div class="mx" style="${box(kind, [cx, cz + u * 0.07, mw, (mw * 120) / 220])}">${UNLIT}<div>${still ? dots('001') : ''}</div></div>
 <div class="ct" style="${box(kind, [cx, cz - u * 0.27, mw * 0.84, 0.6])};font-size:${(((0.37 * u) / 3.75 / v[2]) * 100).toFixed(3)}cqw">take</div>
 <div class="nb" style="${box(kind, T.dial)}">${dialNumbers()}</div>

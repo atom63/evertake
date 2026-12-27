@@ -32,7 +32,7 @@ const clip = ({ id, layout, shows }) => {
 
 /** The hero's first clip: in the post, and on the screen of the recorder taken apart. */
 const heroClip = id =>
-  `<div class="clip" data-id="${id}" data-src="glass-new"><picture><img src="v/glass-new-0.jpg" alt="" width="1152" height="648" loading="lazy" decoding="async"></picture>${player('A line is added to a release board and dragged to shipped')}</div>`
+  `<div class="clip" data-id="${id}" data-src="edge-new"><picture><img src="v/edge-new-0.jpg" alt="" width="1152" height="648" loading="lazy" decoding="async"></picture>${player('A line is added to a release board and dragged to shipped')}</div>`
 
 const examples = EXAMPLES.map(e => {
   const picture = e.layout.includes('tall') ? `<div class="ph"><div class="bz">${clip(e)}</div></div>` : clip(e)
@@ -65,7 +65,7 @@ function apart() {
     screen: () =>
       '<div class="glass" style="left:3.65%;top:4.2%;width:92.7%;height:78.9%">' +
       heroClip('screen') +
-      '</div><div class="strip" aria-hidden="true" style="left:3.65%;top:84%;width:92.7%;height:11.5%"><span>evertake</span><span>glass, after</span></div>',
+      '</div><div class="strip" aria-hidden="true" style="left:3.65%;top:84%;width:92.7%;height:11.5%"><span>evertake</span><span>edge, after</span></div>',
     counter: () => counterFace('001') + '<div class="ct" style="left:16.4%;top:69%;width:60%;height:16%">take</div>',
     dial: () =>
       dialNumbers() + '<div class="knob" style="left:15%;top:15%;width:70%;height:70%;--r:-60deg"><i></i></div>'
@@ -111,9 +111,9 @@ const index = `<!DOCTYPE html>
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@atom63_">
 ${icons}
 <script type="application/ld+json">${JSON.stringify(about)}</script>
-<link rel="preload" href="a/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" as="image" href="a/body-m.webp" media="(max-width:900px)"><link rel="preload" as="image" href="a/body-d.webp" media="(min-width:901px)"><link rel="preload" as="image" href="v/glass-new-0.jpg" fetchpriority="high">
+<link rel="preload" href="a/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" as="image" href="a/body-m.webp" media="(max-width:900px)"><link rel="preload" as="image" href="a/body-d.webp" media="(min-width:901px)"><link rel="preload" as="image" href="v/edge-new-0.jpg" fetchpriority="high">
 <link rel="stylesheet" href="sys.css"><link rel="stylesheet" href="page.css">
-<noscript><style>.apart .mod{transform:none!important}.apart p{opacity:1!important}.clip .pp,.dev .hit{display:none!important}.dev .glass{background:url(v/glass-new-0.jpg) center/cover!important}</style></noscript>
+<noscript><style>.apart .mod{transform:none!important}.apart p{opacity:1!important}.clip .pp,.dev .hit{display:none!important}.dev .glass{background:url(v/edge-new-0.jpg) center/cover!important}</style></noscript>
 <script src="app.js" defer></script><script src="ex.js" defer></script></head><body>
 <header class="hero" id="top"><nav class="nav" aria-label="page"><a href="#top" class="t20 lg">${mark(28)}evertake</a><a href="#how"><span class="ln">how it works</span><small>ask, record, post</small></a><a href="#examples"><span class="ln">examples</span><small>six apps, six videos</small></a><a href="#faq"><span class="ln">faq</span><small>agents, setup, price</small></a><a href="${GITHUB}"><span class="ln">github</span><small>open source, MIT</small></a></nav>
 ${recorder('d')}

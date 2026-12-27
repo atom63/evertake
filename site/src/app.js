@@ -1,7 +1,7 @@
 const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)]
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches,
-  L = ['glass', 'block', 'poster', 'steps', 'night'],
+  L = ['edge', 'block', 'poster', 'steps', 'backlight'],
   SPAN = 9,
   wait = t => new Promise(r => setTimeout(r, t)),
   buzz = n => {

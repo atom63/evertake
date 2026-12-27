@@ -19,13 +19,13 @@ const PLACEHOLDERS = new URL('../src/placeholders.json', import.meta.url)
 // scene, evertake's flags, and what to write: [name, width in px]. `-s` is the cut for narrow screens.
 const EXAMPLES = {
   poster: [
-    ['poster', ['--look', 'glass'], [['x-poster', 1600]]],
-    ['poster', ['--look', 'glass', '--style', 'square'], [['x-poster-s', 900]]]
+    ['poster', ['--look', 'edge'], [['x-poster', 1600]]],
+    ['poster', ['--look', 'edge', '--style', 'square'], [['x-poster-s', 900]]]
   ],
   scoop: [
     [
       'scoop',
-      ['--look', 'glass', '--style', 'vertical', '--cursor', 'touch'],
+      ['--look', 'edge', '--style', 'vertical', '--cursor', 'touch'],
       [
         ['x-scoop', 810],
         ['x-scoop-s', 720]
@@ -39,7 +39,7 @@ const EXAMPLES = {
   keys: [
     [
       'keys',
-      ['--look', 'night', '--accent', '#3dffa0', '--style', 'square'],
+      ['--look', 'backlight', '--accent', '#3dffa0', '--style', 'square'],
       [
         ['x-keys', 1200],
         ['x-keys-s', 900]
@@ -47,8 +47,8 @@ const EXAMPLES = {
     ]
   ],
   csv: [
-    ['csv', ['--look', 'glass'], [['x-csv', 1600]]],
-    ['csv', ['--look', 'glass', '--style', 'square'], [['x-csv-s', 900]]]
+    ['csv', ['--look', 'edge'], [['x-csv', 1600]]],
+    ['csv', ['--look', 'edge', '--style', 'square'], [['x-csv-s', 900]]]
   ],
   ticket: [
     ['ticket', ['--look', 'block'], [['x-ticket', 1600]]],
@@ -56,7 +56,7 @@ const EXAMPLES = {
   ]
 }
 // The five looks on the recorder's dial, in its order.
-const LOOKS = { glass: '#ff3d2f', block: '#d32a25', poster: '#cfcfcc', steps: '#2b2b2c', night: '#d32a25' }
+const LOOKS = { edge: '#ff3d2f', block: '#d32a25', poster: '#cfcfcc', steps: '#2b2b2c', backlight: '#d32a25' }
 const SCREENS = Object.entries(LOOKS).flatMap(([look, accent]) =>
   ['new', 'old'].map(v => [`release-${v}`, ['--look', look, '--accent', accent], [[`${look}-${v}`, 1152]]])
 )
@@ -115,7 +115,7 @@ function encode(video, name, width) {
   )
   ffmpeg('-i', video, '-frames:v', '1', '-vf', `scale=${width}:-2`, '-q:v', '3', screen ? `${out}-0.jpg` : `${out}.jpg`)
   // the still on the block in "what it does", and in the shared-link picture
-  if (name === 'glass-new')
+  if (name === 'edge-new')
     ffmpeg('-ss', '6', '-i', video, '-frames:v', '1', '-vf', `scale=${width}:-2`, '-q:v', '3', `${out}.jpg`)
   if (screen) return
   const tiny = ffmpeg('-i', `${out}.jpg`, '-vf', 'scale=24:-2', '-q:v', '5', '-f', 'image2pipe', '-c:v', 'mjpeg', '-')
