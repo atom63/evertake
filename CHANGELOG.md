@@ -1,5 +1,29 @@
 # evertake
 
+## 0.1.0-beta.7
+
+### Patch Changes
+
+- 0c30583: The `glass` look is now called `edge`: the page runs edge to edge on black, with one line under it. It looks the same, and `glass` in a config or in `--look` still works.
+- 9093395: Five new looks that set the words somewhere else, which makes sixteen:
+  
+  - `keynote`: white, the words large and centred above the page.
+  - `split`: large words on your colour, the page across the line to a pale half.
+  - `laptop`: the page on a laptop in a white photo studio, or on a phone in 9:16.
+  - `chat`: the captions arrive as messages beside the page.
+  - `chapters`: the captions are chapters on a progress bar.
+  
+  A look's `css` and `ground` now get `words`, true when the video has captions. In a list that scrolls (`steps` with many captions), the first and the last one no longer fade at the edge.
+- 5db5fd5: Six new looks take the place of `aura` and `night`:
+  
+  - `daylight`, the new default: sun through a window on a pale wall in your colour.
+  - `dusk`: an evening sky in your colour, bright where the caption is.
+  - `paper` and `paper-dark`: curved sheets in your colour, one over the other, light or near black.
+  - `graphite`: dark grey, the page a screen with a metal edge.
+  - `backlight`: a dark room, light in your colour from behind the page.
+  
+  Videos with no look set, or with `aura`, now get `daylight`; `night` now gives `backlight`. Both old names still work in a config and in `--look`, but the videos look different.
+
 ## 0.1.0-beta.6
 
 ### Patch Changes

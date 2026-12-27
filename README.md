@@ -101,9 +101,9 @@ export const scenes: Scene[] = [{
 
 ## Looks
 
-The same script in seven looks. Pick one and add your brand colour: `npx evertake --look poster --accent '#1f3bff'`
+The same script in sixteen looks. Pick one and add your brand colour: `npx evertake --look poster --accent '#1f3bff'`
 
-<img src="https://evertake.atom63.io/readme/looks.png" alt="The same frame in seven looks: aura, poster, blueprint, steps, night, block and edge, and a space for your own" width="100%">
+<img src="https://evertake.atom63.io/readme/looks.png" alt="The same frame in sixteen looks: daylight, dusk, paper, paper-dark, graphite, backlight, poster, blueprint, steps, block, edge, keynote, split, chat, laptop and chapters" width="100%">
 
 Or write your own, in one file.
 
