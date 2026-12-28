@@ -1,5 +1,16 @@
 # evertake
 
+## 0.1.0-beta.8
+
+### Patch Changes
+
+- f33869a: Pages with videos film faster. Each frame seeks in every playing video, and a seek decodes everything since the last keyframe, 0.3 s a frame and more in a video encoded for the web. The page now gets a lossless copy of most videos in which every picture is a keyframe, so it shows the same pixels. Long videos, live streams and unusual kinds (10 bits, transparent, turned, HEVC, an uneven frame rate) play from the original, as before. So does every video with `gpu: true`.
+  
+  The new `pixelRatio: 1` in the config films a heavy WebGL page faster: it then draws a quarter of the pixels, for a softer canvas.
+- 7e5c915: Videos on the page are filmed frame by frame, like everything else on it. They used to play on in real time while the page's clock stood still, so they ran too fast or jumped, and four times too fast with `clock: 'slowmo'`. This covers autoplaying and looping videos, ones the page scrubs, and ones drawn on a canvas or a WebGL texture. `serveFolder()` now answers range requests, which a browser needs to seek in a video.
+  
+  WebGL pages now also film without a GPU with older versions of Playwright. For a heavy one, the new `gpu: true` in the config draws it with the GPU.
+
 ## 0.1.0-beta.7
 
 ### Patch Changes
