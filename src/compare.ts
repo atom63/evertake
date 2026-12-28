@@ -128,6 +128,8 @@ export interface RecordComparisonOptions {
   look?: ResolvedLook
   /** 2 for finals, 1 for previews. */
   deviceScaleFactor: number
+  /** See `Director.prepare`. */
+  copyVideos?: boolean
   /** Where the scene's `captions` go. Default `band`, under the stage in its colours. */
   captionPlace?: CaptionPlace
   encode: { width: number; preset: string; crf: number }
@@ -404,7 +406,7 @@ export async function recordComparison(
     })
     try {
       const page = await context.newPage()
-      await Director.prepare(page, options.director?.motion, options.director?.pointer, options.director?.clock)
+      await Director.prepare(page, options.director?.motion, options.director?.pointer, options.copyVideos)
       await side.setup(page, options.baseUrl)
       const director = new Director(page, join(workDir, `side-${index}`), {
         ...options.director,

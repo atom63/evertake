@@ -106,11 +106,10 @@ export async function checkVideos() {
   const { warn } = console
   try {
     const served = new Set()
-    const film = async (url, seconds, before, clock) => {
+    const film = async (url, seconds, before, copyVideos = true) => {
       const tab = await browser.newPage({ viewport: { width: 320, height: 240 } })
       tab.on('pageerror', error => failures.push(String(error)))
-      // Without the copies, as for `clock: 'slowmo'`, when asked.
-      await Director.prepare(tab, undefined, undefined, clock)
+      await Director.prepare(tab, undefined, undefined, copyVideos)
       tab.on('response', async response => {
         const { 'content-range': range = '' } = await response.allHeaders()
         // A copy is larger than its original.
@@ -171,8 +170,8 @@ export async function checkVideos() {
     const tags = Object.keys(kinds).map(name => `<video src="${name}" width="320" height="80" style="display:block" muted loop autoplay></video>`)
     writeFileSync(join(dir, 'copies.html'), `<!doctype html><body style="margin:0">${tags.join('')}`)
     const pictures = []
-    for (const clock of ['slowmo', 'frames']) {
-      const { frames } = await film(`${server.url}copies.html`, 0.4, undefined, clock)
+    for (const copied of [false, true]) {
+      const { frames } = await film(`${server.url}copies.html`, 0.4, undefined, copied)
       pictures.push(frames.map(({ file }) => readFileSync(file, 'base64')).join())
     }
     if (served.size !== 3) failures.push(`${served.size} of 3 videos were copied`)

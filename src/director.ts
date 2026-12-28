@@ -426,15 +426,16 @@ export class Director {
 
   /**
    * Installs the cursor and the slow-motion clock in every document the page opens. Call before the scene's
-   * `setup`, with the same `pointer` and `clock` as the director.
+   * `setup`, with the same `pointer` as the director. `copyVideos` makes the
+   * page's videos quick to seek in, for the stepped clock in a browser without a GPU (`seekable.ts`).
    */
   static async prepare(
     page: Page,
     motion: CameraMotion = DEFAULT_MOTION,
     pointer?: CursorStyle | CursorOptions,
-    clock: DirectorOptions['clock'] = 'frames'
+    copyVideos = false
   ) {
-    if (clock === 'frames') await quickenVideos(page)
+    if (copyVideos) await quickenVideos(page)
     for (const script of pageScripts(motion, pointer)) await page.addInitScript(script)
   }
 

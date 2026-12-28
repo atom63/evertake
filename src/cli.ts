@@ -348,6 +348,7 @@ async function record() {
   const { ui, fps, slowmo, clock, maxStall, sounds } = config
   for (const name of Object.keys(sounds ?? {})) loadSound(name, sounds)
   const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound, sounds }
+  const copyVideos = clock !== 'slowmo' && !config.gpu
   const fileOf = style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
   /** A draft's storyboard; its beats and what to fix, as lines to print. */
@@ -375,6 +376,7 @@ async function record() {
       workDir: join(workRoot, scene.id),
       context: config.context,
       director: { ...directing, motion: movementOf() },
+      copyVideos,
       deviceScaleFactor,
       encode,
       captionPlace: captions.place,
@@ -407,7 +409,7 @@ async function record() {
     })
     try {
       const movement = movementOf(scene)
-      await Director.prepare(page, movement, pointer, clock)
+      await Director.prepare(page, movement, pointer, copyVideos)
       await scene.setup(page, baseUrl)
       // As sharp as the page is large in the video.
       const layout = look && lookLayout(look.look, viewport, encode.width, true, style.format)

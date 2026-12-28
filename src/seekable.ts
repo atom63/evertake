@@ -4,6 +4,9 @@
  * seconds in took 0.3 s. The page gets a copy in which every picture is a key frame, encoded without loss, so it shows
  * the same pixels.
  *
+ * Only without a GPU (`--disable-gpu`): the GPU may decode the original, and not the copy, and on a Mac one of them then
+ * comes out darker.
+ *
  * Whatever can't be copied like that stays as it is: a long video, a live stream, one with transparency or more than
  * 8 bits a colour, one whose size or frame rate varies, and any when the browser doesn't play lossless H.264 (Playwright's own Chromium before 1.57).
  */
@@ -102,7 +105,7 @@ async function copy(body: Buffer, name: string): Promise<Copy | undefined> {
     const file = `${source}.${extension}`
     const { stderr } = await run('ffmpeg', [
       ...['-y', '-nostats', '-v', 'verbose', '-i', source, '-map', '0:v', '-map', '0:a?', '-c:a', 'copy', '-fps_mode', 'passthrough'],
-      ...['-enc_time_base', '-1'], // or the times are rounded to its frame rate
+      ...['-enc_time_base', '1:90000'], // or the times are rounded to its frame rate
       ...['-c:v', 'libx264', '-qp', '0', '-g', '1', '-preset', 'ultrafast', ...colors, '-video_track_timescale', '90000'],
       ...['-movflags', '+faststart', file],
     ], { maxBuffer: 2 ** 28 })
@@ -133,6 +136,11 @@ interface Paused {
   request: { url: string; method: string; headers: Record<string, string> }
   responseStatusCode?: number
   responseHeaders?: Header[]
+}
+
+const warn = (url: string, error: { stderr?: string; message?: string }) => {
+  const [why] = String(error.stderr || error.message).trim().split('\n').slice(-1)
+  console.warn(`! no quick copy could be made of this video, so each frame it plays in takes longer: ${url}\n  ${why}`)
 }
 
 /** From now on `page` gets the copies. Only its requests for media are held up: the rest never come by here. */
@@ -190,7 +198,7 @@ export async function quickenVideos(page: Page) {
       const body = await bodyOf(paused)
       if (!body) return false
       const name = createHash('sha256').update(body).digest('hex')
-      if (!copies.has(name)) copies.set(name, copy(body, name).catch(() => undefined))
+      if (!copies.has(name)) copies.set(name, copy(body, name).catch(error => void warn(url, error)))
       const work = copies.get(name)!
       wait(work)
       const made = await work
