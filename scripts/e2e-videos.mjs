@@ -2,7 +2,7 @@
 // blocks, which are read back from the frames filmed. Part of e2e.mjs; alone:
 // `node -e "import('./scripts/e2e-videos.mjs').then(m => m.checkVideos())"`.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -105,10 +105,18 @@ export async function checkVideos() {
   const failures = []
   const { warn } = console
   try {
-    const film = async (url, seconds, before) => {
+    const served = new Set()
+    const film = async (url, seconds, before, clock) => {
       const tab = await browser.newPage({ viewport: { width: 320, height: 240 } })
       tab.on('pageerror', error => failures.push(String(error)))
-      await Director.prepare(tab)
+      // Without the copies, as for `clock: 'slowmo'`, when asked.
+      await Director.prepare(tab, undefined, undefined, clock)
+      tab.on('response', async response => {
+        const { 'content-range': range = '' } = await response.allHeaders()
+        // A copy is larger than its original.
+        const file = join(dir, new URL(response.url()).pathname)
+        if (/copies/.test(url) && range && Number(range.split('/')[1]) !== statSync(file).size) served.add(file)
+      })
       await tab.goto(url)
       const d = new Director(tab, join(dir, 'frames'), { fps: FPS, captions: false, capture: { width: 320, maxScale: 1 } })
       await d.start()
@@ -151,6 +159,24 @@ export async function checkVideos() {
     const { frames: moving } = await film(`http://127.0.0.1:${plain.address().port}/`, 0.5)
     if (said.filter(text => /real time.*clip\.webm/.test(text)).length !== 1) failures.push(`a video that can't seek: warned ${JSON.stringify(said)}`)
     if (moving.length < 3) failures.push("a video that can't seek stands still")
+
+    // The page gets a copy of a video that is slow to seek in, and shows the same pixels as with the original. These
+    // name no colours: Chromium then guesses by the codec and the size.
+    const kinds = { 'vp9.webm': ['libvpx-vp9', '-cpu-used', '8'], 'vp8.webm': ['libvpx', '-cpu-used', '8'], 'h264.mp4': ['libx264'] }
+    for (const [name, codec] of Object.entries(kinds))
+      execFileSync('ffmpeg', [
+        ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=1.5', '-pix_fmt', 'yuv420p'],
+        ...['-c:v', ...codec, '-b:v', '3M', join(dir, name)],
+      ])
+    const tags = Object.keys(kinds).map(name => `<video src="${name}" width="320" height="80" style="display:block" muted loop autoplay></video>`)
+    writeFileSync(join(dir, 'copies.html'), `<!doctype html><body style="margin:0">${tags.join('')}`)
+    const pictures = []
+    for (const clock of ['slowmo', 'frames']) {
+      const { frames } = await film(`${server.url}copies.html`, 0.4, undefined, clock)
+      pictures.push(frames.map(({ file }) => readFileSync(file, 'base64')).join())
+    }
+    if (served.size !== 3) failures.push(`${served.size} of 3 videos were copied`)
+    if (pictures[0] !== pictures[1]) failures.push('a copied video looks different from the original')
   } finally {
     console.warn = warn
     await browser.close()

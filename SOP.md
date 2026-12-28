@@ -570,13 +570,17 @@ ui: {
   real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
   can't drive (one that animates on a worker or waits on real time in the page).
 - **Videos:** a `<video>` on the page keeps the page's time too: each frame, the ones that play are moved on by seeking,
-  and the frame waits for their picture. A looping one starts from its beginning. In a long video with few keyframes a
-  seek is slow (about 50 ms a frame at 1080p). The server has to answer range requests, as Vite and `serveFolder()`
+  and the frame waits for their picture. A looping one starts from its beginning. A seek
+  decodes everything since the last keyframe, so the page gets a lossless copy of each video in which every picture is
+  one: the same pixels, several times faster. Making it takes about a second for 8 s at 720p. A video over 64 MB, or
+  over about a minute at 720p, plays from the original, which is slow far from a keyframe: shorten it, or encode it with
+  more keyframes (ffmpeg `-g 15`). The server has to answer range requests, as Vite and `serveFolder()`
   do; where it doesn't, a warning names the video and it plays in real time. So does a live stream. The page's own
   sound is not recorded.
 - **WebGL and canvas:** drawn in animation frames, they are filmed frame by frame like the rest. The GPU is
   off, so that every run films the same frames, and a heavy 3D scene can take seconds a frame. On a machine with a GPU,
-  set `gpu: true` in the config for such a page.
+  set `gpu: true` in the config for such a page. Without one, `context: { deviceScaleFactor: 1 }` draws a canvas that
+  follows the pixel ratio with a quarter of the pixels, a little softer; text stays sharp.
 - **Frames:** CDP screenshots, each rendered at the scale its shot needs: the output width over the viewport, times the
   camera's zoom, so a push-in is re-rendered, not upscaled. A screenshot takes as long as it has pixels, so while the
   camera rests only the shot is rendered, at its size in the video; while it moves the whole page is (3x at most), and

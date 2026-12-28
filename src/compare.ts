@@ -404,7 +404,7 @@ export async function recordComparison(
     })
     try {
       const page = await context.newPage()
-      await Director.prepare(page, options.director?.motion, options.director?.pointer)
+      await Director.prepare(page, options.director?.motion, options.director?.pointer, options.director?.clock)
       await side.setup(page, options.baseUrl)
       const director = new Director(page, join(workDir, `side-${index}`), {
         ...options.director,

@@ -15,6 +15,7 @@ import { captureScale, Director } from '../src/director.ts'
 import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, configWithServer, guessApp, launchOptions } from '../src/setup.ts'
+import { copyColors, rangeOf } from '../src/seekable.ts'
 import { urlIn } from '../src/serve.ts'
 import { sheetGrid } from '../src/sheet.ts'
 import { draftProblems, stillStretches, storyboardTimes } from '../src/draft.ts'
@@ -779,10 +780,34 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
     failures.push('cursorScript accepts a text file as a picture')
   } catch {}
 }
+{
+  // Which page videos get a copy that seeks quickly, and the colours it names.
+  const packets = Array.from({ length: 240 }, (_, i) => ({ flags: i ? '__' : 'K_' }))
+  const video = { codec_type: 'video', codec_name: 'h264', width: 1280, height: 720, pix_fmt: 'yuv420p' }
+  const named = { color_space: 'bt709', color_transfer: 'bt709', color_primaries: 'bt709' }
+  const colors = (change: object, over = packets) => copyColors({ streams: [{ ...video, ...change }], packets: over, format: {} })?.length
+  const cases: [string, number | undefined, number | undefined][] = [
+    ['H.264', colors({}), 0],
+    ['VP8', colors({ codec_name: 'vp8' }), 0],
+    ['VP9 without colours', colors({ codec_name: 'vp9' }), 6],
+    ['VP9 with its colours', colors({ codec_name: 'vp9', ...named }), 0],
+    ['VP9 with some of them', colors({ codec_name: 'vp9', color_space: 'bt709' }), undefined],
+    ['HEVC', colors({ codec_name: 'hevc' }), undefined],
+    ['10 bits', colors({ pix_fmt: 'yuv420p10le' }), undefined],
+    ['transparency', colors({ codec_name: 'vp9', tags: { ALPHA_MODE: '1' } }), undefined],
+    ['a turned video', colors({ side_data_list: [{ rotation: 90 }] }), undefined],
+    ['only key frames', colors({}, packets.map(() => ({ flags: 'K_' }))), undefined],
+    ['a key frame every 5', colors({}, packets.map((_, i) => ({ flags: i % 5 ? '__' : 'K_' }))), 0],
+    ['ten minutes', colors({}, Array.from({ length: 18_000 }, () => ({ flags: '__' }))), undefined],
+    ['sound alone', copyColors({ streams: [], packets: [], format: {} })?.length, undefined],
+  ]
+  for (const [what, got, want] of cases) if (got !== want) failures.push(`copyColors, ${what}: ${got}, not ${want}`)
+  if (String([rangeOf('bytes=0-'), rangeOf('bytes=5-9'), rangeOf('bytes=-5'), rangeOf(undefined)]) !== '0,,5,9,,') failures.push('rangeOf')
+}
 if (failures.length) {
   console.error(failures.map(f => `✗ ${f}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; draft storyboard and checks; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess and skill folders; chromium launch; frame layout; click sound; looks; cursor; movement styles`
+  `✓ motion: ${DEFAULT_MOTION.ease.id}, ${DEFAULT_MOTION.seconds} s; legs point to point; zoom and pan in step; ffmpeg camera matches; reveal margin and stop; caption reading time, SRT, band and comparison phases; draft storyboard and checks; capture scale; stepped clock; keyboard shortcuts; annotation layout; pr classify and comment; init app guess and skill folders; chromium launch; frame layout; click sound; looks; cursor; movement styles; video copies`
 )

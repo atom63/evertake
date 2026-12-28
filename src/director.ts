@@ -54,6 +54,7 @@ import { type Movement, resolveMovement, type ShotName, shotZoom } from './movem
 import { listScript, NATIVE_LIST } from './native-select.ts'
 import { revealDelta, revealTarget, scrollScript, wheelMoved, wheelSteps } from './reveal.ts'
 import { checkSound, type ClickSound, type SoundCue, type SoundOptions, type Sounds, soundScript, soundTrack } from './sound.ts'
+import { quickenVideos, videosReady } from './seekable.ts'
 import { specScript } from './spec.ts'
 import { videoScript } from './video.ts'
 
@@ -425,13 +426,15 @@ export class Director {
 
   /**
    * Installs the cursor and the slow-motion clock in every document the page opens. Call before the scene's
-   * `setup`, with the same `pointer` as the director.
+   * `setup`, with the same `pointer` and `clock` as the director.
    */
   static async prepare(
     page: Page,
     motion: CameraMotion = DEFAULT_MOTION,
-    pointer?: CursorStyle | CursorOptions
+    pointer?: CursorStyle | CursorOptions,
+    clock: DirectorOptions['clock'] = 'frames'
   ) {
+    if (clock === 'frames') await quickenVideos(page)
     for (const script of pageScripts(motion, pointer)) await page.addInitScript(script)
   }
 
@@ -542,6 +545,7 @@ export class Director {
     if (this.paced) await sleep(this.steppedAt + ms - t0)
     this.steppedAt = performance.now()
     if (ms > 0) await this.goAlong()
+    await videosReady(this.page)
     const advance = () => this.page.evaluate(
       async ([ms, x, y, gap]) => {
         window.__demoCursorAt?.(x, y)

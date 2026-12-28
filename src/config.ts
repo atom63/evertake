@@ -66,7 +66,10 @@ export interface DemoConfig {
    * token (the one its UI animates with) so the videos and the product move alike. Default: the style's.
    */
   motion?: CameraMotion
-  /** Browser context for every scene. Default: dark colour scheme, `en-US`. */
+  /**
+   * Browser context for every scene. Default: dark colour scheme, `en-US`. `deviceScaleFactor` is 2, or 1 in a preview:
+   * set 1 for a heavy WebGL page, which then draws a quarter of the pixels.
+   */
   context?: BrowserContextOptions
   /** Where the project's controls keep their parts (sliders, selects). See `UiAdapter`. */
   ui?: Partial<UiAdapter>
