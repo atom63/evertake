@@ -581,6 +581,9 @@ ui: {
   off, so that every run films the same frames, and a heavy 3D scene can take seconds a frame. On a machine with a GPU,
   set `gpu: true` in the config for such a page. Without one, `pixelRatio: 1` draws a canvas that
   follows the pixel ratio with a quarter of the pixels, a little softer; text stays sharp.
+  The page sets the canvas's size, so a push-in enlarges it, while text is drawn again at the closer scale. A page that
+  lowers its own quality when its frames are slow may do so during `setup`, which runs in real time, and stay there:
+  turn that off for the recording, or have `setup` put the quality back before it returns.
 - **Frames:** CDP screenshots, each rendered at the scale its shot needs: the output width over the viewport, times the
   camera's zoom, so a push-in is re-rendered, not upscaled. A screenshot takes as long as it has pixels, so while the
   camera rests only the shot is rendered, at its size in the video; while it moves the whole page is (3x at most), and
