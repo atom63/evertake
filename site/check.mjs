@@ -26,6 +26,32 @@ for (const [name, options] of screens) {
   page.on('pageerror', e => say(String(e)))
   page.on('response', r => r.status() >= 400 && say(`${r.status()} ${r.url()}`))
   await page.goto(site.url)
+
+  // two quick presses on the take key, the second one held: both count, and the key stays down until it is let go
+  const recorder = page.locator('.dev[data-k]:visible')
+  await recorder.locator('video.on').waitFor()
+  const take = recorder.locator('.take')
+  await take.scrollIntoViewIfNeeded()
+  const spot = await take.boundingBox()
+  const at = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 }
+  const touch = await page.context().newCDPSession(page)
+  const finger = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const press = () => (options.hasTouch ? finger('touchStart', [at]) : page.mouse.down())
+  const release = () => (options.hasTouch ? finger('touchEnd', []) : page.mouse.up())
+  const look = async () => Number(await recorder.locator('.knob').getAttribute('aria-valuenow'))
+  const isDown = () => take.evaluate(el => el.classList.contains('down'))
+  const before = await look()
+  await page.mouse.move(at.x, at.y)
+  await press()
+  await release()
+  await press()
+  await page.waitForTimeout(300)
+  if (!(await isDown())) say('the take key comes up while it is still pressed')
+  await release()
+  await page.waitForTimeout(300)
+  if (await isDown()) say('the take key stays down after it is let go')
+  if (((await look()) - before + 5) % 5 !== 2) say('two quick presses on the take key are not two takes')
+
   for (const clip of await page.locator('.clip').all()) {
     await clip.scrollIntoViewIfNeeded()
     await clip.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))

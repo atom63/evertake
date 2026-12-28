@@ -56,21 +56,27 @@ const seek = (v, t) => {
 function press(el, o) {
   let t0 = 0,
     held = 0,
-    touch = 0
+    touch = 0,
+    rise
   const down = () => {
       if (held) return
       held = 1
+      // pressed again before the last press came up: that release must not lift this one
+      clearTimeout(rise)
       t0 = performance.now()
       el.classList.add('down')
       o.down && o.down()
     },
-    up = async ok => {
-      if (!held) return
-      const d = 110 - (performance.now() - t0)
-      if (d > 0) await wait(d)
-      held = 0
+    lift = () => {
       el.classList.remove('down')
-      o.up && o.up(ok)
+      o.up && o.up()
+    },
+    up = () => {
+      if (!held) return
+      held = 0
+      const d = 110 - (performance.now() - t0)
+      if (d > 0) rise = setTimeout(lift, d)
+      else lift()
     }
   el.addEventListener('pointerdown', e => {
     if (e.button) return
@@ -103,7 +109,7 @@ function press(el, o) {
   })
   el.addEventListener('blur', () => up())
   el.addEventListener('click', e => {
-    if (e.detail === 0 && !held) {
+    if (e.detail === 0 && !el.classList.contains('down')) {
       down()
       o.act()
       up()
