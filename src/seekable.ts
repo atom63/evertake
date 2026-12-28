@@ -23,7 +23,8 @@ const MOST_BYTES = 64 * 2 ** 20
 const MOST_PIXELS = 2e9
 /** With a key frame at least this often a seek is quick already. */
 const OFTEN = 4
-const BT601 = ['-colorspace', 'smpte170m', '-color_primaries', 'smpte170m', '-color_trc', 'smpte170m']
+/** Written into the finished video: named to the encoder, ffmpeg 8 keeps them out or converts the picture to them. */
+const BT601 = ['-bsf:v', 'h264_metadata=matrix_coefficients=6:colour_primaries=6:transfer_characteristics=6']
 /** How long a frame waits for a file to come, in real milliseconds, before the page's own wait begins. */
 const BODY_MS = 1000
 /** The most one answer carries. The browser asks for the rest. */

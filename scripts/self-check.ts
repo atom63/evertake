@@ -789,7 +789,7 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   const cases: [string, number | undefined, number | undefined][] = [
     ['H.264', colors({}), 0],
     ['VP8', colors({ codec_name: 'vp8' }), 0],
-    ['VP9 without colours', colors({ codec_name: 'vp9' }), 6],
+    ['VP9 without colours', colors({ codec_name: 'vp9' }), 2],
     ['VP9 with its colours', colors({ codec_name: 'vp9', ...named }), 0],
     ['VP9 with some of them', colors({ codec_name: 'vp9', color_space: 'bt709' }), undefined],
     ['VP9 in full range', colors({ codec_name: 'vp9', color_range: 'pc' }), undefined],
