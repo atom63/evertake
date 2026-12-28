@@ -177,6 +177,24 @@ export async function checkVideos() {
     }
     if (served.size !== 3) failures.push(`${served.size} of 3 videos were copied`)
     if (pictures[0] !== pictures[1]) failures.push('a copied video looks different from the original')
+
+    // A video whose file never comes in full, and that the page gives up, holds no frame up for good.
+    const half = createServer((request, response) => {
+      if (request.url === '/') return response.writeHead(200, { 'content-type': 'text/html' }).end('<p>')
+      const { size } = statSync(clip)
+      response.writeHead(206, { 'content-type': 'video/mp4', 'content-length': size, 'content-range': `bytes 0-${size - 1}/${size}` })
+      response.write(readFileSync(clip).subarray(0, 1000))
+    })
+    await new Promise(done => half.listen(0, '127.0.0.1', done))
+    const giveUp = async tab => {
+      await tab.evaluate(() => (document.body.innerHTML = '<video src="half.mp4" muted autoplay></video>'))
+      await tab.waitForTimeout(300)
+      await tab.evaluate(() => (document.body.innerHTML = ''))
+    }
+    const given = film(`http://127.0.0.1:${half.address().port}/`, 0.2, giveUp).then(() => true)
+    if (!(await Promise.race([given, new Promise(done => setTimeout(done, 30_000).unref())]))) failures.push('a video that never comes holds the film up')
+    half.closeAllConnections()
+    half.close()
   } finally {
     console.warn = warn
     await browser.close()

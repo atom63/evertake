@@ -25,7 +25,7 @@ upgrade never changes your videos by surprise.
 | --- | --- | --- |
 | `scenes` | required | One video each: [scenes](https://github.com/atom63/evertake/blob/main/SOP.md#7-director-api) and [before and after comparisons](https://github.com/atom63/evertake/blob/main/SOP.md#5-comparison-videos-before--after). |
 | `server` | required | The URL of an app that is running, or an async function that starts it and returns `{ url, close }`; `close` stops it. |
-| `context` | dark, `en-US` | Playwright's browser context options: colour scheme, locale, a saved login. `deviceScaleFactor: 1` films a heavy WebGL page faster, with a softer canvas; more than 2 counts as 2. |
+| `context` | dark, `en-US` | Playwright's browser context options: colour scheme, locale, a saved login. |
 | `ui` | native controls and `data-slot` parts | Where custom sliders and selects [keep their parts](https://github.com/atom63/evertake/blob/main/SOP.md#ui-adapter). |
 
 Three ways to give a `server`:
@@ -113,5 +113,6 @@ in are `whoosh`, `thunk`, `metal`, `rattle` and `boot`. See
 | `clock` | `'frames'` | `'frames'` steps the page's clock one frame at a time. `'slowmo'` plays the page slowly instead, for pages the stepped clock can't drive. `--draft` needs `'frames'`. |
 | `slowmo` | `4` | With `clock: 'slowmo'`: how many times slower the page plays. |
 | `gpu` | `false` | Draw the page with the GPU: for a heavy WebGL page, which takes seconds a frame without it. Frames can then differ a little from run to run, which `evertake pr` may report as a change. |
+| `pixelRatio` | `2` | The page's `devicePixelRatio`; previews and drafts use 1. With `1` a heavy WebGL page draws a quarter of the pixels, for a softer canvas. |
 | `maxStall` | `0.12` | With `clock: 'slowmo'`: the longest a page stall lasts in the video, in seconds. |
 | `sceneFiles` | none | Your scene files, for a script of yours to pass to [`verifyMotion`](https://github.com/atom63/evertake/blob/main/SOP.md#6-keep-the-motion-rule-in-ci). Recording doesn't use it. |

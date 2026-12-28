@@ -21,6 +21,8 @@ export interface VideoControl {
    * that a page that draws its videos on a canvas draws this frame's. Returns the videos found not to seek.
    */
   advance: (ms: number) => Promise<string[]>
+  /** Whether a quick copy of one is being made (`seekable.ts`), which no video's time limit counts. */
+  copying: (on: boolean) => void
   /** Waits for the seeks the page itself began, as one that scrubs a video while it scrolls does. */
   settled: () => Promise<void>
 }
@@ -136,10 +138,12 @@ function installVideos() {
       })
     }
 
+  let copies = 0
   /** Waits until `ready()`, at most `ms`, and returns whether it is. */
   const until = async (ready: () => boolean, ms: number) => {
-    for (const start = realNow(); !ready(); await new Promise(done => realTimeout(done, 1)))
-      if (realNow() - start > ms) return false
+    for (let start = realNow(); !ready(); await new Promise(done => realTimeout(done, 1)))
+      if (copies) start = realNow()
+      else if (realNow() - start > ms) return false
     return true
   }
   /** Like `until`, but a video that ran out of time once isn't waited for again until it is ready. */
@@ -199,6 +203,9 @@ function installVideos() {
         await until(() => realNow() >= advancedAt + ms, ms)
       advancedAt = realNow()
       return stuck
+    },
+    copying(on) {
+      copies = Math.max(0, copies + (on ? 1 : -1))
     },
     async settled() {
       const seeks = [...held].filter(([video, state]) => !state.free && video.seeking)

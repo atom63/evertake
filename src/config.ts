@@ -66,10 +66,7 @@ export interface DemoConfig {
    * token (the one its UI animates with) so the videos and the product move alike. Default: the style's.
    */
   motion?: CameraMotion
-  /**
-   * Browser context for every scene. Default: dark colour scheme, `en-US`. `deviceScaleFactor` is 2, or 1 in a preview:
-   * set 1 for a heavy WebGL page, which then draws a quarter of the pixels.
-   */
+  /** Browser context for every scene. Default: dark colour scheme, `en-US`. */
   context?: BrowserContextOptions
   /** Where the project's controls keep their parts (sliders, selects). See `UiAdapter`. */
   ui?: Partial<UiAdapter>
@@ -115,6 +112,11 @@ export interface DemoConfig {
    * can then differ a little from run to run, which `evertake pr` may report as a change.
    */
   gpu?: boolean
+  /**
+   * The `devicePixelRatio` the page sees. Default 2; previews and drafts use 1. With 1 a heavy WebGL page draws a quarter
+   * of the pixels, for a softer canvas. Text and shapes stay as sharp.
+   */
+  pixelRatio?: 1 | 2
   /**
    * The cursor: `arrow` (default), `system`, `dot` or `touch`, or options for its `size`, its colour, a name and
    * avatar beside it, and what a press shows (`click`: `ring`, `ripple`, `ink` or `none`).

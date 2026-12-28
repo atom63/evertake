@@ -782,22 +782,24 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
 }
 {
   // Which page videos get a copy that seeks quickly, and the colours it names.
-  const packets = Array.from({ length: 240 }, (_, i) => ({ flags: i ? '__' : 'K_' }))
+  const packets = Array.from({ length: 240 }, (_, i) => ({ flags: i ? '__' : 'K_', pts_time: (Math.round((i * 1000) / 30) / 1000).toFixed(6) }))
   const video = { codec_type: 'video', codec_name: 'h264', width: 1280, height: 720, pix_fmt: 'yuv420p' }
   const named = { color_space: 'bt709', color_transfer: 'bt709', color_primaries: 'bt709' }
-  const colors = (change: object, over = packets) => copyColors({ streams: [{ ...video, ...change }], packets: over, format: {} })?.length
+  const colors = (change: object, over: { flags: string; pts_time?: string }[] = packets) => copyColors({ streams: [{ ...video, ...change }], packets: over, format: {} })?.length
   const cases: [string, number | undefined, number | undefined][] = [
     ['H.264', colors({}), 0],
     ['VP8', colors({ codec_name: 'vp8' }), 0],
     ['VP9 without colours', colors({ codec_name: 'vp9' }), 6],
     ['VP9 with its colours', colors({ codec_name: 'vp9', ...named }), 0],
     ['VP9 with some of them', colors({ codec_name: 'vp9', color_space: 'bt709' }), undefined],
+    ['VP9 in full range', colors({ codec_name: 'vp9', color_range: 'pc' }), undefined],
     ['HEVC', colors({ codec_name: 'hevc' }), undefined],
     ['10 bits', colors({ pix_fmt: 'yuv420p10le' }), undefined],
     ['transparency', colors({ codec_name: 'vp9', tags: { ALPHA_MODE: '1' } }), undefined],
     ['a turned video', colors({ side_data_list: [{ rotation: 90 }] }), undefined],
     ['only key frames', colors({}, packets.map(() => ({ flags: 'K_' }))), undefined],
-    ['a key frame every 5', colors({}, packets.map((_, i) => ({ flags: i % 5 ? '__' : 'K_' }))), 0],
+    ['a key frame every 5', colors({}, packets.map((packet, i) => ({ ...packet, flags: i % 5 ? '__' : 'K_' }))), 0],
+    ['uneven frames', colors({}, packets.map((packet, i) => (i === 9 ? { ...packet, pts_time: '0.310000' } : packet))), undefined],
     ['ten minutes', colors({}, Array.from({ length: 18_000 }, () => ({ flags: '__' }))), undefined],
     ['sound alone', copyColors({ streams: [], packets: [], format: {} })?.length, undefined],
   ]

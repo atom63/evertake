@@ -308,8 +308,7 @@ async function record() {
   const viewport = look && style.format ? lookPage(look.look, style.format) : style.viewport
   // A preview is 960 px wide, or 540 for a portrait style, so it is never taller than 960 px.
   const previewWidth = viewport.width / viewport.height < 0.8 ? 540 : 960
-  // The context's own is for fewer pixels in a heavy canvas; a phone's 3 would only take longer.
-  const deviceScaleFactor = Math.min(quick ? 1 : 2, style.context?.deviceScaleFactor ?? config.context?.deviceScaleFactor ?? 2)
+  const deviceScaleFactor = quick ? 1 : (config.pixelRatio ?? 2)
   const encode = quick
     ? { width: previewWidth, preset: 'veryfast', crf: 26 }
     : { width: style.width, preset: 'fast', crf: 17 }

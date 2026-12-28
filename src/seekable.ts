@@ -5,7 +5,7 @@
  * the same pixels.
  *
  * Whatever can't be copied like that stays as it is: a long video, a live stream, one with transparency or more than
- * 8 bits a colour, and any when the browser doesn't play lossless H.264 (Playwright's own Chromium before 1.57).
+ * 8 bits a colour, one whose size or frame rate varies, and any when the browser doesn't play lossless H.264 (Playwright's own Chromium before 1.57).
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -24,6 +24,8 @@ const MOST_PIXELS = 2e9
 /** With a key frame at least this often a seek is quick already. */
 const OFTEN = 4
 const BT601 = ['-colorspace', 'smpte170m', '-color_primaries', 'smpte170m', '-color_trc', 'smpte170m']
+/** How long a frame waits for a file to come, in real milliseconds, before the page's own wait begins. */
+const BODY_MS = 1000
 /** The most one answer carries. The browser asks for the rest. */
 const PART = 4 * 2 ** 20
 
@@ -35,7 +37,7 @@ interface Copy {
 
 export interface Probed {
   streams: Record<string, unknown>[]
-  packets: { flags: string }[]
+  packets: { flags: string; pts_time?: string }[]
   format: Record<string, string>
 }
 
@@ -59,11 +61,17 @@ export function copyColors({ streams, packets }: Probed): string[] | undefined {
   if (Number(video.width) * Number(video.height) * packets.length > MOST_PIXELS) return
   const keys = packets.flatMap(({ flags }, i) => (flags.startsWith('K') ? [i] : []))
   if (![...keys, packets.length].some((at, i, all) => at - (all[i - 1] ?? 0) > OFTEN)) return
+  // With frames of uneven length, which one a seek lands on differs a little between kinds of files.
+  const times = packets.map(({ pts_time }) => Number(pts_time)).sort((a, b) => a - b)
+  const steps = times.slice(1).map((time, i) => time - times[i])
+  if (Math.max(...steps) - Math.min(...steps) > 2.1e-3) return
   // Where a video doesn't name its colours, Chromium goes by the codec: H.264 and VP8 are BT.709 from 720 lines up and
   // BT.601 below, VP9 and AV1 always BT.601. Named in part, there is no telling.
   const codec = String(video.codec_name)
   const named = ['color_space', 'color_transfer', 'color_primaries'].filter(key => (video[key] ?? 'unknown') !== 'unknown').length
-  if (codec === 'h264' || (named === 3 && /^(vp8|vp9|av1)$/.test(codec)) || (named === 0 && codec === 'vp8')) return []
+  if (codec === 'h264') return []
+  if (video.color_range === 'pc') return
+  if ((named === 3 && /^(vp8|vp9|av1)$/.test(codec)) || (named === 0 && codec === 'vp8')) return []
   if (named === 0 && /^(vp9|av1)$/.test(codec)) return BT601
 }
 
@@ -72,7 +80,7 @@ const copies = new Map<string, Promise<Copy | undefined>>()
 
 async function probe(file: string) {
   const entries =
-    'stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries:stream_tags:stream_side_data=rotation:format=format_name,duration,start_time:packet=flags'
+    'stream=codec_type,codec_name,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries:stream_tags:stream_side_data=rotation:format=format_name,duration,start_time:packet=flags,pts_time'
   const args = ['-v', 'error', '-select_streams', 'v', '-show_entries', entries, '-of', 'json', file]
   return JSON.parse((await run('ffprobe', args, { maxBuffer: 2 ** 28 })).stdout) as Probed
 }
@@ -91,14 +99,19 @@ async function copy(body: Buffer, name: string): Promise<Copy | undefined> {
     // The kind of file it came in, which keeps its times as exact as they were.
     const [extension, type] = before.format.format_name.includes('mp4') ? ['mp4', 'video/mp4'] : ['mkv', 'video/x-matroska']
     const file = `${source}.${extension}`
-    await run('ffmpeg', [
-      ...['-y', '-v', 'error', '-i', source, '-map', '0:v', '-map', '0:a?', '-c:a', 'copy', '-fps_mode', 'passthrough'],
+    const { stderr } = await run('ffmpeg', [
+      ...['-y', '-nostats', '-v', 'verbose', '-i', source, '-map', '0:v', '-map', '0:a?', '-c:a', 'copy', '-fps_mode', 'passthrough'],
+      ...['-enc_time_base', '-1'], // or the times are rounded to its frame rate
       ...['-c:v', 'libx264', '-qp', '0', '-g', '1', '-preset', 'ultrafast', ...colors, '-video_track_timescale', '90000'],
       ...['-movflags', '+faststart', file],
-    ])
+    ], { maxBuffer: 2 ** 28 })
+    // ffmpeg names the picture's size once, and again whenever it changes: all would get the first.
+    if (stderr.match(/ w:\d+ h:\d+ pixfmt:/g)?.length !== 1) return
     const after = await probe(file)
     const differs = (key: string) => Math.abs(Number(before.format[key]) - Number(after.format[key])) > 2e-3
-    if (after.packets.length !== before.packets.length || differs('duration') || differs('start_time')) return
+    const [was, is] = [before, after].map(({ packets }) => packets.map(packet => Number(packet.pts_time)).sort((a, b) => a - b))
+    if (is.length !== was.length || is.some((time, i) => !(Math.abs(time - was[i]) < 1e-4))) return
+    if (differs('duration') || differs('start_time')) return
     return { file, type, size: (await stat(file)).size }
   } finally {
     rmSync(source, { force: true })
@@ -129,6 +142,7 @@ export async function quickenVideos(page: Page) {
   const plays = await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.F4001F"'))
   if (!plays) return
   const cdp = await page.context().newCDPSession(page)
+  /** What the page was given for each address. */
   const known = new Map<string, { copy: Copy; headers: Header[] }>()
 
   const serve = async ({ requestId, request }: Paused, range: [number, number | undefined]) => {
@@ -161,16 +175,24 @@ export async function quickenVideos(page: Page) {
     return Buffer.from(body, base64Encoded ? 'base64' : 'utf8')
   }
 
-  const answer = async (paused: Paused) => {
+  /** The video's own time limit doesn't run while its copy is being made. */
+  const making = (on: boolean) => void page.evaluate(on => window.__demoVideos?.copying(on), on).catch(() => undefined)
+
+  const answer = async (paused: Paused, wait: (work: Promise<unknown>) => void) => {
     const { url, method, headers } = paused.request
     const range = rangeOf(Object.entries(headers).find(([name]) => name.toLowerCase() === 'range')?.[1])
     if (method !== 'GET' || !range) return false
-    if (paused.responseStatusCode !== undefined && !known.has(url)) {
-      const body = range[0] === 0 ? await bodyOf(paused) : undefined
+    if (range[0] === 0) {
+      // From its start the server is asked each time: there may be another video at the address by now.
+      if (paused.responseStatusCode === undefined) return false
+      known.delete(url)
+      const body = await bodyOf(paused)
       if (!body) return false
       const name = createHash('sha256').update(body).digest('hex')
-      if (!copies.has(name)) copies.set(name, copy(body, name))
-      const made = await copies.get(name)
+      if (!copies.has(name)) copies.set(name, copy(body, name).catch(() => undefined))
+      const work = copies.get(name)!
+      wait(work)
+      const made = await work
       if (!made) return false
       const own = /^(content-(type|length|range|encoding)|accept-ranges|transfer-encoding)$/i
       known.set(url, { copy: made, headers: paused.responseHeaders!.filter(({ name }) => !own.test(name)) })
@@ -181,13 +203,23 @@ export async function quickenVideos(page: Page) {
   }
 
   cdp.on('Fetch.requestPaused', paused => {
-    const done = answer(paused)
+    let copying = false
+    const hold = (work: Promise<unknown>) => {
+      pending.add(work)
+      void work.finally(() => pending.delete(work))
+    }
+    const done = answer(paused, work => {
+      copying = true
+      making(true)
+      hold(work)
+    })
       .catch(() => false)
       // A request can be gone by now, with its page.
       .then(answered => answered || cdp.send('Fetch.continueRequest', { requestId: paused.requestId }))
       .catch(() => undefined)
-      .finally(() => pending.delete(done))
-    pending.add(done)
+      .finally(() => copying && making(false))
+    // The body of a request that the page gave up never comes.
+    hold(Promise.race([done, new Promise(over => setTimeout(over, BODY_MS).unref())]))
   })
   await cdp.send('Fetch.enable', {
     patterns: (['Request', 'Response'] as const).map(requestStage => ({ resourceType: 'Media' as const, requestStage })),
