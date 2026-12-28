@@ -43,7 +43,8 @@
   z-index: 3;
   left: var(--m);
   bottom: 46px;
-  width: 29vw;
+  /* the hero stops growing at 1440px, so this does too: any wider and it lies over the recorder's keys */
+  width: min(29vw, 418px);
 }
 .copy h1 {
   font-size: clamp(28px, 3.05vw, 44px);

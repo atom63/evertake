@@ -104,6 +104,33 @@ for (const [name, options] of screens) {
   }
   await context.close()
 }
+
+// every key and the dial can be pressed all over, in a window of any width: nothing lies on top of them
+const sized = await browser.newPage()
+await sized.goto(site.url)
+for (const [width, height] of [
+  [1000, 800],
+  [1440, 900],
+  [1920, 1080],
+  [2560, 1300]
+]) {
+  await sized.setViewportSize({ width, height })
+  const covered = await sized.$$eval('.dev[data-k] :is(.key, .knob)', els =>
+    els
+      .filter(el => el.offsetWidth)
+      .filter(el => {
+        const { x, y, width: w, height: h } = el.getBoundingClientRect()
+        const spots = [0.15, 0.5, 0.85].flatMap(a => [0.15, 0.5, 0.85].map(b => [a, b]))
+        const round = el.matches('.knob')
+        return spots
+          .filter(([a, b]) => !round || a === 0.5 || b === 0.5)
+          .some(([a, b]) => !el.contains(document.elementFromPoint(x + w * a, y + h * b)))
+      })
+      .map(el => el.getAttribute('aria-label'))
+  )
+  for (const label of covered) problems.push(`${width} px wide: something covers "${label}"`)
+}
+await sized.close()
 await browser.close()
 for (const [file, type] of [
   ['favicon.ico', 'image/'],
