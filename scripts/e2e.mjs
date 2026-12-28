@@ -14,6 +14,7 @@ import { checkCursorInShot } from './e2e-cursor.mjs'
 import { checkSounds } from './e2e-sounds.mjs'
 import { checkPageStyles } from './e2e-styles.mjs'
 import { checkStartTimes } from './e2e-timeline.mjs'
+import { checkVideos } from './e2e-videos.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const example = join(root, 'examples/basic')
@@ -171,6 +172,7 @@ const jobs = [
   checkPageStyles,
   () => checkSounds('frames'),
   checkStartTimes,
+  checkVideos,
   ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,
   longCaptions,

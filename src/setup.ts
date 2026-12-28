@@ -232,15 +232,22 @@ export function installChromium(dir: string, cli = playwrightCli(dir)): boolean 
  * same page at the same moment is the same bytes on every run. On the M4 with only GPU rasterization and GPU 2D
  * canvas off, a push-in's frames still came out differently from run to run whenever the machine was busy (edge
  * anti-aliasing from GPU compositing); software rendering costs about 20% more per screenshot there. `CHROMIUM_PATH`
- * picks the binary. `realTime` keeps the page's own frame rate, for `clock: 'slowmo'`.
+ * picks the binary. `realTime` keeps the page's own frame rate, for `clock: 'slowmo'`. `gpu` draws with the GPU after
+ * all (Metal on a Mac), for a WebGL page that takes seconds a frame without it.
  */
-export function launchOptions(env: Record<string, string | undefined> = process.env, realTime = false) {
+export function launchOptions(env: Record<string, string | undefined> = process.env, realTime = false, gpu = false) {
   return {
     channel: 'chromium',
     executablePath: env.CHROMIUM_PATH || undefined,
     // Partial raster patches an old tile, so a frame's edges depended on the frames before it.
     // A screenshot waits for the browser's next two frames: 33 ms of nothing at 60 Hz.
-    args: ['--disable-gpu', '--disable-partial-raster', ...(realTime ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync'])],
+    // WebGL needs a GPU or this: Chromium no longer draws it in software unasked, and older Playwrights don't ask.
+    args: [
+      ...(!gpu ? ['--disable-gpu'] : process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+      '--enable-unsafe-swiftshader',
+      '--disable-partial-raster',
+      ...(realTime ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync']),
+    ],
   }
 }
 
@@ -248,11 +255,11 @@ export function launchOptions(env: Record<string, string | undefined> = process.
  * Launch Chromium. When Playwright's browser has not been downloaded yet, download it once and try again,
  * so the first `evertake` on a new machine just works.
  */
-export async function launchChromium(realTime = false): Promise<Browser> {
+export async function launchChromium(realTime = false, gpu = false): Promise<Browser> {
   const { chromium } = await import('playwright')
   const own = chromium.executablePath()
   const found = process.env.CHROMIUM_PATH || existsSync(own) ? undefined : installedChromium()
-  const launch = () => chromium.launch(launchOptions(found ? { ...process.env, CHROMIUM_PATH: found } : process.env, realTime))
+  const launch = () => chromium.launch(launchOptions(found ? { ...process.env, CHROMIUM_PATH: found } : process.env, realTime, gpu))
   try {
     return await launch()
   } catch (error) {

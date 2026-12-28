@@ -128,6 +128,7 @@ const TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.wasm': 'application/wasm',
 }
 
@@ -144,8 +145,14 @@ export async function serveFolder(folder: string): Promise<RunningServer> {
       const file = resolve(join(root, path.endsWith('/') ? `${path}index.html` : path))
       if (file !== root && !file.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('outside the folder')
       const body = await readFile(file)
-      response.writeHead(200, { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' })
-      response.end(body)
+      const type = { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' }
+      // A browser can seek in a video only if it can ask for a part of the file.
+      const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? []
+      if (from !== undefined && Number(from) < body.length) {
+        const part = body.subarray(Number(from), to ? Number(to) + 1 : undefined)
+        response.writeHead(206, { ...type, 'content-range': `bytes ${from}-${Number(from) + part.length - 1}/${body.length}` })
+        response.end(part)
+      } else response.writeHead(200, { ...type, 'accept-ranges': 'bytes' }).end(body)
     } catch {
       response.writeHead(404).end('not found')
     }

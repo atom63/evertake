@@ -112,5 +112,6 @@ in are `whoosh`, `thunk`, `metal`, `rattle` and `boot`. See
 | `fps` | `60` | Frames per second. |
 | `clock` | `'frames'` | `'frames'` steps the page's clock one frame at a time. `'slowmo'` plays the page slowly instead, for pages the stepped clock can't drive. `--draft` needs `'frames'`. |
 | `slowmo` | `4` | With `clock: 'slowmo'`: how many times slower the page plays. |
+| `gpu` | `false` | Draw the page with the GPU: for a heavy WebGL page, which takes seconds a frame without it. Frames can then differ a little from run to run, which `evertake pr` may report as a change. |
 | `maxStall` | `0.12` | With `clock: 'slowmo'`: the longest a page stall lasts in the video, in seconds. |
 | `sceneFiles` | none | Your scene files, for a script of yours to pass to [`verifyMotion`](https://github.com/atom63/evertake/blob/main/SOP.md#6-keep-the-motion-rule-in-ci). Recording doesn't use it. |

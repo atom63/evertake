@@ -16,6 +16,7 @@ agents changing evertake itself; agents using it in a project read `skills/recor
 | `src/globals.d.ts` | types for the functions evertake puts on the page's `window` |
 | `src/draw.ts` | what everything drawn around the page shares: boxes, type faces, HTML escaping, a blank page to draw on |
 | `src/ffmpeg.ts` | running ffmpeg, and `Graph`: inputs, labels, chains and the one encode for every video |
+| `src/video.ts` | the page's `<video>` elements, moved on with the page's clock |
 | `src/keys.ts` | `key()`: parsing a combination, the keycaps' look (`KEY_STYLE`) and their overlay |
 | `src/native-select.ts` | the list of a native `<select>`, drawn in the page because no screenshot holds the browser's |
 | `src/carry.ts` | the picture under the cursor in a native drag, and the chip for dragged files |

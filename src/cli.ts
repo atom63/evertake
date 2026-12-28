@@ -440,7 +440,7 @@ async function record() {
   const failedShot = (scene: Scene) => join(outDir, `${scene.id}.failed.png`)
 
   // The browser first: on a new machine it is downloaded before the app's server starts.
-  const browser = await launchChromium(clock === 'slowmo')
+  const browser = await launchChromium(clock === 'slowmo', config.gpu)
   const server: RunningServer = typeof config.server === 'string' ? { url: config.server } : await config.server()
   const failed: string[] = []
   const recorded: string[] = []

@@ -560,6 +560,8 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (options.channel !== 'chromium') failures.push('launchOptions went back to the headless shell')
   if (!options.args.includes('--disable-gpu'))
     failures.push('launchOptions turned the GPU back on (frames differ run to run on a busy Mac)')
+  if (!options.args.includes('--enable-unsafe-swiftshader')) failures.push('launchOptions: no WebGL without a GPU')
+  if (launchOptions({}, false, true).args.includes('--disable-gpu')) failures.push('launchOptions: gpu left the GPU off')
   // The slowed clock films in real time, which a page that draws as fast as it can would starve.
   if (!options.args.includes('--disable-frame-rate-limit') || launchOptions({}, true).args.includes('--disable-frame-rate-limit'))
     failures.push('launchOptions: only the stepped clock goes without a frame rate limit')

@@ -127,7 +127,7 @@ The trade-off is time: a 12-second video takes evertake 43 seconds, and the othe
 - It records web apps in Chromium. No native apps, Safari or Firefox.
 - It takes longer to record than the video lasts.
 - The pull request check can miss a very small change, such as a slightly rounder corner.
-- The GPU is off while recording. WebGL didn't work on our cloud machines, and we haven't tried it on a Mac.
+- The GPU is off while recording, so a heavy WebGL page can take seconds a frame. Set [`gpu: true`](https://github.com/atom63/evertake/blob/main/docs/config.md#output-and-engine) to use it; frames may then differ a little between runs.
 
 ## Docs
 

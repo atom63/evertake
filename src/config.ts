@@ -108,6 +108,11 @@ export interface DemoConfig {
   /** With `clock: 'slowmo'`: how many times slower than real time the page plays. Default 4; 1 is real time. */
   slowmo?: number
   /**
+   * Draw the page with the GPU: for a heavy WebGL page, which takes seconds a frame without it. Default off, as frames
+   * can then differ a little from run to run, which `evertake pr` may report as a change.
+   */
+  gpu?: boolean
+  /**
    * The cursor: `arrow` (default), `system`, `dot` or `touch`, or options for its `size`, its colour, a name and
    * avatar beside it, and what a press shows (`click`: `ring`, `ripple`, `ink` or `none`).
    */

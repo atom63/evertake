@@ -2,11 +2,13 @@ import type { AnnotationLayout, NoteSizes } from './annotate.ts'
 import type { CarryControl } from './carry.ts'
 import type { ClockControl } from './clock.ts'
 import type { PageApi } from './sound.ts'
+import type { VideoControl } from './video.ts'
 
 /** What evertake's init scripts put on the filmed page's window. Not part of the package's types. */
 declare global {
   interface Window {
     __demoClock: ClockControl
+    __demoVideos: VideoControl
     /** What evertake draws in the page is in here, out of reach of the page's styles (`layer.ts`). */
     __demoLayer: ShadowRoot
     __demoTimeScale: (k: number) => void

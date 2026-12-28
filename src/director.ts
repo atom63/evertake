@@ -55,6 +55,7 @@ import { listScript, NATIVE_LIST } from './native-select.ts'
 import { revealDelta, revealTarget, scrollScript, wheelMoved, wheelSteps } from './reveal.ts'
 import { checkSound, type ClickSound, type SoundCue, type SoundOptions, type Sounds, soundScript, soundTrack } from './sound.ts'
 import { specScript } from './spec.ts'
+import { videoScript } from './video.ts'
 
 /**
  * Scripted UI demo recorder.
@@ -243,6 +244,7 @@ const timeScript = `
 
 /** Everything a filmed page needs, in the order it goes in. Each one does nothing where it already is. */
 const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions) => [
+  videoScript,
   timeScript,
   clockScript,
   layerScript,
@@ -541,24 +543,28 @@ export class Director {
     this.steppedAt = performance.now()
     if (ms > 0) await this.goAlong()
     const advance = () => this.page.evaluate(
-      ([ms, x, y, gap]) => {
+      async ([ms, x, y, gap]) => {
         window.__demoCursorAt?.(x, y)
+        const stuck = await window.__demoVideos.advance(ms)
         const offset = window.__demoClock.advance(ms)
+        await window.__demoVideos.settled()
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
         const down = Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]'))
         const clock = { now: performance.now(), page: performance.timeOrigin }
-        return { offset, pressed, down, clock, scrolling: clock.now - window.__demoScrolledAt < gap }
+        return { offset, pressed, down, clock, stuck, scrolling: clock.now - window.__demoScrolledAt < gap }
       },
       [ms, this.x, this.y, SCROLL_GAP * 1000] as const
     )
     // A click that opens another page can take this one away mid-step: the frame is then the new page's.
-    const { offset, pressed, down, clock, scrolling } = await advance().catch(async (error: unknown) => {
+    const { offset, pressed, down, clock, stuck, scrolling } = await advance().catch(async (error: unknown) => {
       if (!/context was destroyed|navigation|Cannot find context/i.test(String(error))) throw error
       await this.page.waitForLoadState('domcontentloaded')
       return advance()
     })
     this.down = down
+    for (const src of stuck)
+      console.warn(`! this video plays in real time, because it can't seek (its server has to answer range requests): ${src}`)
     if (ms > 0) {
       this.frameIndex += 1
       this.elapsed = Math.max(this.elapsed, (this.frameIndex * 1000) / this.fps)
@@ -704,7 +710,9 @@ export class Director {
       // Freeze the document timeline; `advance()` moves each animation on itself.
       await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
       const pause = (at?: number) => {
-        if (window === window.top) window.__demoClock.pause(at)
+        if (window !== window.top) return
+        window.__demoClock.pause(at)
+        window.__demoVideos.start(0)
       }
       // And in every page the scene goes on to, from its first moment: 0, however long the page took to come.
       await this.page.addInitScript(pause, 0)
@@ -726,7 +734,10 @@ export class Director {
       return
     }
     await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / this.slowmo })
-    await this.page.evaluate(k => window.__demoTimeScale(k), this.slowmo)
+    await this.page.evaluate(k => {
+      window.__demoTimeScale(k)
+      window.__demoVideos.start(1 / k)
+    }, this.slowmo)
     this.t0 = Date.now() / 1000
     this.stopping = false
     this.capturing = this.captureLoop(this.cdp)
