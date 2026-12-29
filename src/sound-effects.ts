@@ -23,10 +23,14 @@ const tones = (rate: number, seconds: number, ...parts: Tone[]) =>
     parts.reduce((sum, [hz, level, decay]) => sum + level * Math.sin(2 * Math.PI * hz * t) * Math.exp(-t * decay), 0)
   )
 
-/** Noise between `low` and `high` Hz: white noise through a high-pass and a low-pass (RBJ biquads). */
-function noise(rate: number, seconds: number, low: number, high: number) {
+/** White noise. */
+function white(rate: number, seconds: number) {
   let seed = 1
-  const out = samples(rate, seconds, () => (seed = (seed * 16_807) % 2_147_483_647) / 1_073_741_823.5 - 1)
+  return samples(rate, seconds, () => (seed = (seed * 16_807) % 2_147_483_647) / 1_073_741_823.5 - 1)
+}
+
+/** Keeps what is between `low` and `high` Hz of `out`, in place: a high-pass and a low-pass (RBJ biquads). */
+function band(rate: number, out: Float32Array, low: number, high: number) {
   for (const [hz, side] of [[low, -1], [high, 1]]) {
     const cos = Math.cos((2 * Math.PI * hz) / rate)
     const alpha = Math.sin((2 * Math.PI * hz) / rate) * Math.SQRT1_2
@@ -41,16 +45,8 @@ function noise(rate: number, seconds: number, low: number, high: number) {
   return out
 }
 
-/** A smooth rise to 1 at `attack` seconds and fall back to 0 at `seconds`, without a corner to hear. */
-const swell = (attack: number, seconds: number) => (t: number) =>
-  t < attack ? Math.sin((Math.PI / 2) * (t / attack)) ** 2 : Math.cos((Math.PI / 2) * Math.min(1, (t - attack) / (seconds - attack))) ** 2
-
-/** A tone that moves from one pitch to another, most of the way early on, with a trace of its octave. */
-const bend = (rate: number, seconds: number, from: number, to: number, settle: number) =>
-  samples(rate, seconds, t => {
-    const turns = to * t + ((from - to) / settle) * (1 - Math.exp(-t * settle))
-    return Math.sin(2 * Math.PI * turns) + 0.12 * Math.sin(4 * Math.PI * turns)
-  })
+/** Noise between `low` and `high` Hz. */
+const noise = (rate: number, seconds: number, low: number, high: number) => band(rate, white(rate, seconds), low, high)
 
 /** Adds `part` to `into`, `seconds` in, each sample times `level(t)`. */
 function add(rate: number, into: Float32Array, part: Float32Array, seconds: number, level: (t: number) => number) {
@@ -59,37 +55,62 @@ function add(rate: number, into: Float32Array, part: Float32Array, seconds: numb
   return into
 }
 
+/** `dry` in a small room: 300 echoes at scattered times over 0.22 s, `wet` as loud together as the sound itself. */
+function room(rate: number, dry: Float32Array, wet: number) {
+  const echoes = new Float32Array(dry.length + Math.round(rate * 0.22))
+  const scatter = white(300, 2)
+  let power = 0
+  for (let i = 0; i < 300; i += 1) {
+    const t = ((i + (scatter[i] + 1) / 2) / 300) * 0.22
+    const level = Math.sign(scatter[300 + i]) * Math.exp(-t * 26)
+    power += level ** 2
+    add(rate, echoes, dry, t, () => level)
+  }
+  band(rate, echoes, 250, 3500)
+  const out = echoes.map((value, i) => (dry[i] ?? 0) + (value * wet) / Math.sqrt(power))
+  return out.map((value, i) => value * Math.min(1, (out.length - 1 - i) / rate / 0.03))
+}
+
+/** One key of a piano with felt between hammer and string: round, no edge to its start. */
+const felt = (rate: number, hz: number) =>
+  add(
+    rate,
+    tones(rate, 0.55, [hz, 1, 9], [hz * 2.002, 0.32, 14], [hz * 3.006, 0.12, 20], [hz * 4.01, 0.04, 28]),
+    noise(rate, 0.55, 120, 600),
+    0,
+    t => 0.5 * Math.exp(-t * 110)
+  ).map((value, i) => value * Math.sin((Math.PI / 2) * Math.min(1, i / rate / 0.007)) ** 2)
+
+/** One bar of a marimba: short, with the bar's own overtones. */
+const wood = (rate: number, hz: number) =>
+  tones(rate, 0.4, [hz, 1, 17], [hz * 3.93, 0.16, 42], [hz * 9.2, 0.04, 90]).map(
+    (value, i) => value * Math.sin((Math.PI / 2) * Math.min(1, i / rate / 0.0015)) ** 2
+  )
+
+/** Notes one after another in a small room: `[Hz, level, seconds in]`. */
+function phrase(rate: number, note: typeof felt, wet: number, ...notes: [hz: number, level: number, at: number][]) {
+  const out = new Float32Array(Math.round(rate * (0.55 + notes.at(-1)![2])))
+  for (const [hz, level, at] of notes) add(rate, out, note(rate, hz), at, () => level)
+  return room(rate, out, wet)
+}
+
 export const SOUND_EFFECTS: Record<string, SoundEffect> = {
-  /** A small transition, barely there: a low breath of air, no hiss. */
-  air: {
-    level: 0.1,
-    make: rate => add(rate, new Float32Array(Math.round(rate * 0.38)), noise(rate, 0.38, 250, 900), 0, swell(0.12, 0.38)),
-  },
-  /** A small, quick transition: a light brush, like a sleeve over paper. */
-  brush: {
-    level: 0.1,
-    make: rate => add(rate, new Float32Array(Math.round(rate * 0.2)), noise(rate, 0.2, 1400, 3800), 0, swell(0.05, 0.2)),
-  },
-  /** A small transition with a pitch: a soft tone that slides up a little. */
-  glide: {
-    level: 0.05,
-    make: rate => add(rate, new Float32Array(Math.round(rate * 0.3)), bend(rate, 0.3, 294, 440, 14), 0, swell(0.06, 0.3)),
-  },
-  /** Something small arrives: a round fingertip tap. */
-  tap: {
-    level: 0.1,
-    make: rate => tones(rate, 0.14, [262, 1, 42], [524, 0.3, 62], [1048, 0.08, 95]).map((value, i) => value * Math.min(1, i / rate / 0.002)),
-  },
-  /** Something small appears: a soft bubble. */
-  pop: {
-    level: 0.06,
-    make: rate => add(rate, new Float32Array(Math.round(rate * 0.1)), bend(rate, 0.1, 330, 620, 45), 0, swell(0.008, 0.1)),
-  },
-  /** One step of a slider or a list: a tiny dry tick. */
-  tick: {
-    level: 0.15,
-    make: rate => tones(rate, 0.03, [1150, 1, 230], [2300, 0.25, 330]).map((value, i) => value * Math.min(1, i / rate / 0.0008)),
-  },
+  /** A small change: one felted piano key. */
+  felt: { level: 0.076, make: rate => phrase(rate, felt, 0.18, [392, 1, 0]) },
+  /** The big change of a video, in felt: two keys. */
+  'felt-big': { level: 0.08, make: rate => phrase(rate, felt, 0.2, [261.6, 1, 0], [392, 0.7, 0.09]) },
+  /** One step of a slider or a list, in felt. */
+  'felt-step': { level: 0.06, make: rate => phrase(rate, felt, 0.12, [523.2, 1, 0]).map((value, i) => value * Math.max(0, 1 - i / rate / 0.25)) },
+  /** The end of a video, in felt: three keys going up. */
+  'felt-end': { level: 0.1, make: rate => phrase(rate, felt, 0.22, [261.6, 1, 0], [329.6, 0.8, 0.08], [392, 0.8, 0.16]) },
+  /** A small change: one marimba bar, brighter and shorter than felt. */
+  wood: { level: 0.094, make: rate => phrase(rate, wood, 0.12, [523.2, 1, 0]) },
+  /** The big change of a video, in wood: three bars going up. */
+  'wood-big': { level: 0.083, make: rate => phrase(rate, wood, 0.14, [523.2, 1, 0], [659.2, 0.8, 0.07], [784, 0.7, 0.14]) },
+  /** One step of a slider or a list, in wood. */
+  'wood-step': { level: 0.066, make: rate => phrase(rate, wood, 0.08, [784, 1, 0]) },
+  /** The end of a video, in wood: two bars going up. */
+  'wood-end': { level: 0.11, make: rate => phrase(rate, wood, 0.16, [784, 1, 0], [1046.4, 0.9, 0.1]) },
   /** Something flies past: noise that swells and falls, its high part first. */
   whoosh: {
     level: 0.2,

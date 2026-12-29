@@ -212,15 +212,19 @@ first, so a `d.sound()` before it is heard before the press.
 
 - Built in, computed by evertake, each with a level of its own:
 
-  | For | Sounds |
-  | --- | --- |
-  | a small transition: a panel, a tab, a card that changes | `air`, a low breath; `brush`, short and light; `glide`, a soft tone that slides up |
-  | a small thing that lands, appears or steps | `tap`, `pop`, `tick` |
-  | the one big moment | `whoosh`, `thunk`, `metal`, `rattle`, `boot` |
+  | For | Felt: a muffled piano key | Wood: a marimba |
+  | --- | --- | --- |
+  | a small change: a panel, a tab, a card | `felt` | `wood` |
+  | the big change | `felt-big` | `wood-big` |
+  | one step of a slider or a list | `felt-step` | `wood-step` |
+  | the end of the video | `felt-end` | `wood-end` |
 
-- **Use few, and quiet ones.** Leave most small transitions silent and give a sound to the two or three moments the demo is
-  about, at most one big one. Keep to one transition sound in a video. Leave `volume` out: the built-in levels already
-  match each other, and one number for all of them does not, because a tone at 0.3 is far louder than a tick at 0.3.
+  And effects, for something that really flies, lands or starts: `whoosh`, `thunk`, `metal`, `rattle`, `boot`.
+
+- **Use few, and quiet ones.** Take one set for a video: `felt` unless asked, `wood` for something livelier. Give a sound to
+  the three or four changes the demo is about and leave the rest silent: selecting, rows that arrive one by one, what
+  comes right before another sound. Leave `volume` out: the built-in levels already match each other, and one number for
+  all of them does not. A second small change can be a little higher: `{ pitch: 1.12 }`.
 - Your own, in the config: `sounds: { snap: 'snap.wav', hum: { file: 'hum.mp3', volume: 0.3 } }`. The path starts at the
   folder you run evertake in, the silence a file opens with is cut, and its first ten seconds play.
   `{ thunk: { volume: 0.3 } }` changes a built-in one's level.

@@ -117,7 +117,7 @@ Then give the user the MP4, the caption words to approve, and which look, format
 why, in a line. `--publish <dir>` copies MP4s, GIFs and covers out. Videos are gitignored; commit only scene and config
 changes. With `.github/workflows/demos.yml`, every pull request re-records the scenes and comments the changed ones.
 
-Only when asked: `--click-sound`; sounds on the page's actions (SOP section 1, "Sounds on actions": few and quiet, small transitions mostly silent, no `volume` on built-in ones); a spec cut (`styles.spec`, SOP section 4); a before and after comparison (SOP section
+Only when asked: `--click-sound`; sounds on the page's actions (SOP section 1, "Sounds on actions": the `felt` set, few sounds, most small changes silent, no `volume` on built-in ones); a spec cut (`styles.spec`, SOP section 4); a before and after comparison (SOP section
 5: `mode: 'sequential'` for a fix, `'together'` for a tip).
 
 ## Don'ts
