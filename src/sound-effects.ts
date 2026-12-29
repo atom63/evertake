@@ -6,7 +6,7 @@
 export interface SoundEffect {
   /**
    * Its peak level unless a video asks for another. Two sounds with the same peak can be 20 dB apart to the ear (a long
-   * tone against a short tick), so each has its own: the small ones about as loud as the click, the big ones above it.
+   * tone against a short tick), so each has its own: the small ones a little under the click, the big ones above it.
    */
   level: number
   make: (rate: number) => Float32Array
@@ -77,17 +77,17 @@ export const SOUND_EFFECTS: Record<string, SoundEffect> = {
   },
   /** Something small arrives: a round fingertip tap. */
   tap: {
-    level: 0.16,
+    level: 0.1,
     make: rate => tones(rate, 0.14, [262, 1, 42], [524, 0.3, 62], [1048, 0.08, 95]).map((value, i) => value * Math.min(1, i / rate / 0.002)),
   },
   /** Something small appears: a soft bubble. */
   pop: {
-    level: 0.1,
+    level: 0.06,
     make: rate => add(rate, new Float32Array(Math.round(rate * 0.1)), bend(rate, 0.1, 330, 620, 45), 0, swell(0.008, 0.1)),
   },
   /** One step of a slider or a list: a tiny dry tick. */
   tick: {
-    level: 0.2,
+    level: 0.15,
     make: rate => tones(rate, 0.03, [1150, 1, 230], [2300, 0.25, 330]).map((value, i) => value * Math.min(1, i / rate / 0.0008)),
   },
   /** Something flies past: noise that swells and falls, its high part first. */
