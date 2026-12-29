@@ -1522,8 +1522,7 @@ export class Director {
   }
 
   /**
-   * Plays a sound at this point of the script: a built-in one (`whoosh`, `thunk`, `metal`, `rattle`, `boot`) or one of
-   * the config's `sounds`. Its first peak lands on the next frame, `delay` seconds later. `click()` and the like move the
+   * Plays a sound at this point of the script: a built-in one (SOP.md lists them) or one of the config's `sounds`. Its first peak lands on the next frame, `delay` seconds later. `click()` and the like move the
    * cursor first, so what they set off needs its sound in the page: `window.evertake?.sound(name, options)`.
    */
   async sound(name: string, options: SoundOptions = {}) {

@@ -196,7 +196,7 @@ where it happens, in the page:
 
 ```js
 window.evertake?.sound('thunk') // window.evertake exists only while evertake films
-window.evertake?.sound('rattle', { volume: 0.2, delay: 0.03 })
+window.evertake?.sound('rattle', { delay: 0.03 })
 ```
 
 The sound's first peak lands on the frame that shows the action, and stays on it when the scene changes. For a page you
@@ -210,11 +210,21 @@ await d.click(button)
 `await d.sound('whoosh')` in a scene plays one at that point of the script, on the next frame. `d.click()` moves the cursor
 first, so a `d.sound()` before it is heard before the press.
 
-- Built in, computed by evertake: `whoosh`, `thunk`, `metal`, `rattle`, `boot`.
+- Built in, computed by evertake, each with a level of its own:
+
+  | For | Sounds |
+  | --- | --- |
+  | a small transition: a panel, a tab, a card that changes | `air`, a low breath; `brush`, short and light; `glide`, a soft tone that slides up |
+  | a small thing that lands, appears or steps | `tap`, `pop`, `tick` |
+  | the one big moment | `whoosh`, `thunk`, `metal`, `rattle`, `boot` |
+
+- **Use few, and quiet ones.** Leave most small transitions silent and give a sound to the two or three moments the demo is
+  about, at most one big one. Keep to one transition sound in a video. Leave `volume` out: the built-in levels already
+  match each other, and one number for all of them does not, because a tone at 0.3 is far louder than a tick at 0.3.
 - Your own, in the config: `sounds: { snap: 'snap.wav', hum: { file: 'hum.mp3', volume: 0.3 } }`. The path starts at the
   folder you run evertake in, the silence a file opens with is cut, and its first ten seconds play.
   `{ thunk: { volume: 0.3 } }` changes a built-in one's level.
-- `volume` is the peak level, up to 1 (default 0.5); `delay` is in seconds; `pitch` 1.1 plays it a little higher and
+- `volume` is the peak level, up to 1 (default: the built-in's own, 0.5 for a file); `delay` is in seconds; `pitch` 1.1 plays it a little higher and
   faster, so that three knocks in a row are not the same knock.
 - A name that doesn't exist fails the scene. Sounds on top of each other are turned down where they would clip.
 - In TypeScript, declare it once: `declare global { interface Window { evertake?: import('evertake').PageApi } }`.

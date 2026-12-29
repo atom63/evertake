@@ -622,8 +622,9 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
     }
   }
   const loudest = (samples: Float32Array) => samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
-  for (const [name, make] of Object.entries(SOUND_EFFECTS)) {
+  for (const [name, { level, make }] of Object.entries(SOUND_EFFECTS)) {
     const { samples, volume } = loadSound(name)
+    if (volume !== level) failures.push(`sound ${name} plays at ${volume}, not at its own level ${level}`)
     const again = make(SOUND_RATE)
     if (!samples.every((value, i) => value === again[i])) failures.push(`sound ${name} differs between runs`)
     if (samples.some(Number.isNaN)) failures.push(`sound ${name} has holes`)
@@ -644,7 +645,7 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (loadSound('thunk', { thunk: { volume: 0.2 } }).volume !== 0.2) failures.push('sounds: a level for a built-in one')
   if (repitch(new Float32Array(1000), 2).length !== 500) failures.push('repitch length')
   // Ten at once, a second after a quiet one.
-  const sound = alignSound(SOUND_EFFECTS.thunk(SOUND_RATE), 0.5, SOUND_RATE, Infinity)
+  const sound = alignSound(SOUND_EFFECTS.thunk.make(SOUND_RATE), 0.5, SOUND_RATE, Infinity)
   const pile = mixSounds([0.1, ...Array.from({ length: 10 }, (_, i) => 1.5 + i * 0.0005)].map(time => ({ time, sound })), 3)
   const limited = limit(pile)
   if (!(loudest(pile) > 1) || loudest(limited) > 0.8901) failures.push(`limit: ${loudest(pile)} to ${loudest(limited)}`)

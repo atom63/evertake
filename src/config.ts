@@ -133,7 +133,8 @@ export interface DemoConfig {
   clickSound?: ClickSound
   /**
    * Your own sounds by name, for `window.evertake?.sound(name)` in the page and `d.sound(name)` in a scene: a file, or
-   * `{ file, volume }`. Built in: `whoosh`, `thunk`, `metal`, `rattle`, `boot`; `{ volume }` alone changes one's level.
+   * `{ file, volume }`. Built in: `air`, `brush`, `glide`, `tap`, `pop`, `tick`, `whoosh`, `thunk`, `metal`,
+   * `rattle`, `boot`; `{ volume }` alone changes one's level.
    */
   sounds?: Sounds
   /** Longest a page stall outside `hold()` lasts in the video, in seconds. Default 0.12. */

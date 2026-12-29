@@ -99,7 +99,8 @@ number from 0.5 to 4. `click` is `'ring'`, `'ripple'`, `'ink'` or `'none'`. `nam
 put a tag beside the cursor.
 
 A sound plays when the page or a scene asks for it by name: `window.evertake?.sound('thunk')` or `await d.sound('thunk')`. Built
-in are `whoosh`, `thunk`, `metal`, `rattle` and `boot`. See
+in are `air`, `brush`, `glide`, `tap`, `pop` and `tick` for small moments, and `whoosh`, `thunk`, `metal`, `rattle` and
+`boot` for big ones. See
 [sounds on actions](https://github.com/atom63/evertake/blob/main/SOP.md#sounds-on-actions).
 
 ## Output and engine

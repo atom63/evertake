@@ -25,7 +25,7 @@ export type ClickSound = boolean | string | ClickSoundOptions
 
 export const SOUND_RATE = 48_000
 
-/** A named sound: a file, or a file with its peak level. Without a `file`, the built-in sound of that name. */
+/** A named sound: a file, or a file with its peak level. Without a `file`, the built-in sound of that name, at its own level. */
 export type Sound = string | ClickSoundOptions
 
 /** The project's sounds by name, beside the built-in ones; one with a built-in's name replaces it. */
@@ -33,7 +33,7 @@ export type Sounds = Record<string, Sound>
 
 /** How one sound plays. */
 export interface SoundOptions {
-  /** Its peak level, above 0 up to 1 (full scale). Default: the level the sound has in the config, or 0.5. */
+  /** Its peak level, above 0 up to 1 (full scale). Default: the level the sound has in the config, or its own (0.5 for a file). */
   volume?: number
   /** Seconds to wait before it. Default 0. */
   delay?: number
@@ -222,11 +222,12 @@ export function loadClickSound(sound?: ClickSound) {
 /** A named sound's samples and its peak level. Throws when there is none, or its file can't be read. */
 export function loadSound(name: string, sounds: Sounds = {}) {
   const own = Object.hasOwn(sounds, name) ? sounds[name] : {}
-  const { file, volume = 0.5 } = typeof own === 'string' ? { file: own } : own
+  const { file, volume = file || !Object.hasOwn(SOUND_EFFECTS, name) ? 0.5 : SOUND_EFFECTS[name].level } =
+    typeof own === 'string' ? { file: own } : own
   checkSound(name, { volume }, sounds)
   if (file) return { samples: readSound(file, `sounds.${name}`), volume }
   if (!Object.hasOwn(SOUND_EFFECTS, name)) throw new Error(`sounds.${name} has no file, and there is no built-in "${name}"`)
-  return { samples: SOUND_EFFECTS[name](SOUND_RATE), volume }
+  return { samples: SOUND_EFFECTS[name].make(SOUND_RATE), volume }
 }
 
 /** What there is to hear in a video: the presses (video seconds) and the click for them, the cues and the config's sounds. */
