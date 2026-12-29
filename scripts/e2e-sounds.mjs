@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { Director } from '../dist/director.js'
 import { hasSound } from '../dist/ffmpeg.js'
 import { launchChromium } from '../dist/setup.js'
-import { SOUND_RATE, toWav } from '../dist/sound.js'
+import { builtInClick, loadSound, SOUND_RATE, toWav } from '../dist/sound.js'
 
 const FPS = 60
 const SIZE = { width: 320, height: 200 }
@@ -124,6 +124,13 @@ export async function checkSounds(clock = 'frames') {
     if (!first.pcm.equals(second.pcm)) failures.push(`another run sounds different: ${say(peaks)}, then ${say(second.peaks)}`)
     const quiet = await record(clock, d => d.hold(200))
     if (quiet.pcm.length) failures.push('a scene without sounds has a track')
+    // A file under a built-in's name is the project's own sound, at a file's level. Reading it takes ffmpeg.
+    const dir = mkdtempSync(join(tmpdir(), 'evertake-sounds-'))
+    const thunk = join(dir, 'thunk.wav')
+    writeFileSync(thunk, toWav(builtInClick()))
+    const { volume } = loadSound('thunk', { thunk })
+    rmSync(dir, { recursive: true, force: true })
+    if (volume !== 0.5) failures.push(`a file named after a built-in sound plays at ${volume}`)
   }
   if (clock === 'slowmo') {
     // A small page is captured faster than the list of pictures can hold; the picture must not fall behind for it.
