@@ -223,8 +223,9 @@ first, so a `d.sound()` before it is heard before the press.
 
 - **Use few, and quiet ones.** Take one set for a video: `felt` unless asked, `wood` for something livelier. Give a sound to
   the three or four changes the demo is about and leave the rest silent: selecting, rows that arrive one by one, what
-  comes right before another sound. Leave `volume` out: the built-in levels already match each other, and one number for
-  all of them does not. A second small change can be a little higher: `{ pitch: 1.12 }`.
+  comes right before another sound. Leave `volume` out: the levels within a set already match, and one number for all of
+  them does not. The effects are 5 to 10 dB louder than `felt`, so keep them for the one moment that
+  needs it. A second small change can be a little higher: `{ pitch: 1.12 }`.
 - Your own, in the config: `sounds: { snap: 'snap.wav', hum: { file: 'hum.mp3', volume: 0.3 } }`. The path starts at the
   folder you run evertake in, the silence a file opens with is cut, and its first ten seconds play.
   `{ thunk: { volume: 0.3 } }` changes a built-in one's level.

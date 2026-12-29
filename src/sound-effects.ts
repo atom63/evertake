@@ -6,7 +6,7 @@
 export interface SoundEffect {
   /**
    * Its peak level unless a video asks for another. Two sounds with the same peak can be 20 dB apart to the ear (a long
-   * tone against a short tick), so each has its own: the small ones a little under the click, the big ones above it.
+   * tone against a short tick), so each has its own: `felt` and `wood` a little under the click, their ends and the effects above it.
    */
   level: number
   make: (rate: number) => Float32Array

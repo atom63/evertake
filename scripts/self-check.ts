@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { verifyMotion } from '../src/verify.ts'
 import { DEFAULT_MOTION, EASE_OUT } from '../src/motion.ts'
 import { DEFAULT_MOVEMENT, DWELL, MOVE, MOVEMENTS, PAD, REAIM, resolveMovement, type ShotName, shotZoom, ZOOM } from '../src/movement.ts'
@@ -642,6 +642,11 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   refused('a missing file', () => loadSound('snap', { snap: '/nowhere/snap.wav' }), /no file/)
   for (const options of [{ volume: 0 }, { volume: 2 }, { delay: -1 }, { delay: NaN }, { pitch: 0 }])
     refused(JSON.stringify(options), () => checkSound('thunk', options), /sound "thunk"/)
+  // A file under a built-in's name is the project's own sound, at a file's level.
+  const own = join(mkdtempSync(join(tmpdir(), 'evertake-sound-')), 'thunk.wav')
+  writeFileSync(own, toWav(builtInClick()))
+  if (loadSound('thunk', { thunk: own }).volume !== 0.5) failures.push('sounds: a file plays at the level of a built-in one')
+  rmSync(dirname(own), { recursive: true })
   if (loadSound('thunk', { thunk: { volume: 0.2 } }).volume !== 0.2) failures.push('sounds: a level for a built-in one')
   if (repitch(new Float32Array(1000), 2).length !== 500) failures.push('repitch length')
   // Ten at once, a second after a quiet one.
