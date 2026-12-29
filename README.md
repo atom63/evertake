@@ -122,6 +122,8 @@ On 2 cores, evertake still gets 60 and Playwright gets 33–38.
 
 The trade-off is time: a 12-second video takes evertake 43 seconds, and the others 12 to 37. [Run the test yourself](https://github.com/atom63/evertake/blob/main/bench/run.mjs)
 
+On an M4 Mac mini, evertake 0.1.0-beta.8 gets 60 in 12 to 16 seconds, and Playwright's MP4 recorder gets 50–57 in 12.
+
 ## What it can't do
 
 - It records web apps in Chromium. No native apps, Safari or Firefox.
