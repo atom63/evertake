@@ -6,7 +6,8 @@
 export interface SoundEffect {
   /**
    * Its peak level unless a video asks for another. Two sounds with the same peak can be 20 dB apart to the ear (a long
-   * tone against a short tick), so each has its own: `felt` and `wood` a little under the click, their ends and the effects above it.
+   * tone against a short tick), so each has its own. All of them are 2 to 9 dB louder than the click at 0.5, steps least and
+   * ends most: 8 dB less and a phone's speaker loses them.
    */
   level: number
   make: (rate: number) => Float32Array
@@ -96,21 +97,21 @@ function phrase(rate: number, note: typeof felt, wet: number, ...notes: [hz: num
 
 export const SOUND_EFFECTS: Record<string, SoundEffect> = {
   /** A small change: one felted piano key. */
-  felt: { level: 0.076, make: rate => phrase(rate, felt, 0.18, [392, 1, 0]) },
+  felt: { level: 0.19, make: rate => phrase(rate, felt, 0.18, [392, 1, 0]) },
   /** The big change of a video, in felt: two keys. */
-  'felt-big': { level: 0.08, make: rate => phrase(rate, felt, 0.2, [261.6, 1, 0], [392, 0.7, 0.09]) },
+  'felt-big': { level: 0.2, make: rate => phrase(rate, felt, 0.2, [261.6, 1, 0], [392, 0.7, 0.09]) },
   /** One step of a slider or a list, in felt. */
-  'felt-step': { level: 0.06, make: rate => phrase(rate, felt, 0.12, [523.2, 1, 0]).map((value, i) => value * Math.max(0, 1 - i / rate / 0.25)) },
+  'felt-step': { level: 0.15, make: rate => phrase(rate, felt, 0.12, [523.2, 1, 0]).map((value, i) => value * Math.max(0, 1 - i / rate / 0.25)) },
   /** The end of a video, in felt: three keys going up. */
-  'felt-end': { level: 0.1, make: rate => phrase(rate, felt, 0.22, [261.6, 1, 0], [329.6, 0.8, 0.08], [392, 0.8, 0.16]) },
+  'felt-end': { level: 0.25, make: rate => phrase(rate, felt, 0.22, [261.6, 1, 0], [329.6, 0.8, 0.08], [392, 0.8, 0.16]) },
   /** A small change: one marimba bar, brighter and shorter than felt. */
-  wood: { level: 0.094, make: rate => phrase(rate, wood, 0.12, [523.2, 1, 0]) },
+  wood: { level: 0.235, make: rate => phrase(rate, wood, 0.12, [523.2, 1, 0]) },
   /** The big change of a video, in wood: three bars going up. */
-  'wood-big': { level: 0.083, make: rate => phrase(rate, wood, 0.14, [523.2, 1, 0], [659.2, 0.8, 0.07], [784, 0.7, 0.14]) },
+  'wood-big': { level: 0.21, make: rate => phrase(rate, wood, 0.14, [523.2, 1, 0], [659.2, 0.8, 0.07], [784, 0.7, 0.14]) },
   /** One step of a slider or a list, in wood. */
-  'wood-step': { level: 0.066, make: rate => phrase(rate, wood, 0.08, [784, 1, 0]) },
+  'wood-step': { level: 0.165, make: rate => phrase(rate, wood, 0.08, [784, 1, 0]) },
   /** The end of a video, in wood: two bars going up. */
-  'wood-end': { level: 0.11, make: rate => phrase(rate, wood, 0.16, [784, 1, 0], [1046.4, 0.9, 0.1]) },
+  'wood-end': { level: 0.275, make: rate => phrase(rate, wood, 0.16, [784, 1, 0], [1046.4, 0.9, 0.1]) },
   /** Something flies past: noise that swells and falls, its high part first. */
   whoosh: {
     level: 0.2,
