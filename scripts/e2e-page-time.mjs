@@ -20,6 +20,9 @@ const CHANGES = {
   })`,
 }
 
+const framed = src => `<style>body { margin: 0 }</style>
+  <iframe src="${src}" style="position:fixed;left:40px;top:30px;width:200px;height:120px;border:5px solid;padding:10px"></iframe>`
+
 const PAGES = {
   '/': `<style>body { margin: 0 } ::view-transition-group(*) { animation-duration: .5s }</style>
     <button id="go" style="position:fixed;left:20px;top:20px;width:100px;height:40px">go</button>
@@ -32,6 +35,8 @@ const PAGES = {
       }
     </script>`,
   '/outer': '<iframe src="/inner" style="border:0"></iframe>',
+  '/framed': framed('/button'),
+  '/button': '<style>body { margin: 0 }</style><button style="position:fixed;left:20px;top:20px;width:100px;height:40px">in</button>',
   '/inner': `<style>@keyframes go { to { transform: translateX(100px) } } #css { width: 9px; height: 9px; background: red; animation: go 10s linear }</style>
     <div id="css"></div>
     <script>
@@ -64,8 +69,9 @@ export async function checkPageTime() {
     const answer = () => response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${PAGES[url] ?? ''}`)
     setTimeout(answer, url === '/slow' ? 1500 : 0)
   })
-  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  await new Promise(done => server.listen(0, done))
   const baseUrl = `http://127.0.0.1:${server.address().port}`
+  PAGES['/framed-other'] = framed(`http://localhost:${server.address().port}/button`)
   const [fast, limited] = await Promise.all([launchChromium(false), launchChromium(true)])
   const near = (what, got, want, by) => {
     if (!(Math.abs(got - want) <= by)) failures.push(`${what}: ${got}, not ${want}`)
@@ -139,6 +145,28 @@ export async function checkPageTime() {
       await d.hold(100)
       await check('new iframe')
     })
+
+    // One cursor, drawn by the outer page, also for what the mouse does in a frame.
+    for (const [where, path] of [['a frame', '/framed'], ['a frame of another origin', '/framed-other']])
+      await film(fast, baseUrl, path, { cursor: { x: 100, y: 120 } }, async (d, page) => {
+        const cursors = async () => {
+          const drawn = []
+          for (const frame of page.frames())
+            drawn.push(await frame.evaluate(() => __demoLayer.querySelectorAll('#demo-cursor').length))
+          return drawn.join()
+        }
+        if ((await cursors()) !== '1,0') failures.push(`cursors in the page and ${where}: ${await cursors()}`)
+        const ring = () =>
+          page.evaluate(() => [...__demoLayer.querySelectorAll('.demo-press')].map(el => `${el.style.left} ${el.style.top}`).join())
+        await d.click(page.frames()[1].locator('button'))
+        // 40 + 5 + 10 + the button's middle, 70; and 30 + 5 + 10 + 40. Playwright leaves the border and the padding out of
+        // the place of something in a frame of another origin, so there the press only has to be where the cursor is.
+        const want = path === '/framed' ? '125px 85px' : `${d.x}px ${d.y}px`
+        if ((await ring()) !== want) failures.push(`a press in ${where} shows at "${await ring()}", not ${want}`)
+        if (await page.evaluate(() => __demoLayer.querySelector('#demo-cursor').hasAttribute('data-down')))
+          failures.push(`the cursor stayed down after a press in ${where}`)
+        if (d.presses.length !== 1) failures.push(`a press in ${where} made ${d.presses.length} click sounds, not 1`)
+      })
 
     await film(fast, baseUrl, '/', {}, async (d, page) => {
       await page.evaluate(() => {

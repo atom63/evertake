@@ -597,7 +597,8 @@ follow, so frame the whole path first.
 - **From page to page:** a link or a form that loads another page needs nothing special. The new page's clock stands
   still from its first moment, and a screenshot the change of page swallowed is taken again.
 - **Frames in the page:** an `<iframe>` of the page's own origin moves with its clock, at any depth. One of another origin
-  can't be reached: its timers run in real time, and its animations may stand still.
+  can't be reached: its timers run in real time, its animations may stand still, and a click
+  in it can land beside its target. The cursor is the outer page's in both.
 - **View transitions:** `document.startViewTransition()` needs `viewTransitions: true` in the config; without it a scene
   that starts one fails. Chromium stops drawing when one runs in the browser evertake films fastest with, so this takes
   another, in which each screenshot waits for the screen's rate. While the page changes, the last picture stays; a
