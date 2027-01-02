@@ -72,6 +72,7 @@ export async function checkPageTime() {
   await new Promise(done => server.listen(0, done))
   const baseUrl = `http://127.0.0.1:${server.address().port}`
   PAGES['/framed-other'] = framed(`http://localhost:${server.address().port}/button`)
+  PAGES['/framed-shadow'] = `<div><template shadowrootmode="open">${PAGES['/framed-other']}</template></div>`
   const [fast, limited] = await Promise.all([launchChromium(false), launchChromium(true)])
   const near = (what, got, want, by) => {
     if (!(Math.abs(got - want) <= by)) failures.push(`${what}: ${got}, not ${want}`)
@@ -147,7 +148,11 @@ export async function checkPageTime() {
     })
 
     // One cursor, drawn by the outer page, also for what the mouse does in a frame.
-    for (const [where, path] of [['a frame', '/framed'], ['a frame of another origin', '/framed-other']])
+    for (const [where, path] of [
+      ['a frame', '/framed'],
+      ['a frame of another origin', '/framed-other'],
+      ['a frame of another origin in a shadow root', '/framed-shadow'],
+    ])
       await film(fast, baseUrl, path, { cursor: { x: 100, y: 120 } }, async (d, page) => {
         const cursors = async () => {
           const drawn = []

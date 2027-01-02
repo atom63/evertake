@@ -206,12 +206,22 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       width: control.width * scale, height: control.height * scale, radius: control.radius,
     })
   }
+  const frames = new Map()
+  const frameOf = (source, root = document) => {
+    if (frames.get(source)?.isConnected) return frames.get(source)
+    for (const el of root.querySelectorAll('*')) {
+      const frame = el.contentWindow === source ? el : el.shadowRoot && frameOf(source, el.shadowRoot)
+      if (!frame) continue
+      frames.set(source, frame)
+      return frame
+    }
+  }
   // Before any listener of the page, which has no use for it.
   window.addEventListener('message', (e) => {
     const told = e.data?.__demoPointer
     if (!told) return
     e.stopImmediatePropagation()
-    const frame = [...document.querySelectorAll('iframe')].find(({ contentWindow }) => contentWindow === e.source)
+    const frame = e.source && frameOf(e.source)
     if (frame) pointer.from(frame, ...told)
   }, true)
   const install = () => {
