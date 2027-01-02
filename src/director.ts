@@ -56,6 +56,7 @@ import { revealDelta, revealTarget, scrollScript, wheelMoved, wheelSteps } from 
 import { checkSound, type ClickSound, type SoundCue, type SoundOptions, type Sounds, soundScript, soundTrack } from './sound.ts'
 import { quickenVideos, videosReady } from './seekable.ts'
 import { specScript } from './spec.ts'
+import { transitionScript } from './transition.ts'
 import { videoScript } from './video.ts'
 
 /**
@@ -123,6 +124,8 @@ export interface DirectorOptions {
   clickSound?: ClickSound
   /** The project's sounds by name, for `sound()` and the page's `evertake.sound()`, beside the built-in ones. */
   sounds?: Sounds
+  /** Whether the browser can show view transitions: not without a frame rate limit (`launchOptions`). Default true. */
+  viewTransitions?: boolean
   /** The page is in a context with Playwright's `isMobile`. */
   mobile?: boolean
 }
@@ -244,8 +247,9 @@ const timeScript = `
 `
 
 /** Everything a filmed page needs, in the order it goes in. Each one does nothing where it already is. */
-const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions) => [
+const pageScripts = (motion: CameraMotion, pointer?: CursorStyle | CursorOptions, viewTransitions = true) => [
   videoScript,
+  transitionScript(viewTransitions),
   timeScript,
   clockScript,
   layerScript,
@@ -325,6 +329,10 @@ export class Director {
   private trail: { time: number; x: number; y: number }[] = []
   /** Whether the mouse button was down in the last frame. */
   private down = false
+  /** Whether a view transition is changing the page: it draws nothing, and takes no mouse events either. */
+  private frozen = false
+  /** Whether the page has yet to hear where the cursor is, because of that. */
+  private unheard = false
   /** Whether `moveTo` is placing the cursor. */
   private moving = false
   private x = 0
@@ -400,6 +408,7 @@ export class Director {
   private clickSound?: ClickSound
   private sounds?: Sounds
   private pointer?: CursorStyle | CursorOptions
+  private viewTransitions: boolean
 
   constructor(page: Page, workDir: string, options: DirectorOptions = {}) {
     this.page = page
@@ -408,6 +417,7 @@ export class Director {
     this.every = this.stepped ? (options.every ?? 1) : 1
     this.slowmo = this.stepped ? 1 : Math.max(1, options.slowmo ?? 4)
     this.pointer = options.pointer
+    this.viewTransitions = options.viewTransitions ?? true
     this.maxStall = options.maxStall ?? 0.12
     this.mobile = options.mobile ?? false
     this.movement = options.movement ?? resolveMovement()
@@ -427,16 +437,18 @@ export class Director {
   /**
    * Installs the cursor and the slow-motion clock in every document the page opens. Call before the scene's
    * `setup`, with the same `pointer` as the director. `copyVideos` makes the
-   * page's videos quick to seek in, for the stepped clock in a browser without a GPU (`seekable.ts`).
+   * page's videos quick to seek in, for the stepped clock in a browser without a GPU (`seekable.ts`). `viewTransitions`
+   * is the director's option.
    */
   static async prepare(
     page: Page,
     motion: CameraMotion = DEFAULT_MOTION,
     pointer?: CursorStyle | CursorOptions,
-    copyVideos = false
+    copyVideos = false,
+    viewTransitions = true
   ) {
     if (copyVideos) await quickenVideos(page)
-    for (const script of pageScripts(motion, pointer)) await page.addInitScript(script)
+    for (const script of pageScripts(motion, pointer, viewTransitions)) await page.addInitScript(script)
   }
 
   /** Seconds since recording started, on the scene clock (frames filmed / fps, or real time slowed by `slowmo`). */
@@ -553,21 +565,29 @@ export class Director {
         const stuck = await window.__demoVideos.advance(ms)
         const offset = window.__demoClock.advance(ms)
         await window.__demoVideos.settled()
+        const transition = await window.__demoTransitions.settled()
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
         const down = Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]'))
         const clock = { now: performance.now(), page: performance.timeOrigin }
-        return { offset, pressed, down, clock, stuck, scrolling: clock.now - window.__demoScrolledAt < gap }
+        return { offset, pressed, down, clock, stuck, transition, scrolling: clock.now - window.__demoScrolledAt < gap }
       },
       [ms, this.x, this.y, SCROLL_GAP * 1000] as const
     )
     // A click that opens another page can take this one away mid-step: the frame is then the new page's.
-    const { offset, pressed, down, clock, stuck, scrolling } = await advance().catch(async (error: unknown) => {
+    const { offset, pressed, down, clock, stuck, transition, scrolling } = await advance().catch(async (error: unknown) => {
       if (!/context was destroyed|navigation|Cannot find context/i.test(String(error))) throw error
       await this.page.waitForLoadState('domcontentloaded')
       return advance()
     })
+    if (transition.skipped)
+      throw new Error(
+        'the page started a view transition (document.startViewTransition), which Chromium can only draw with ' +
+          '`viewTransitions: true` in demo.config.ts'
+      )
     this.down = down
+    this.frozen = transition.frozen
+    if (this.unheard && !this.frozen) await this.point()
     for (const src of stuck)
       console.warn(`! this video plays in real time, because it can't seek (its server has to answer range requests): ${src}`)
     if (ms > 0) {
@@ -580,9 +600,12 @@ export class Director {
       if (scrolling) this.holdCamera(1 / this.fps)
       else this.heldBack = 0
     }
-    this.paced = scrolling || this.now() < this.actedAt + SCROLL_GAP
+    // And a change that waits for the network takes as long as it does, not as many frames as fit in.
+    this.paced = this.frozen || scrolling || this.now() < this.actedAt + SCROLL_GAP
     const t1 = performance.now()
-    await this.shoot(offset, this.frameIndex % this.every === 0)
+    // While a view transition changes the page nothing can be drawn: the last picture stays.
+    if (!this.frozen)
+      await this.shoot({ ...offset, busy: offset.busy || transition.running }, this.frameIndex % this.every === 0)
     this.timing.advance += t1 - t0
     this.timing.shoot += performance.now() - t1
   }
@@ -685,7 +708,7 @@ export class Director {
   async start() {
     rmSync(this.frameDir, { recursive: true, force: true })
     mkdirSync(this.frameDir, { recursive: true })
-    for (const script of pageScripts(this.motion, this.pointer)) await this.page.evaluate(script)
+    for (const script of pageScripts(this.motion, this.pointer, this.viewTransitions)) await this.page.evaluate(script)
     await this.page.mouse.move(this.x, this.y)
     this.sideways = await this.page.evaluate(() => {
       const root = document.documentElement
@@ -694,6 +717,8 @@ export class Director {
     })
     this.presses = []
     await this.takePresses() // the clicks `setup` made
+    // Nor do the view transitions it started count: nobody films them.
+    await this.page.evaluate(() => window.__demoTransitions.settled())
     // From here on the page's sounds count. A call reaches the director even from a page that a click is taking away.
     await this.page.exposeFunction('__demoSound', (sound: PageSound) => {
       this.asked.push(sound)
@@ -724,7 +749,12 @@ export class Director {
       // The page starts at rest, not wherever real time had got to: what the cursor's arrival changed has changed, and
       // what goes round for ever is at the start of its round.
       await this.page.evaluate(() => {
-        for (const animation of new Set([...document.getAnimations(), ...window.__demoLayer.getAnimations()])) {
+        const windows = window.__demoClock.windows() as unknown as (typeof globalThis)[]
+        const animations = windows.flatMap(({ document, CSSTransition }) =>
+          document.getAnimations().map(animation => ({ animation, CSSTransition }))
+        )
+        for (const animation of window.__demoLayer.getAnimations()) animations.push({ animation, CSSTransition })
+        for (const { animation, CSSTransition } of animations) {
           if (animation instanceof CSSTransition) animation.finish()
           else if (animation.playState === 'running' && animation.effect?.getComputedTiming().endTime === Infinity)
             animation.currentTime = 0
@@ -885,8 +915,9 @@ export class Director {
     return shot.right - shot.left > ARROW && shot.bottom - shot.top > ARROW ? shot : b
   }
 
-  /** Films until the camera lands, so nothing is pressed while the picture is still moving. */
+  /** Films until the camera lands, so nothing is pressed while the picture is still moving, or the page is changing. */
   private async landed() {
+    while (this.frozen) await this.step()
     // Again if the move was held back meanwhile.
     for (let left = this.cameraLeft(), least = 1e-3; left > least; left = this.cameraLeft(), least = 1 / this.fps)
       // Part of a stretch that is kept at full length already, as in `read()`.
@@ -927,6 +958,48 @@ export class Director {
     } finally {
       this.moving = false
     }
+  }
+
+  /**
+   * Takes the cursor along a path of your own, for `seconds`: to hold something the page animates, on the same curve. `at`
+   * is asked once a frame for where the cursor is in it, in CSS pixels of the viewport. `t` runs from 0 to 1, and is 1 in
+   * the last frame; `time` is the seconds since the start. `down` presses the mouse or lets it go in that frame; without
+   * it the button stays as it is. The camera doesn't follow.
+   */
+  async path(
+    at: (t: number, time: number) => (Point & { down?: boolean }) | Promise<Point & { down?: boolean }>,
+    seconds: number
+  ) {
+    if (!(seconds >= 0 && seconds < Infinity)) throw new Error(`path: ${seconds} is no length in seconds`)
+    let held = await this.page.evaluate(() => Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]')))
+    const place = async (t: number) => {
+      const { x, y, down } = await at(t, t * seconds)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`path: no place for the cursor at ${t.toFixed(3)} (${x}, ${y})`)
+      await this.go({ x, y })
+      if (down === undefined || down === held) return
+      await (down ? this.page.mouse.down() : this.page.mouse.up())
+      held = down
+      this.actedAt = this.now()
+    }
+    await this.timed(async () => {
+      this.moving = true
+      try {
+        if (!this.stepped) {
+          for (const begin = this.now(); this.now() < begin + seconds; await sleep(16))
+            await place(clamp((this.now() - begin) / seconds))
+          return await place(1)
+        }
+        const target = this.elapsed + seconds * 1000
+        const frames = Math.max(1, framesFor(this.frameIndex, this.elapsed, seconds * 1000, this.fps))
+        for (let i = 1; i <= frames; i += 1) {
+          await place(i / frames)
+          await this.step()
+        }
+        this.elapsed = Math.max(this.elapsed, target)
+      } finally {
+        this.moving = false
+      }
+    })
   }
 
   private async travel(x: number, y: number, duration: number) {
@@ -980,6 +1053,8 @@ export class Director {
 
   /** Tells the page where the cursor is. */
   private async point() {
+    this.unheard = this.frozen
+    if (this.frozen) return
     if (!this.files) return this.page.mouse.move(this.x, this.y)
     if (!this.files.entered) await this.dragFiles('dragEnter')
     this.files.entered = true

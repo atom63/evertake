@@ -20,9 +20,11 @@ export interface ClockControl {
   /** Back to real time, from the clock's current reading. Pending timers keep their due times. */
   resume: () => void
   /**
-   * Moves a paused clock on by `ms`, firing what falls due; returns the visual viewport's page offset, and
+   * Moves a paused clock on by `ms`, and those of its frames, firing what falls due; returns the visual viewport's page offset, and
    * whether the page may look different: something fell due, an animation ran, or it changed since the last call. */
   advance: (ms: number) => { x: number; y: number; busy: boolean }
+  /** This window and the ones in its frames that it can reach: those of its own origin, at any depth. */
+  windows: () => ClockWindow[]
   /** Counts what changes in a shadow root too, and moves its animations on. */
   watch: (root: ClockRoot) => void
   /** The clock's reading, in `performance.now()` milliseconds. */
@@ -56,6 +58,9 @@ export interface ClockWindow {
   visualViewport?: { pageLeft: number; pageTop: number } | null
   Animation?: { prototype: object }
   AnimationTimeline?: { prototype: object }
+  /** The windows in its frames, by index. */
+  length?: number
+  [frame: number]: unknown
   __demoClock?: ClockControl
 }
 
@@ -227,8 +232,20 @@ export function installClock(win: ClockWindow) {
     })
   }
 
+  // A frame of another origin throws at the first touch.
+  const inner = () => {
+    const found: ClockWindow[] = []
+    for (let i = 0; i < (win.length ?? 0); i += 1)
+      try {
+        const frame = win[i] as ClockWindow
+        if (frame.__demoClock) found.push(frame)
+      } catch {}
+    return found
+  }
+
   win.__demoClock = {
     now,
+    windows: () => [win, ...inner().flatMap(frame => frame.__demoClock!.windows())],
     watch,
     pause(at = now()) {
       if (paused) return
@@ -272,6 +289,11 @@ export function installClock(win: ClockWindow) {
             animation.currentTime = animation.currentTime + step * animation.playbackRate
         }
       runFrames()
+      // Each frame has a clock of its own, which stops when it is first seen here.
+      for (const frame of inner()) {
+        frame.__demoClock!.pause()
+        frame.__demoClock!.advance(ms)
+      }
       // These draw without a word to the page around them.
       const busy = stirred || Boolean(changes?.takeRecords().length || win.document?.querySelector?.('iframe, video, canvas'))
       stirred = false

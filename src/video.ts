@@ -7,7 +7,7 @@
  * With `clock: 'slowmo'` videos play, slowed like the rest of the page.
  *
  * Not held: live streams and other videos that can't seek, an `autoplay` video in a shadow root, and any in an
- * `<iframe>`, whose clock isn't stopped either.
+ * `<iframe>`.
  *
  * Like `installClock`, the function is self-contained, so that its source can be sent to the page. It goes in before
  * the clock scripts: its time limits are in real time.
