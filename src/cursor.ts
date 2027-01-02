@@ -185,10 +185,69 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
   if (window.__demoCursor) return
   window.__demoCursor = true
   const o = ${JSON.stringify(setup)}
+  // There is one cursor, the outermost page's. A page in a frame tells its parent what its mouse does, by message where
+  // it is of another origin.
+  const pointer = window.__demoPointer = {}
+  const inFrame = window !== window.parent
+  let parent
+  try { if (inFrame) parent = window.parent.__demoPointer } catch {}
+  const tell = (type) => (x, y, control) => {
+    if (parent) parent.from(window.frameElement, type, x, y, control)
+    else window.parent.postMessage({ __demoPointer: [type, x, y, control] }, '*')
+  }
+  pointer.from = (frame, type, x = 0, y = 0, control) => {
+    const box = frame.getBoundingClientRect()
+    const scale = box.width / frame.offsetWidth || 1
+    const { paddingLeft, paddingTop } = getComputedStyle(frame)
+    const left = box.left + (frame.clientLeft + parseFloat(paddingLeft)) * scale
+    const top = box.top + (frame.clientTop + parseFloat(paddingTop)) * scale
+    pointer[type]?.(left + x * scale, top + y * scale, control && {
+      left: left + control.left * scale, top: top + control.top * scale,
+      width: control.width * scale, height: control.height * scale, radius: control.radius,
+    })
+  }
+  const frames = new Map()
+  const frameOf = (source, root = document) => {
+    if (frames.get(source)?.isConnected) return frames.get(source)
+    for (const el of root.querySelectorAll('*')) {
+      const frame = el.contentWindow === source ? el : el.shadowRoot && frameOf(source, el.shadowRoot)
+      if (!frame) continue
+      frames.set(source, frame)
+      return frame
+    }
+  }
+  // Before any listener of the page, which has no use for it.
+  window.addEventListener('message', (e) => {
+    const told = e.data?.__demoPointer
+    if (!told) return
+    e.stopImmediatePropagation()
+    const frame = e.source && frameOf(e.source)
+    if (frame) pointer.from(frame, ...told)
+  }, true)
   const install = () => {
-    window.__demoStyle(${JSON.stringify(css)})
     document.documentElement.appendChild(document.createElement('style')).textContent =
       '* { cursor: none !important; caret-animation: manual; }'
+    if (inFrame) for (const type of ['move', 'down', 'up']) pointer[type] = tell(type)
+    else draw()
+    const place = (e) => pointer.move(e.clientX, e.clientY)
+    window.addEventListener('mousemove', place, true)
+    window.addEventListener('pointermove', place, true)
+    // A native drag sends the page drag events instead of mouse events, and may end without a mouseup.
+    window.addEventListener('dragover', place, true)
+    for (const type of ['mouseup', 'drop', 'dragend']) window.addEventListener(type, () => pointer.up(), true)
+    window.addEventListener('mousedown', (e) => {
+      place(e)
+      // What \`ink\` fills: up from what was pressed, out of any shadow root it is in.
+      const path = e.composedPath()
+      const control = path.find(el => el.matches?.('button, a, label, summary, input, select, [role], [tabindex]')) ?? path[0]
+      const box = control?.getBoundingClientRect?.()
+      pointer.down(e.clientX, e.clientY, box && {
+        left: box.left, top: box.top, width: box.width, height: box.height, radius: getComputedStyle(control).borderRadius,
+      })
+    }, true)
+  }
+  const draw = () => {
+    window.__demoStyle(${JSON.stringify(css)})
     // A pale colour gets a dark outline and dark letters.
     const pale = (${lightness})(o.color) > 0.7
     const cursor = window.__demoDraw('', o.html)
@@ -215,24 +274,16 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       stir()
     }
     window.__demoCursorAt = (x, y) => { pinned = true; moveTo(x, y); window.__demoCarry?.at(x, y) }
-    const place = (e) => { if (!pinned) moveTo(e.clientX, e.clientY) }
-    window.addEventListener('mousemove', place, true)
-    window.addEventListener('pointermove', place, true)
-    // A native drag sends the page drag events instead of mouse events, and may end without a mouseup.
-    window.addEventListener('dragover', place, true)
-    for (const type of ['drop', 'dragend']) window.addEventListener(type, () => cursor.removeAttribute('data-down'), true)
-    const press = (x, y, path) => {
+    pointer.move = (x, y) => { if (!pinned) moveTo(x, y) }
+    const press = (x, y, r) => {
       let box = { left: x + 'px', top: y + 'px' }
       let ink = ''
       if (o.click === 'ink') {
-        // Up from what was pressed, out of any shadow root it is in.
-        const control = path.find(el => el.matches?.('button, a, label, summary, input, select, [role], [tabindex]')) ?? path[0]
         // Nothing to fill: a press on the page itself, or on something as good as the page.
-        const r = control?.getBoundingClientRect?.()
         if (!r || r.width * r.height > innerWidth * innerHeight * 0.25) return
-        const radius = Math.hypot(Math.max(x - r.left, r.right - x), Math.max(y - r.top, r.bottom - y))
+        const radius = Math.hypot(Math.max(x - r.left, r.left + r.width - x), Math.max(y - r.top, r.top + r.height - y))
         box = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
-          borderRadius: getComputedStyle(control).borderRadius }
+          borderRadius: r.radius }
         ink = \`<i style="left:\${x - r.left - radius}px;top:\${y - r.top - radius}px;width:\${radius * 2}px;height:\${radius * 2}px"></i>\`
       }
       const mark = window.__demoDraw('demo-press', ink)
@@ -240,17 +291,15 @@ export function cursorScript(ease: string, value?: CursorStyle | CursorOptions) 
       Object.assign(mark.style, box)
       setTimeout(() => mark.remove(), 750)
     }
-    window.addEventListener('mousedown', (e) => {
-      place(e)
-      let x = e.clientX, y = e.clientY
+    pointer.down = (x, y, control) => {
       if (pinned) { const box = cursor.getBoundingClientRect(); x = box.left; y = box.top }
       cursor.setAttribute('data-down', '')
       stir()
-      if (o.click !== 'none') press(x, y, e.composedPath())
+      if (o.click !== 'none') press(x, y, control)
       // For the click sound: the director collects these, so a press sounds exactly when it shows.
       window.__demoPresses = [...(window.__demoPresses ?? []), performance.now()]
-    }, true)
-    window.addEventListener('mouseup', () => { cursor.removeAttribute('data-down'); stir() }, true)
+    }
+    pointer.up = () => { cursor.removeAttribute('data-down'); stir() }
   }
   if (document.body) install()
   else document.addEventListener('DOMContentLoaded', install)

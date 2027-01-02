@@ -1051,11 +1051,26 @@ export class Director {
     await this.point()
   }
 
+  /**
+   * A page that began a view transition since the last frame, in a click say, answers only when it has changed, and that can
+   * take the page's clock, which would stand still meanwhile. So a slow answer isn't waited for if that is why.
+   */
+  private async moveMouse() {
+    const moved = this.page.mouse.move(this.x, this.y).then(() => true)
+    if (!this.stepped) return void (await moved)
+    while (!(await Promise.race([moved, sleep(50).then(() => false)]))) {
+      if (!(await this.page.evaluate(() => window.__demoTransitions.changing()).catch(() => false))) continue
+      moved.catch(() => undefined)
+      this.frozen = this.unheard = true
+      return
+    }
+  }
+
   /** Tells the page where the cursor is. */
   private async point() {
     this.unheard = this.frozen
     if (this.frozen) return
-    if (!this.files) return this.page.mouse.move(this.x, this.y)
+    if (!this.files) return this.moveMouse()
     if (!this.files.entered) await this.dragFiles('dragEnter')
     this.files.entered = true
     await this.dragFiles('dragOver')
