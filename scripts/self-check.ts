@@ -1,5 +1,5 @@
 // The package's own CI check: the default motion token and the example's scenes pass the motion rule.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { type ClockWindow, framesFor, installClock } from '../src/clock.ts'
 import { classify, COMMENT_MARKER, mediaLink, prComment, type ManifestScene } from '../src/pr.ts'
 import { addDevCommand, configWithServer, guessApp, launchOptions } from '../src/setup.ts'
 import { copyColors, rangeOf } from '../src/seekable.ts'
+import { runFolder } from '../src/run-folder.ts'
 import { urlIn } from '../src/serve.ts'
 import { sheetGrid } from '../src/sheet.ts'
 import { draftProblems, stillStretches, storyboardTimes } from '../src/draft.ts'
@@ -554,6 +555,17 @@ if (!held(2, 1.01, 60, 'format=gray').startsWith('[2:v]format=gray,loop=loop=61:
   if (elsewhere.raw !== 1500 || other.currentTime !== 900) failures.push('clock moved a timeline that is not frozen')
   animation.startTime = null
   if (animation.startTime !== null) failures.push('clock: a start time of null has to stay null')
+}
+// Two runs at once each have a folder; what a run that has ended left is removed.
+{
+  const root = mkdtempSync(join(tmpdir(), 'evertake-runs-'))
+  const ended = spawnSync(process.execPath, ['-e', '']).pid
+  const [left, other, mine] = [ended, process.ppid, process.pid].map(pid => runFolder(root, pid))
+  writeFileSync(join(mine, 'old.jpg'), '')
+  if (runFolder(root) !== mine || existsSync(join(mine, 'old.jpg'))) failures.push('runFolder kept an old frame')
+  if (other === mine || !existsSync(other)) failures.push('runFolder took the folder of a run that is still going')
+  if (existsSync(left)) failures.push('runFolder left the folder of a run that has ended')
+  rmSync(root, { recursive: true })
 }
 // Launch: the full Chromium (the headless shell hangs on screenshots on some Macs), no GPU.
 {

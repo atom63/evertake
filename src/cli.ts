@@ -57,6 +57,7 @@ import { lookLayout, lookPage, resolveLook } from './look.ts'
 import { DEFAULT_LOOK, LOOKS } from './looks/index.ts'
 import { DEFAULT_MOVEMENT, MOVEMENTS, resolveMovement } from './movement.ts'
 import { makeGif, type ManifestScene, runPr } from './pr.ts'
+import { runFolder } from './run-folder.ts'
 import {
   addDevCommand,
   addScript,
@@ -270,10 +271,12 @@ async function record() {
   // Drafts and previews go to their own folders so they never overwrite a finished video.
   const baseOut = resolve(flags.out ?? config.outDir ?? 'demos')
   const outDir = quick && !flags.out ? join(baseOut, draft ? 'draft' : 'preview') : baseOut
-  // A folder for each output folder and style, so runs of the same scenes can go side by side.
-  const workRoot = resolve(
-    config.workDir ?? 'node_modules/.cache/evertake',
-    `${relative('.', outDir).replace(/[^\w-]+/g, '_')}-${styleName}`
+  // A folder for each output folder and style, and in it one for each run, so the same scenes can be filmed side by side.
+  const workRoot = runFolder(
+    resolve(
+      config.workDir ?? 'node_modules/.cache/evertake',
+      `${relative('.', outDir).replace(/[^\w-]+/g, '_')}-${styleName}`
+    )
   )
   mkdirSync(outDir, { recursive: true })
 
@@ -346,8 +349,10 @@ async function record() {
   const clickSound = config.clickSound || flags['click-sound']
   loadClickSound(clickSound) // fails early on a missing or unreadable file
   const { ui, fps, slowmo, clock, maxStall, sounds } = config
+  // The same browser films in real time and shows view transitions: the one with a frame rate limit.
+  const limited = clock === 'slowmo' || Boolean(config.viewTransitions)
   for (const name of Object.keys(sounds ?? {})) loadSound(name, sounds)
-  const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound, sounds }
+  const directing: DirectorOptions = { ui, fps, every: draft ? DRAFT_EVERY : 1, slowmo, clock, maxStall, pointer, clickSound, sounds, viewTransitions: limited }
   const copyVideos = clock !== 'slowmo' && !config.gpu
   const fileOf = style.file ?? ((id: string) => (styleName === 'default' ? `${id}.mp4` : `${id}.${styleName}.mp4`))
 
@@ -409,7 +414,7 @@ async function record() {
     })
     try {
       const movement = movementOf(scene)
-      await Director.prepare(page, movement, pointer, copyVideos)
+      await Director.prepare(page, movement, pointer, copyVideos, limited)
       await scene.setup(page, baseUrl)
       // As sharp as the page is large in the video.
       const layout = look && lookLayout(look.look, viewport, encode.width, true, style.format)
@@ -442,7 +447,7 @@ async function record() {
   const failedShot = (scene: Scene) => join(outDir, `${scene.id}.failed.png`)
 
   // The browser first: on a new machine it is downloaded before the app's server starts.
-  const browser = await launchChromium(clock === 'slowmo', config.gpu)
+  const browser = await launchChromium(limited, config.gpu)
   const server: RunningServer = typeof config.server === 'string' ? { url: config.server } : await config.server()
   const failed: string[] = []
   const recorded: string[] = []

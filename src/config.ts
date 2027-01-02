@@ -113,6 +113,11 @@ export interface DemoConfig {
    */
   gpu?: boolean
   /**
+   * Film the page's view transitions (`document.startViewTransition()`). Default off: Chromium can't draw them the way
+   * evertake films fastest, so a scene that starts one fails. With it on, recording takes longer.
+   */
+  viewTransitions?: boolean
+  /**
    * The `devicePixelRatio` the page sees. Default 2; previews and drafts use 1. With 1 a heavy WebGL page draws a quarter
    * of the pixels, for a softer canvas. Text and shapes stay as sharp.
    */

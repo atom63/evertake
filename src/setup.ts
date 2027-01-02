@@ -232,7 +232,8 @@ export function installChromium(dir: string, cli = playwrightCli(dir)): boolean 
  * same page at the same moment is the same bytes on every run. On the M4 with only GPU rasterization and GPU 2D
  * canvas off, a push-in's frames still came out differently from run to run whenever the machine was busy (edge
  * anti-aliasing from GPU compositing); software rendering costs about 20% more per screenshot there. `CHROMIUM_PATH`
- * picks the binary. `realTime` keeps the page's own frame rate, for `clock: 'slowmo'`. `gpu` draws with the GPU after
+ * picks the binary. `realTime` keeps the page's own frame rate, for `clock: 'slowmo'`, and for view transitions: without
+ * the limit Chromium draws no more frames once one runs. `gpu` draws with the GPU after
  * all (Metal on a Mac), for a WebGL page that takes seconds a frame without it.
  */
 export function launchOptions(env: Record<string, string | undefined> = process.env, realTime = false, gpu = false) {

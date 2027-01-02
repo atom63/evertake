@@ -11,6 +11,7 @@ import { LOOKS } from '../dist/looks/index.js'
 import { launchChromium } from '../dist/setup.js'
 import { checkCameraInStep } from './e2e-camera.mjs'
 import { checkCursorInShot } from './e2e-cursor.mjs'
+import { checkPageTime } from './e2e-page-time.mjs'
 import { checkSounds } from './e2e-sounds.mjs'
 import { checkPageStyles } from './e2e-styles.mjs'
 import { checkStartTimes } from './e2e-timeline.mjs'
@@ -172,6 +173,7 @@ const jobs = [
   checkPageStyles,
   () => checkSounds('frames'),
   checkStartTimes,
+  checkPageTime,
   checkVideos,
   ...['steady', 'follow', 'vertical', 'draft'].map(name => () => checkCameraInStep([name])),
   drafts,

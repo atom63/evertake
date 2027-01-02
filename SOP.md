@@ -491,6 +491,7 @@ radius or a font weight, can fall below what compression alone does, and then co
 | `select(select, value)` | Opens a select and clicks the option with that value: a native `<select>` by its locator, or a custom one by its trigger or the trigger's id. The browser's own list can't be filmed, so evertake draws one in its place. |
 | `slider(name)` | The slider with that accessible name. `track(slider)` is its track (for `mark`). |
 | `hover(locator)` / `press()` / `moveTo(x, y, ms)` | The parts of a click, and a bare cursor move. |
+| `path(t => ({ x, y, down }), seconds)` | The cursor along a path of your own, one point a frame, in viewport pixels: to hold something the page animates, on the same curve. `t` runs from 0 to 1, `down` presses or lets go. See "On a path" below. |
 | `reveal(locator)` | Wheel-scrolls until the target is in view, easing in and out a little each frame, once the camera has landed. `click`, `type` and `drag` do this, and `focus` and `frame` do when the target is out of view. |
 | `hold(ms)` | An intentional pause, kept at full length in the video. |
 | `animate(run)` | Films an animation the app plays: `run` plays it and returns how many seconds it should last; the stretch is retimed to that, so slow renders still play at true speed. |
@@ -554,6 +555,21 @@ ui: {
 }
 ```
 
+### On a path
+
+`moveTo` picks its own length and arc. To keep the cursor on something the page animates, say where it is in each frame:
+
+```ts
+const from = { x: 300, y: 420 }
+await d.moveTo(from.x, from.y)
+await d.page.evaluate(() => window.slideRow()) // 40 px down in 0.9 s, on this same curve
+await d.path(t => ({ x: from.x, y: from.y + 40 * easeInOut(t), down: t < 1 }), 0.9)
+```
+
+`t` is 1 in the last frame, and the function also gets the seconds since the start: `(t, time) => …`. It may be async, to
+measure an element; what it measures is the frame before. Without `down` the button stays as it is. The camera doesn't
+follow, so frame the whole path first.
+
 ## 8. How it works
 
 - **Cursor:** an init script draws a cursor and click ring in the page and moves them on real `mousemove`
@@ -580,6 +596,12 @@ ui: {
   Director calls do this for you. `page.waitForTimeout()` films nothing and moves no time: use `hold()`.
 - **From page to page:** a link or a form that loads another page needs nothing special. The new page's clock stands
   still from its first moment, and a screenshot the change of page swallowed is taken again.
+- **Frames in the page:** an `<iframe>` of the page's own origin moves with its clock, at any depth. One of another origin
+  can't be reached: its timers run in real time, and its animations may stand still.
+- **View transitions:** `document.startViewTransition()` needs `viewTransitions: true` in the config; without it a scene
+  that starts one fails. Chromium stops drawing when one runs in the browser evertake films fastest with, so this takes
+  another, in which each screenshot waits for the screen's rate. While the page changes, the last picture stays; a
+  change that takes over four seconds is cut by Chromium. Transitions during `setup` are not filmed and need no option.
 - **Slow motion (`clock: 'slowmo'`):** the engine before frame stepping. The page plays `slowmo` times slower than
   real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
   can't drive (one that animates on a worker or waits on real time in the page).
@@ -640,6 +662,7 @@ ui: {
 | `slider has no box` | The adapter can't find the thumb or track: set `ui.sliderThumb` / `ui.sliderTrack`. |
 | The control being changed is out of shot | `focus` on it before the action, or name a wider shot (`medium`). |
 | `dragTo` moves but nothing lands | The page wants another drop point: set `ax` / `ay`, or `grab` for a drag handle. A list that waits for a long press needs `hover`, `page.mouse.down()`, `hold`, `moveTo`, `page.mouse.up()`. |
+| `the page started a view transition` | Set `viewTransitions: true` in `demo.config.ts`. |
 | Video too long | Drop a beat (rule 2), then shorten `hold()`s; stalls are already cut. |
 | Animation hard to see | Change a structural setting end to end (rule 5). |
 | Spec marks in the wrong place | The element moved without scrolling (a popover opened): `unmark()` before, or mark after. |
