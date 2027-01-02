@@ -1,5 +1,16 @@
 # evertake
 
+## 0.1.0-beta.10
+
+### Patch Changes
+
+- eaca4fe: `d.path(t => ({ x, y, down }), seconds)` takes the cursor along a path of your own, one point a frame, to hold something the page animates.
+- eaca4fe: Pages in an `<iframe>` of the page's own origin move with its clock: their animations no longer stand still, and their timers keep the video's time. Remove any workaround that calls an iframe's `__demoClock.advance()` yourself, or it runs at twice the speed.
+- 61f7246: A page with an iframe shows one cursor: none stays behind in the iframe when the cursor leaves it, and a press in an iframe makes its click sound.
+- be668f7: The README also gives the frame rates and recording times measured on an M4 Mac mini.
+- eaca4fe: Two runs of the same scene at once no longer mix their frames: each run films into a folder of its own in `workDir`.
+- eaca4fe: View transitions (`document.startViewTransition()`) can be filmed on the stepped clock, with `viewTransitions: true` in the config. Without it a scene that starts one fails at once and says so, instead of hanging for minutes.
+
 ## 0.1.0-beta.9
 
 ### Minor Changes
