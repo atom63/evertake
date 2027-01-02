@@ -9,16 +9,21 @@
  * Like `installClock`, the function is self-contained, and it goes in before the clock: its time limit is in real time.
  */
 
+/** What the director has to know of the transitions. */
+export interface TransitionState {
+  /** Nothing can be drawn now: the page's change waits for something, its clock perhaps. */
+  frozen: boolean
+  /** A transition runs, so each frame is a new one. */
+  running: boolean
+  /** One was skipped since the last call, as this browser can't show it. */
+  skipped: boolean
+}
+
 export interface TransitionControl {
-  /** Waits for a page that is changing, and says what the director has to know of the transitions. */
-  settled: () => Promise<{
-    /** Nothing can be drawn now: the page's change waits for something, its clock perhaps. */
-    frozen: boolean
-    /** A transition runs, so each frame is a new one. */
-    running: boolean
-    /** One was skipped, as this browser can't show it. */
-    skipped: boolean
-  }>
+  /** This window's own. */
+  state: () => TransitionState
+  /** Waits for a page that is changing, this one or one in its frames, and returns the state of them all. */
+  settled: () => Promise<TransitionState>
 }
 
 type Transition = { ready: Promise<unknown>; finished: Promise<unknown>; skipTransition: () => void }
@@ -31,7 +36,7 @@ function installTransitions(shown: boolean) {
   const realNow = performance.now.bind(performance)
   let current: Transition | undefined
   let changing = false
-  let left = 0
+  let left = PATIENCE
   let skipped = false
 
   // The cursor would be a part of the page's two pictures, and fade from one to the other. With a name it is a picture of
@@ -60,7 +65,6 @@ function installTransitions(shown: boolean) {
     }
     current = transition
     changing = true
-    left = PATIENCE
     const mine = (then: () => void) => () => {
       if (current === transition) then()
     }
@@ -91,13 +95,30 @@ function installTransitions(shown: boolean) {
       if (viewTransition) follow(viewTransition)
     })
 
+  const all = () =>
+    (window.__demoClock.windows() as unknown as Window[])
+      .map(({ __demoTransitions }) => __demoTransitions.state())
+      .reduce((one, other) => ({
+        frozen: one.frozen || other.frozen,
+        running: one.running || other.running,
+        skipped: one.skipped || other.skipped,
+      }))
   window.__demoTransitions = {
-    async settled() {
-      for (const begin = realNow(), patience = left; changing && left > 0; left = patience - (realNow() - begin))
-        await new Promise(done => realTimeout(done, 1))
+    state() {
       const seen = skipped
       skipped = false
       return { frozen: changing, running: Boolean(current), skipped: seen }
+    },
+    // The wait is on this window's timers: those of a frame that is taken away never come.
+    async settled() {
+      let state = all()
+      for (const begin = realNow(), patience = left; state.frozen && left > 0; left = patience - (realNow() - begin)) {
+        await new Promise(done => realTimeout(done, 1))
+        const next = all()
+        state = { ...next, skipped: state.skipped || next.skipped }
+      }
+      if (!state.frozen) left = PATIENCE
+      return state
     },
   }
 }

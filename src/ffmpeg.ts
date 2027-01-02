@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -133,14 +133,21 @@ export class Graph {
     const { preset, crf, audio } = options
     const filter = join(dir, 'filter.txt')
     writeFileSync(filter, this.chains.join(';\n'))
-    ffmpeg(
-      // Frames come in more than one size: keep the filters running across the changes.
-      ...['-reinit_filter', '0', ...this.inputs, ...audio.inputs],
-      ...[installedFilterFileOption(), filter, '-map', label, ...audio.output],
-      ...['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-tune', 'animation'],
-      // A picture list repeats its last picture; ffmpeg 9 holds that repeat for its full duration too.
-      ...['-movflags', '+faststart', '-t', this.end.toFixed(3), outFile]
-    )
+    // Whole or not there at all, also when two runs make the same video at once.
+    const part = outFile.replace(/(\.\w+)?$/, `.part-${process.pid}$1`)
+    try {
+      ffmpeg(
+        // Frames come in more than one size: keep the filters running across the changes.
+        ...['-reinit_filter', '0', ...this.inputs, ...audio.inputs],
+        ...[installedFilterFileOption(), filter, '-map', label, ...audio.output],
+        ...['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-tune', 'animation'],
+        // A picture list repeats its last picture; ffmpeg 9 holds that repeat for its full duration too.
+        ...['-movflags', '+faststart', '-t', this.end.toFixed(3), part]
+      )
+      renameSync(part, outFile)
+    } finally {
+      rmSync(part, { force: true })
+    }
   }
 }
 

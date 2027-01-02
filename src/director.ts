@@ -565,13 +565,7 @@ export class Director {
         const stuck = await window.__demoVideos.advance(ms)
         const offset = window.__demoClock.advance(ms)
         await window.__demoVideos.settled()
-        const windows = window.__demoClock.windows() as unknown as Window[]
-        const transitions = await Promise.all(windows.map(({ __demoTransitions }) => __demoTransitions.settled()))
-        const transition = {
-          frozen: transitions.some(({ frozen }) => frozen),
-          running: transitions.some(({ running }) => running),
-          skipped: transitions.some(({ skipped }) => skipped),
-        }
+        const transition = await window.__demoTransitions.settled()
         const pressed = Boolean(window.__demoPresses?.length)
         window.__demoPresses = []
         const down = Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]'))
@@ -606,7 +600,8 @@ export class Director {
       if (scrolling) this.holdCamera(1 / this.fps)
       else this.heldBack = 0
     }
-    this.paced = scrolling || this.now() < this.actedAt + SCROLL_GAP
+    // And a change that waits for the network takes as long as it does, not as many frames as fit in.
+    this.paced = this.frozen || scrolling || this.now() < this.actedAt + SCROLL_GAP
     const t1 = performance.now()
     // While a view transition changes the page nothing can be drawn: the last picture stays.
     if (!this.frozen)
@@ -723,10 +718,7 @@ export class Director {
     this.presses = []
     await this.takePresses() // the clicks `setup` made
     // Nor do the view transitions it started count: nobody films them.
-    await this.page.evaluate(async () => {
-      const windows = window.__demoClock.windows() as unknown as Window[]
-      await Promise.all(windows.map(({ __demoTransitions }) => __demoTransitions.settled()))
-    })
+    await this.page.evaluate(() => window.__demoTransitions.settled())
     // From here on the page's sounds count. A call reaches the director even from a page that a click is taking away.
     await this.page.exposeFunction('__demoSound', (sound: PageSound) => {
       this.asked.push(sound)
@@ -978,7 +970,8 @@ export class Director {
     at: (t: number, time: number) => (Point & { down?: boolean }) | Promise<Point & { down?: boolean }>,
     seconds: number
   ) {
-    let held: boolean | undefined
+    if (!(seconds >= 0 && seconds < Infinity)) throw new Error(`path: ${seconds} is no length in seconds`)
+    let held = await this.page.evaluate(() => Boolean(window.__demoLayer.querySelector('#demo-cursor[data-down]')))
     const place = async (t: number) => {
       const { x, y, down } = await at(t, t * seconds)
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`path: no place for the cursor at ${t.toFixed(3)} (${x}, ${y})`)
@@ -997,12 +990,12 @@ export class Director {
           return await place(1)
         }
         const target = this.elapsed + seconds * 1000
-        const frames = framesFor(this.frameIndex, this.elapsed, seconds * 1000, this.fps)
+        const frames = Math.max(1, framesFor(this.frameIndex, this.elapsed, seconds * 1000, this.fps))
         for (let i = 1; i <= frames; i += 1) {
           await place(i / frames)
           await this.step()
         }
-        this.elapsed = target
+        this.elapsed = Math.max(this.elapsed, target)
       } finally {
         this.moving = false
       }

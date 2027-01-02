@@ -60,9 +60,10 @@ async function film(browser, baseUrl, path, options, run) {
 
 export async function checkPageTime() {
   const failures = []
-  const server = createServer(({ url }, response) =>
-    response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${PAGES[url] ?? ''}`)
-  )
+  const server = createServer(({ url }, response) => {
+    const answer = () => response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${PAGES[url] ?? ''}`)
+    setTimeout(answer, url === '/slow' ? 1500 : 0)
+  })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   const baseUrl = `http://127.0.0.1:${server.address().port}`
   const [fast, limited] = await Promise.all([launchChromium(false), launchChromium(true)])
@@ -92,6 +93,15 @@ export async function checkPageTime() {
         await d.hold(400)
         if ((await log()) !== 'ready,finished') failures.push(`view transition ${name}: "${await log()}" at its end`)
       })
+
+    // One that waits for the network, longer than a frame does, lasts about as long in the video.
+    await film(limited, baseUrl, '/', {}, async (d, page) => {
+      await page.evaluate("change(change => fetch('/slow').then(change))")
+      await d.hold(100)
+      const begin = d.now()
+      await d.click(page.locator('#go'))
+      if (d.now() - begin > 3) failures.push(`view transition after a request: a click took ${d.now() - begin} s`)
+    })
 
     const refused = film(fast, baseUrl, '/', { viewTransitions: false }, async (d, page) => {
       await page.evaluate(`change(${CHANGES['at once']})`)
@@ -148,6 +158,15 @@ export async function checkPageTime() {
       shown.slice(1).forEach(({ at }, i) => near(`path: the cursor in frame ${i + 1}`, at, shown[i].x, 0.01))
       const seen = (await page.evaluate('seen')).join()
       if (seen !== 'mousedown@100,mouseup@140') failures.push(`path: the page got ${seen}`)
+      // A second path goes on with the button as the first left it.
+      const at = (x, down) => () => ({ x, y: 150, down })
+      await page.evaluate('seen.length = 0')
+      await d.path(at(10, false), 0.1)
+      await d.path(at(20, true), 0.1)
+      await d.path(at(30, true), 0.1)
+      await d.path(at(40, false), 0)
+      const pressed = (await page.evaluate('seen')).join()
+      if (pressed !== 'mousedown@20,mouseup@40') failures.push(`path after path: the page got ${pressed}`)
     })
   } finally {
     await Promise.all([fast.close(), limited.close()])

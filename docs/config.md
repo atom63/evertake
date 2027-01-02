@@ -108,7 +108,7 @@ in are two soft sets for transitions, `felt` and `wood` (each also with `-big`, 
 | Field | Default | |
 | --- | --- | --- |
 | `outDir` | `'demos'` | Where the videos go. |
-| `workDir` | `'node_modules/.cache/evertake'` | Where frames go while recording, in a folder for each run. |
+| `workDir` | `'node_modules/.cache/evertake'` | Where frames go while recording, in a folder for each run. Two runs at once that write the same video need an `--out` each, or the last one's stays. |
 | `styles` | `default`, `square`, `vertical`, `spec` | More page sizes: `{ viewport, format, width, reusesRun, … }`. One with a built-in name replaces all of it, so spread `BUILT_IN_STYLES.vertical` to change a field. |
 | `fps` | `60` | Frames per second. |
 | `clock` | `'frames'` | `'frames'` steps the page's clock one frame at a time. `'slowmo'` plays the page slowly instead, for pages the stepped clock can't drive. `--draft` needs `'frames'`. |

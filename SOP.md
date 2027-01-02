@@ -601,7 +601,9 @@ follow, so frame the whole path first.
 - **View transitions:** `document.startViewTransition()` needs `viewTransitions: true` in the config; without it a scene
   that starts one fails. Chromium stops drawing when one runs in the browser evertake films fastest with, so this takes
   another, in which each screenshot waits for the screen's rate. While the page changes, the last picture stays; a
-  change that takes over four seconds is cut by Chromium. Transitions during `setup` are not filmed and need no option.
+  change that takes over four seconds is cut by Chromium. Without
+  the option, transitions during `setup`, and those between two pages (`@view-transition`), are skipped: the page just
+  changes.
 - **Slow motion (`clock: 'slowmo'`):** the engine before frame stepping. The page plays `slowmo` times slower than
   real time (default 4) and frames are captured back to back, then re-timed. Keep it for pages the stepped clock
   can't drive (one that animates on a worker or waits on real time in the page).
