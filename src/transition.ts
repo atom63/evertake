@@ -20,6 +20,8 @@ export interface TransitionState {
 }
 
 export interface TransitionControl {
+  /** Whether this page, or one in its frames, is changing now. */
+  changing: () => boolean
   /** This window's own. */
   state: () => TransitionState
   /** Waits for a page that is changing, this one or one in its frames, and returns the state of them all. */
@@ -95,8 +97,9 @@ function installTransitions(shown: boolean) {
       if (viewTransition) follow(viewTransition)
     })
 
+  const windows = () => window.__demoClock.windows() as unknown as Window[]
   const all = () =>
-    (window.__demoClock.windows() as unknown as Window[])
+    windows()
       .map(({ __demoTransitions }) => __demoTransitions.state())
       .reduce((one, other) => ({
         frozen: one.frozen || other.frozen,
@@ -104,6 +107,7 @@ function installTransitions(shown: boolean) {
         skipped: one.skipped || other.skipped,
       }))
   window.__demoTransitions = {
+    changing: () => changing || windows().some(frame => frame !== window && frame.__demoTransitions.changing()),
     state() {
       const seen = skipped
       skipped = false
